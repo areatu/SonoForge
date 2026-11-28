@@ -172,6 +172,7 @@ from echo_personal_tool.presentation.viewer.point_label_menu import (
     offer_caliper,
     offer_point,
 )
+from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
@@ -415,6 +416,12 @@ class ViewerWidget(QWidget):
         self._speckle_overlay = SpeckleOverlay(self._view, self)
         self._speckle_overlay.hide()
         self._speckle_result = None
+        #: STE overlay decisions and re-smoothing math (``viewer.ste_overlay``).
+        self._ste_overlay_controller = SteOverlayController(
+            sink=self._speckle_overlay,
+            frame_provider=self._current_frame_index,
+            tr_func=tr,
+        )
 
         from echo_personal_tool.presentation.ste_sensitivity_overlay import SteSensitivityOverlay
 
@@ -3939,212 +3946,18 @@ class ViewerWidget(QWidget):
 
     def _on_ste_smoothness_changed(self, smoothness: float) -> None:
         """Re-smooth trajectories with new smoothness factor and refresh overlay."""
-        from echo_personal_tool.domain.models.speckle import StrainResult
-
-        result = self._speckle_result
-        if not isinstance(result, StrainResult):
-            return
-        if result.raw_tracked_positions is None:
-            return
-
-        from echo_personal_tool.domain.services.strain_computation import (
-            apply_drift_compensation,
-            compute_gls,
-            compute_weighted_longitudinal_strain_gl,
-            compute_weighted_radial_strain_gl,
+        new_result = self._ste_overlay_controller.resmooth(
+            self._speckle_result,
+            smoothness,
+            self._current_state.pixel_spacing if self._current_state else (1.0, 1.0),
         )
-        from echo_personal_tool.domain.services.tracking_smoothing import (
-            re_smooth_trajectories,
-        )
-
-        raw = result.raw_tracked_positions
-        ncc = result.ncc_all_frames
-        if raw is None or ncc is None:
-            return
-
-        # raw/ncc are full-cine arrays with NaN outside the tracked window;
-        # smoothing must run on the window slice only (splines and the
-        # Savitzky-Golay filter cannot handle NaN rows).  No motion model is
-        # applied here: it is gated off in the worker by default (issue #7,
-        # honest tracking) and would fabricate displacement on re-smooth.
-        ws = int(result.tracking_window_start)
-        we = int(result.tracking_window_end)
-        raw_win = raw[ws : we + 1]
-        ncc_win = ncc[ws : we + 1]
-        if raw_win.size == 0 or not np.all(np.isfinite(raw_win)):
-            return
-        smoothed = re_smooth_trajectories(raw_win, ncc_win, result.kernels, smoothness)
-
-        n_frames = raw.shape[0]
-        tracked = np.full_like(raw, np.nan)
-        tracked[ws : we + 1] = smoothed
-
-        ps = self._current_state.pixel_spacing if self._current_state else (1.0, 1.0)
-        endo_indices = [i for i, k in enumerate(result.kernels) if k.layer == "endo"]
-        epi_indices = [i for i, k in enumerate(result.kernels) if k.layer == "epi"]
-        local_ed = result.ed_index - result.tracking_window_start
-        local_es = result.es_index - result.tracking_window_start
-        ed_ncc = ncc_win[local_ed].copy() if local_ed < len(ncc_win) else np.ones(ncc.shape[1])
-
-        window_long = compute_weighted_longitudinal_strain_gl(smoothed, local_ed, ps, endo_indices, ed_ncc)
-        if result.drift_compensation_applied:
-            window_long = apply_drift_compensation(window_long, local_ed, local_es)
-        from echo_personal_tool.application.workers.speckle_worker import _embed_window_curve
-
-        longitudinal = _embed_window_curve(
-            window_long,
-            n_frames,
-            result.tracking_window_start,
-            result.tracking_window_end,
-        )
-
-        n_pairs = min(len(endo_indices), len(epi_indices))
-        if n_pairs > 0:
-            window_radial = compute_weighted_radial_strain_gl(
-                smoothed,
-                local_ed,
-                ps,
-                endo_indices[:n_pairs],
-                epi_indices[:n_pairs],
-                ed_ncc,
-            )
-            radial = _embed_window_curve(
-                window_radial,
-                n_frames,
-                result.tracking_window_start,
-                result.tracking_window_end,
-            )
-        else:
-            radial = np.full(n_frames, np.nan)
-
-        self._speckle_result = replace(
-            result,
-            longitudinal=longitudinal,
-            radial=radial,
-            gls=compute_gls(window_long, local_ed, local_es),
-            tracked_positions_all=tracked,
-            tracked_es_positions=smoothed[local_es].copy()
-            if local_es < smoothed.shape[0]
-            else result.tracked_es_positions,
-            tracked_ed_positions=smoothed[local_ed].copy()
-            if local_ed < smoothed.shape[0]
-            else result.tracked_ed_positions,
-        )
-
+        if new_result is not None:
+            self._speckle_result = new_result
         self._refresh_speckle_overlay_for_current_frame()
 
     def _refresh_speckle_overlay_for_current_frame(self) -> None:
-        """Update kernel markers for the currently displayed frame."""
-        from echo_personal_tool.domain.models.speckle import StrainResult
-
-        result = self._speckle_result
-        if not isinstance(result, StrainResult):
-            return
-
-        frame = self._current_frame_index()
-        if frame is None:
-            return
-
-        ed_index = result.ed_index
-        es_index = result.es_index
-        phase_lo = result.tracking_window_start
-        phase_hi = result.tracking_window_end
-        if phase_hi < phase_lo:
-            phase_lo = min(ed_index, es_index)
-            phase_hi = max(ed_index, es_index)
-        ncc_threshold = result.ncc_threshold
-
-        if result.tracked_positions_all is None or result.ncc_all_frames is None:
-            es_positions = result.tracked_es_positions
-            ed_positions = result.tracked_ed_positions
-            ncc = result.es_ncc_scores or result.last_ncc_scores
-            valid = result.es_valid_mask or result.last_valid_mask
-            if result.kernels and es_positions is not None:
-                self._speckle_overlay.show_kernels(result.kernels, valid, ncc, positions=es_positions)
-                # Segment names sit on the wall they measure (documentation §5.3 п.4).
-                self._speckle_overlay.show_segment_labels(result.kernels, es_positions)
-            if ed_positions is not None and es_positions is not None:
-                endo_mask = [i for i, k in enumerate(result.kernels) if k.layer == "endo"]
-                if endo_mask:
-                    self._speckle_overlay.show_ed_es_displacements(ed_positions[endo_mask], es_positions[endo_mask])
-            if result.kernels and result.per_kernel_longitudinal is not None and es_positions is not None:
-                self._speckle_overlay.show_strain_color_map(
-                    result.kernels, result.per_kernel_longitudinal, positions=es_positions
-                )
-            self._speckle_overlay.show_verification_marks(None, None, None)
-            self._speckle_overlay.show_phase_contours(result.ed_contour, result.es_contour)
-            return
-
-        has_tracked = 0 <= frame < result.tracked_positions_all.shape[0] and np.any(
-            np.isfinite(result.tracked_positions_all[frame, :, 0])
-        )
-        if not (phase_lo <= frame <= phase_hi) or not has_tracked:
-            self._speckle_overlay.show_kernels([], None, None)
-            self._speckle_overlay.show_segment_labels([], None)
-            self._speckle_overlay.show_ed_es_displacements(None, None)
-            self._speckle_overlay.show_strain_color_map([], np.array([]))
-            self._speckle_overlay.show_verification_marks(None, None, None)
-            self._speckle_overlay.show_phase_contours(result.ed_contour, result.es_contour)
-            return
-
-        positions = result.tracked_positions_all[frame]
-        ncc = result.ncc_all_frames[frame]
-        valid = np.isfinite(ncc) & (ncc >= ncc_threshold)
-
-        if result.kernels:
-            self._speckle_overlay.show_kernels(result.kernels, valid, ncc, positions=positions)
-            self._speckle_overlay.show_segment_labels(result.kernels, positions)
-
-        # Round-trip verdicts for the frame on screen (clinical review Q6): the
-        # reader sees where the drawn contour is not backed by the image, judged
-        # by the same gate the report counted with.
-        closure = result.closure_all_frames
-        gate_px = float(getattr(result, "closure_gate_px", 0.0) or 0.0)
-        if closure is not None and gate_px > 0.0 and 0 <= frame < closure.shape[0]:
-            row = np.asarray(closure[frame], dtype=np.float64)
-            rejected = np.isfinite(row) & (row > gate_px)
-            unverified = ~np.isfinite(row)
-            n_rejected, n_unverified = int(np.sum(rejected)), int(np.sum(unverified))
-            legend = (
-                tr(
-                    "strain.overlay_verification",
-                    rejected=n_rejected,
-                    unverified=n_unverified,
-                )
-                if (n_rejected or n_unverified)
-                else ""
-            )
-            self._speckle_overlay.show_verification_marks(positions, rejected, unverified, legend)
-        else:
-            self._speckle_overlay.show_verification_marks(None, None, None)
-
-        endo_indices = [i for i, k in enumerate(result.kernels) if k.layer == "endo"]
-        if endo_indices and frame != ed_index:
-            ed_positions = result.tracked_positions_all[ed_index]
-            self._speckle_overlay.show_ed_es_displacements(
-                ed_positions[endo_indices],
-                positions[endo_indices],
-            )
-        else:
-            self._speckle_overlay.show_ed_es_displacements(None, None)
-
-        if endo_indices:
-            sorted_endo = sorted(endo_indices, key=lambda i: result.kernels[i].node_index)
-            sorted_pts = positions[sorted_endo, :]
-            self._speckle_overlay.show_myocardial_zone_dynamic(sorted_pts)
-
-            ed_positions = result.tracked_positions_all[ed_index]
-            ed_sorted = ed_positions[sorted_endo, :]
-            self._speckle_overlay.show_phase_contours(ed_sorted, sorted_pts)
-
-        if result.kernels and result.per_kernel_longitudinal is not None:
-            self._speckle_overlay.show_strain_color_map(
-                result.kernels,
-                result.per_kernel_longitudinal,
-                positions=positions,
-            )
-        else:
-            self._speckle_overlay.show_strain_color_map([], np.array([]))
+        """Update the STE overlay for the frame on screen (the controller decides)."""
+        self._ste_overlay_controller.refresh(self._speckle_result)
 
     def clear_speckle_overlay(self) -> None:
         self._speckle_result = None
