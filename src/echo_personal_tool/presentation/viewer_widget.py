@@ -116,7 +116,7 @@ from echo_personal_tool.imaging.display import (
     to_display_rgb,
     to_grayscale_array,
 )
-from echo_personal_tool.keyboard_shortcuts import event_matches_shortcut, shortcut_label
+from echo_personal_tool.keyboard_shortcuts import shortcut_label
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
 from echo_personal_tool.presentation.calibration_snap import snap_y_to_nearest_tick
@@ -157,6 +157,7 @@ from echo_personal_tool.presentation.viewer.graphics_items import (
     _ContourNodeItem,
     _LoupeKeyRelay,
 )
+from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
 from echo_personal_tool.presentation.viewer.label_picker_owner import ViewerLabelPicker
 from echo_personal_tool.presentation.viewer.magnifier_controller import MagnifierController
 from echo_personal_tool.presentation.viewer.mmode_controller import (
@@ -878,26 +879,7 @@ class ViewerWidget(QWidget):
             shiboken_delete(relay)
 
     def _loupe_key_from_app(self, watched, event) -> bool:  # type: ignore[no-untyped-def]  # mypy does not check this file (outside tool.mypy.files)
-        if not hasattr(self, "_graphics") or self._graphics is None or not self.isVisible():
-            return False
-        if event.type() not in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
-            return False
-        if (
-            not event_matches_shortcut(event, "magnifier_hold", exact_modifiers=False, forbidden_modifiers=("Ctrl",))
-            or event.isAutoRepeat()
-        ):
-            return False
-        if self._text_input_has_focus():
-            return False
-        if watched is self._graphics or watched is self._graphics.viewport():
-            return False
-        if event.type() == QEvent.Type.KeyPress and self._scene_pos_under_cursor() is not None:
-            self.keyPressEvent(event)
-            return True
-        if event.type() == QEvent.Type.KeyRelease and self.magnifier_controller.held:
-            self.keyReleaseEvent(event)
-            return True
-        return False
+        return self._keyboard_dispatcher.app_key_event(watched, event)
 
     def eventFilter(self, watched, event) -> bool:
         if not hasattr(self, "_graphics") or self._graphics is None:
@@ -6647,6 +6629,10 @@ class ViewerWidget(QWidget):
         self._la_assist_request: Callable[..., None] | None = None
         self._la_assist_ready_signal: Any | None = None
         self._la_assist_connected = False
+        #: Key-event routing (shortcut matching and dispatch order) lives in
+        #: ``viewer.keyboard_dispatch.KeyboardDispatcher``; the widget keeps
+        #: only the Qt overrides as delegates.
+        self._keyboard_dispatcher = KeyboardDispatcher(self)
 
     def set_last_segment_roi_provider(
         self,
@@ -7144,106 +7130,12 @@ class ViewerWidget(QWidget):
 
     @_prof
     def keyPressEvent(self, event) -> None:
-        if self.is_label_picker_visible() and self.handle_label_picker_key(event):
-            return
-        if (
-            event_matches_shortcut(event, "magnifier_hold", exact_modifiers=False, forbidden_modifiers=("Ctrl",))
-            and not event.isAutoRepeat()
-        ):
-            magnifier = self.magnifier_controller
-            if magnifier.enabled:
-                # Ownership (#420): the controller raises the hold and asks the
-                # viewer for the cursor position through its own provider.
-                magnifier.set_held(True)
-                event.accept()
-                return
-        if event_matches_shortcut(event, "cancel_tool", exact_modifiers=False):
-            if self._caliper_drag_active:
-                self._finish_caliper_node_drag(cancel=True)
-                event.accept()
-                return
-        if (
-            event_matches_shortcut(event, "vessel_psv", exact_modifiers=False, forbidden_modifiers=("Ctrl",))
-            and self.is_vessel_available()
-        ):
-            self.start_vessel_psv()
-            event.accept()
-            return
-        if event_matches_shortcut(event, "finish_tool", exact_modifiers=False):
-            if self.doppler.overlay.vessel_cycle_selection_active() and self.doppler.overlay.assign_vessel_cycle_psv():
-                self.accept_vessel_measurement()
-                event.accept()
-                return
-            if self.doppler.overlay.vessel_status() == "done" and self.is_vessel_available():
-                self.accept_vessel_measurement()
-                event.accept()
-                return
-            if self.contour_state.freehand_recording and self.contour_state.mode_active:
-                if self._finish_active_freehand_contour():
-                    event.accept()
-                    return
-        if event_matches_shortcut(event, "cancel_tool", exact_modifiers=False):
-            if self.doppler.overlay.vessel_cycle_selection_active():
-                self.doppler.overlay.cancel_vessel_cycle_selection()
-                self._restore_vessel_average_label()
-                event.accept()
-                return
-            if self.doppler.overlay.vessel_status() != "none":
-                self.clear_vessel_measurement()
-                event.accept()
-                return
-        if event_matches_shortcut(event, "delete_selection", exact_modifiers=False):
-            if self.doppler.remove_measurement_at_cursor():
-                event.accept()
-                return
-            if self._delete_selected_caliper():
-                event.accept()
-                return
-        if event_matches_shortcut(event, "debug_overlay", exact_modifiers=False):
-            self.toggle_debug_overlay()
-            event.accept()
-            return
-        if event_matches_shortcut(event, "zoom_in", exact_modifiers=False, forbidden_modifiers=("Ctrl",)):
-            self.zoom.step_mode(1)
-            event.accept()
-            return
-        if event_matches_shortcut(event, "zoom_out", exact_modifiers=False, forbidden_modifiers=("Ctrl",)):
-            self.zoom.step_mode(-1)
-            event.accept()
-            return
-        if event_matches_shortcut(event, "zoom_fit", exact_modifiers=False, forbidden_modifiers=("Ctrl",)):
-            self.zoom.set_mode("fit")
-            event.accept()
-            return
-        if (
-            self.doppler.overlay.vessel_cycle_selection_active()
-            and event_matches_shortcut(
-                event, "vessel_previous_cycle", exact_modifiers=False, forbidden_modifiers=("Ctrl",)
-            )
-            and self.doppler.overlay.move_vessel_cycle(-1)
-        ):
-            self._update_vessel_cycle_selection_label()
-            event.accept()
-            return
-        if (
-            self.doppler.overlay.vessel_cycle_selection_active()
-            and event_matches_shortcut(event, "vessel_next_cycle", exact_modifiers=False, forbidden_modifiers=("Ctrl",))
-            and self.doppler.overlay.move_vessel_cycle(1)
-        ):
-            self._update_vessel_cycle_selection_label()
-            event.accept()
+        if self._keyboard_dispatcher.press(event):
             return
         super().keyPressEvent(event)
 
     def keyReleaseEvent(self, event) -> None:
-        if (
-            event_matches_shortcut(event, "magnifier_hold", exact_modifiers=False, forbidden_modifiers=("Ctrl",))
-            and not event.isAutoRepeat()
-        ):
-            # set_held(False) drops the hold and hides the lens unless the
-            # persistent (linear caliper) mode is armed — all in the owner.
-            self.magnifier_controller.set_held(False)
-            event.accept()
+        if self._keyboard_dispatcher.release(event):
             return
         super().keyReleaseEvent(event)
 
