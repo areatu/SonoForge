@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "total": 168,
+  "total": 169,
   "roots": [
     "presentation",
     "ui",
@@ -22,6 +22,7 @@
     "presentation/structured_reference_widget.py": 2,
     "presentation/study_loading_overlay.py": 1,
     "presentation/vessel_sensitivity_overlay.py": 6,
+    "presentation/view_badge_widget.py": 1,
     "presentation/viewer_widget.py": 12,
     "ui/bullseye_widget.py": 1,
     "ui/cine_panel.py": 14,
