@@ -11,7 +11,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-import cv2
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt, QTimer, Signal
@@ -79,7 +78,6 @@ from echo_personal_tool.domain.services.cine_phase_timeline import (
 from echo_personal_tool.domain.services.contour_edge_snap import (
     EdgeMap,
     apply_soft_magnetic_snap,
-    build_edge_map,
     magnetic_edge_snap_config_for_source,
 )
 from echo_personal_tool.domain.services.contour_geometry import (
@@ -112,7 +110,6 @@ from echo_personal_tool.domain.services.planimeter_formatter import (
     planimeter_progress_text,
 )
 from echo_personal_tool.imaging.display import (
-    is_color_frame,
     to_display_rgb,
     to_grayscale_array,
 )
@@ -170,6 +167,7 @@ from echo_personal_tool.presentation.viewer.overlay_controller import (
     TagsOverlayController,
 )
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
+from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
 from echo_personal_tool.presentation.viewer.point_label_menu import (
     offer_caliper,
     offer_point,
@@ -258,8 +256,6 @@ _DEFAULT_OVERLAY_STYLE = (
 _MAGNETIC_SNAP_WEIGHT_THRESHOLD = 0.15
 _MAGNETIC_RELEASE_STRENGTH = 0.9
 _MAGNETIC_RELEASE_MAX_RADIAL_PX = 15.0
-#: How many colour clips the viewer remembers as colour (sticky per instance).
-_COLOR_INSTANCE_MEMORY = 64
 # ── Contour point placement / "finish" gesture ───────────────────────
 # Qt flags a double-click by time alone, ignoring distance; a fast second point
 # used to close the contour. The gesture is recognised here with its own spatial
@@ -451,7 +447,8 @@ class ViewerWidget(QWidget):
         self._last_view_cursor_xy: tuple[float, float] | None = None
         self._vertical_caliper_labels: set[str] = {"TAPSE", "M-mode", "IVC-EXP", "IVC-INSP"}
         self._horizontal_time_caliper_labels = frozenset({"Time"})
-        self._current_frame: np.ndarray | None = None
+        #: On-screen pixels and display-mode memory (``viewer.pixel_pool``).
+        self._pixel_pool = PixelPool()
         self._current_state: ViewerState | None = None
         self._linear_caliper_active = False
         self._linear_caliper_start: tuple[float, float] | None = None
@@ -542,11 +539,6 @@ class ViewerWidget(QWidget):
             refresh_cursor=self._apply_viewport_cursor,
         )
         self._is_color_frame = False
-        #: Instances (clips) that showed colour at least once.  A colour Doppler
-        #: clip keeps its colour even when a particular frame carries a tiny jet
-        #: or none at all — re-detecting per frame made it flicker or stay gray.
-        self._color_instances: set[object] = set()
-        self._color_source_rgb: np.ndarray | None = None
         self._window_level_enabled = True
         self._drag_session: tuple[int, float, float, int, int] | None = None
         self._hover_contour_index: int | None = None
@@ -574,8 +566,6 @@ class ViewerWidget(QWidget):
         # Burned-in PHI (name/ID/date) is masked before anything else sees the
         # frame, so calibration, M-mode and export all work on masked pixels.
         self._phi_filter = AnonymizationFilter(enabled=True)
-        self._edge_map_cache: EdgeMap | None = None
-        self._edge_map_cache_key: tuple[int, tuple[float, float] | None] | None = None
         self._overlay_label = QLabel(self)
         self._overlay_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._overlay_label.setStyleSheet(_DEFAULT_OVERLAY_STYLE)
@@ -1649,41 +1639,9 @@ class ViewerWidget(QWidget):
         frame: np.ndarray,
         media_format: str | None,
     ) -> tuple[bool, bool]:
-        """Return (color_display, window_level_enabled).
-
-        Colour is decided by :func:`~echo_personal_tool.imaging.display.is_color_frame`
-        alone, for DICOM and video alike.  The former «effectively grayscale at
-        tolerance 24» gate was evaluated *before* the colour test, so a frame
-        whose colour box is small — a spectral Doppler screen with a 2D colour
-        reference, the usual echo layout — was declared grayscale and its ЦДК
-        disappeared (UI acceptance 2026-10-23, item 6).  A packed B-mode frame
-        still answers «no colour»: its channels are equal, so the coloured share
-        is zero.  Window/level belongs to monochrome frames only.
-        """
-        if frame.ndim == 3 and frame.shape[2] >= 3 and is_color_frame(frame):
-            return True, False
-        return False, True
-
-    def _frame_confirms_color(self, instance_key: object, frame: np.ndarray, media_format: str | None) -> bool:
-        """Whether this frame (or an earlier one of the same clip) carries colour.
-
-        Colour is sticky per instance: once a clip showed a colour Doppler jet,
-        every frame of it is drawn in colour — a frame with a small or absent jet
-        must not fall back to gray and make the display flicker.  Returning True
-        also updates the cached display mode, so the caller renders the RGB frame
-        instead of the grayscale copy.
-        """
-        del media_format  # channel order is handled by the caller
-        if instance_key in self._color_instances:
-            return True
-        if frame.ndim != 3 or frame.shape[2] < 3 or not is_color_frame(frame):
-            return False
-        if len(self._color_instances) >= _COLOR_INSTANCE_MEMORY:
-            # A long playlist must not grow the memory without a bound; the
-            # oldest clip simply re-detects its colour on the next frame.
-            self._color_instances.pop()
-        self._color_instances.add(instance_key)
-        return True
+        """Route to the pixel pool; ``media_format`` never took part in the decision."""
+        del media_format
+        return self._pixel_pool.resolve_display_mode(frame)
 
     @property
     def _color_display_active(self) -> bool:
@@ -1749,6 +1707,24 @@ class ViewerWidget(QWidget):
         """False for colour frames and display modes where window/level does not apply."""
         return self._window_level_enabled
 
+    @property
+    def _current_frame(self) -> np.ndarray | None:
+        """Grayscale frame on screen; stored in the pixel pool."""
+        return self._pixel_pool.gray
+
+    @_current_frame.setter
+    def _current_frame(self, frame: np.ndarray | None) -> None:
+        self._pixel_pool.gray = frame
+
+    @property
+    def _color_source_rgb(self) -> np.ndarray | None:
+        """RGB copy of a colour frame; stored in the pixel pool."""
+        return self._pixel_pool.color_rgb
+
+    @_color_source_rgb.setter
+    def _color_source_rgb(self, rgb: np.ndarray | None) -> None:
+        self._pixel_pool.color_rgb = rgb
+
     @_prof
     def show_frame(self, pixels: np.ndarray) -> None:
         """Render a 2D grayscale (H, W) or color BGR (H, W, 3) array."""
@@ -1765,18 +1741,14 @@ class ViewerWidget(QWidget):
         if self._current_state is not None and self._current_state.instance is not None:
             instance_uid = self._current_state.instance.sop_instance_uid
         instance_key = instance_uid or id(frame)
-        if self._frame_confirms_color(instance_key, frame, media_format):
+        if self._pixel_pool.frame_confirms_color(instance_key, frame):
             self._is_color_frame, self._window_level_enabled = True, False
-            self._display_mode_cache_key = instance_key
-        elif not hasattr(self, "_display_mode_cache_key") or self._display_mode_cache_key != instance_key:
-            self._is_color_frame, self._window_level_enabled = self._resolve_display_mode(
-                frame,
-                media_format,
-            )
-            self._display_mode_cache_key = instance_key
+            self._pixel_pool.display_mode_key = instance_key
+        elif self._pixel_pool.display_mode_key != instance_key:
+            self._is_color_frame, self._window_level_enabled = self._pixel_pool.resolve_display_mode(frame)
+            self._pixel_pool.display_mode_key = instance_key
             # Invalidate cached levels when switching to a new file/instance
             self.display.invalidate_cached_levels()
-            self._display_mode_cache_key = instance_key
         channel_order = "rgb" if media_format == "dicom" else "bgr"
         self._current_frame = to_grayscale_array(frame)
         if self._despeckle_enabled:
@@ -1859,15 +1831,12 @@ class ViewerWidget(QWidget):
         if self._current_state is not None and self._current_state.instance is not None:
             instance_uid = self._current_state.instance.sop_instance_uid
         instance_key = instance_uid or id(frame)
-        if self._frame_confirms_color(instance_key, frame, media_format):
+        if self._pixel_pool.frame_confirms_color(instance_key, frame):
             self._is_color_frame, self._window_level_enabled = True, False
-            self._display_mode_cache_key = instance_key
-        elif not hasattr(self, "_display_mode_cache_key") or self._display_mode_cache_key != instance_key:
-            self._is_color_frame, self._window_level_enabled = self._resolve_display_mode(
-                frame,
-                media_format,
-            )
-            self._display_mode_cache_key = instance_key
+            self._pixel_pool.display_mode_key = instance_key
+        elif self._pixel_pool.display_mode_key != instance_key:
+            self._is_color_frame, self._window_level_enabled = self._pixel_pool.resolve_display_mode(frame)
+            self._pixel_pool.display_mode_key = instance_key
             # Invalidate cached levels when switching to a new file
             self.display.invalidate_cached_levels()
         channel_order = "rgb" if media_format == "dicom" else "bgr"
@@ -1886,18 +1855,7 @@ class ViewerWidget(QWidget):
                 self._image_item.setLevels((0, 255))
         else:
             self._color_source_rgb = None
-            # Skip float64 conversion — pyqtgraph displays uint8 directly
-            if frame.ndim == 2:
-                self._current_frame = frame
-            elif frame.ndim == 3 and frame.shape[2] >= 3:
-                # SIMD: cv2.cvtColor returns WRITABLE contiguous uint8
-                frame_c = np.ascontiguousarray(frame)  # Safety for cv2
-                if channel_order == "bgr":
-                    self._current_frame = cv2.cvtColor(frame_c[..., :3], cv2.COLOR_BGR2GRAY)
-                else:
-                    self._current_frame = cv2.cvtColor(frame_c[..., :3], cv2.COLOR_RGB2GRAY)
-            else:
-                self._current_frame = frame[..., 0] if frame.ndim == 3 else frame
+            self._current_frame = fast_grayscale(frame, channel_order)
             if self._despeckle_enabled:
                 from echo_personal_tool.imaging.display import despeckle_frame
 
@@ -7196,23 +7154,10 @@ class ViewerWidget(QWidget):
         return self._despeckle_enabled
 
     def _invalidate_edge_map_cache(self) -> None:
-        self._edge_map_cache = None
-        self._edge_map_cache_key = None
+        self._pixel_pool.invalidate_edge_map()
 
     def get_edge_map(self) -> EdgeMap | None:
-        if self._current_frame is None:
-            return None
-        frame_id = id(self._current_frame)
-        levels = self.display.effective_levels()
-        cache_key = (frame_id, levels, self._is_color_frame)
-        if self._edge_map_cache is not None and self._edge_map_cache_key == cache_key:
-            return self._edge_map_cache
-        self._edge_map_cache = build_edge_map(
-            self._current_frame,
-            display_levels=levels,
-        )
-        self._edge_map_cache_key = cache_key
-        return self._edge_map_cache
+        return self._pixel_pool.edge_map(self._current_frame, self.display.effective_levels(), self._is_color_frame)
 
     def _is_unassisted_freehand_trace(self) -> bool:
         """True while a freehand LV/atrial trace or freehand area stroke is being finished."""
