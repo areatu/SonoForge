@@ -1138,6 +1138,11 @@ class ViewerWidget(QWidget):
         self._results_overlay_label.parameter_clicked.connect(self.results_overlay_parameter_clicked.emit)
         self._results_overlay_label.hide()
 
+        # View-recognition badge lives over the image, not in the system bar:
+        # the label is feedback about the clip on screen, so it belongs to it.
+        self._view_badge: QWidget | None = None
+        self._positioning_view_badge = False
+
         # ── QH-3 composition pilot (overlay / magnifier / context) ──────────
         # ViewerWidget stays the Qt facade; logic lives in small owner-scoped
         # controllers. Overlay widgets remain children of the viewer for Qt
@@ -1350,6 +1355,7 @@ class ViewerWidget(QWidget):
         # one-shot flag, so the widget grows no new state.
         self._magnifier_controller.schedule_warmup()
         super().showEvent(event)
+        self._position_overlay_labels(reposition_results=True)
 
     def hideEvent(self, event) -> None:
         self._remove_loupe_key_relay()
@@ -1446,6 +1452,10 @@ class ViewerWidget(QWidget):
         return False
 
     def eventFilter(self, watched, event) -> bool:
+        badge = getattr(self, "_view_badge", None)
+        if badge is not None and watched is badge and event.type() in (QEvent.Type.Show, QEvent.Type.Resize):
+            self._position_view_badge()
+            return False
         if not hasattr(self, "_graphics") or self._graphics is None:
             return super().eventFilter(watched, event)
         graphics_target = watched is self._graphics or watched is self._graphics.viewport()
@@ -1630,6 +1640,8 @@ class ViewerWidget(QWidget):
         self._results_overlay_controller.reposition(reposition_results=reposition_results)
 
         self.tags_overlay.reposition()
+
+        self._position_view_badge()
 
         if self._ste_sensitivity.isVisible():
             self._position_ste_overlay()
@@ -2104,6 +2116,36 @@ class ViewerWidget(QWidget):
 
     def results_overlay_text(self) -> str:
         return self._results_overlay_controller.text()
+
+    def add_view_badge(self, badge: QWidget) -> None:
+        """Mount the view-recognition badge over the image (issue 639)."""
+        badge.setParent(self)
+        setter = getattr(badge, "set_overlay_mode", None)
+        if callable(setter):
+            setter(True)
+        self._view_badge = badge
+        badge.installEventFilter(self)
+        self._position_view_badge()
+
+    def _position_view_badge(self) -> None:
+        """Keep the badge in the top-right corner of the image area."""
+        badge = self._view_badge
+        if badge is None or not badge.isVisible() or self._positioning_view_badge:
+            return
+        if not hasattr(self, "_graphics"):
+            return
+        geo = self._graphics.geometry()
+        if geo.width() <= 0 or geo.height() <= 0:
+            return
+        self._positioning_view_badge = True
+        try:
+            badge.adjustSize()
+            x = geo.x() + max(geo.width() - badge.width() - 8, 8)
+            y = geo.y() + 8
+            badge.move(x, y)
+            badge.raise_()
+        finally:
+            self._positioning_view_badge = False
 
     def _position_overlay_label(self) -> None:
         self._position_overlay_labels()

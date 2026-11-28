@@ -25,6 +25,9 @@ pytestmark = pytest.mark.gui
 class _SignalledCoordinator(QObject):
     suggestion_ready = Signal(object)
     decision_changed = Signal(object)
+    recognition_started = Signal()
+    recognition_failed = Signal()
+    recognition_reset = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -63,7 +66,7 @@ def test_confident_suggestion_shows_badge_and_status(qtbot) -> None:
     assert "A4C" in statuses[0] and "builtin.adult_echo" in statuses[0]
 
 
-def test_low_confidence_suggestion_opens_override(qtbot, monkeypatch) -> None:
+def test_low_confidence_suggestion_shows_badge_without_dialog(qtbot, monkeypatch) -> None:
     coordinator = _SignalledCoordinator()
     ui, _, statuses = _ui(qtbot, coordinator)
 
@@ -75,8 +78,9 @@ def test_low_confidence_suggestion_opens_override(qtbot, monkeypatch) -> None:
 
     coordinator.suggestion_ready.emit(_suggestion(view="A4C", confidence=0.4))
 
-    assert len(opened) == 1
-    assert statuses == []
+    assert opened == []
+    assert ui._badge.text() == "A4C · 40%"  # noqa: SLF001
+    assert len(statuses) == 1
 
 
 def test_override_accept_calls_coordinator(qtbot, monkeypatch) -> None:
@@ -88,8 +92,30 @@ def test_override_accept_calls_coordinator(qtbot, monkeypatch) -> None:
     )
 
     coordinator.suggestion_ready.emit(_suggestion(confidence=0.4))
+    ui._badge.click()  # noqa: SLF001
 
     assert coordinator.chosen == ["A2C"]
+
+
+def test_recognition_started_shows_pending_badge(qtbot) -> None:
+    coordinator = _SignalledCoordinator()
+    ui, _, _ = _ui(qtbot, coordinator)
+
+    coordinator.recognition_started.emit()
+
+    assert ui._badge.text() == "…"  # noqa: SLF001
+    assert ui._badge.isEnabled()  # noqa: SLF001
+
+
+def test_recognition_failed_resets_badge(qtbot) -> None:
+    coordinator = _SignalledCoordinator()
+    ui, _, _ = _ui(qtbot, coordinator)
+    coordinator.suggestion_ready.emit(_suggestion())
+
+    coordinator.recognition_failed.emit()
+
+    assert ui._badge.text() == ""  # noqa: SLF001
+    assert not ui._badge.isEnabled()  # noqa: SLF001
 
 
 def test_decision_changed_updates_badge(qtbot) -> None:

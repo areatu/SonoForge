@@ -18,7 +18,12 @@ import numpy as np
 from PySide6.QtCore import QObject, QThreadPool, Signal
 
 from echo_personal_tool.domain.models.metadata import InstanceMetadata
-from echo_personal_tool.domain.models.view_recognition import ViewDecision
+from echo_personal_tool.domain.models.view_recognition import (
+    UNKNOWN_VIEW,
+    ViewDecision,
+    ViewDecisionSource,
+)
+from echo_personal_tool.domain.services.cardiac_study import is_cardiac_cine
 from echo_personal_tool.domain.services.view_recognition_workflow import (
     ViewRecognitionWorkflow,
     ViewSuggestion,
@@ -35,18 +40,25 @@ FRAMES_PER_RUN = 8
 
 
 class ViewRecognitionCoordinator(QObject):
-    """Run view recognition once per loaded series; own the worker lifetime.
+    """Run view recognition once per loaded clip; own the worker lifetime.
 
     ``on_frame_loaded`` is connected to the controller's ``frame_loaded``
     signal by the entrypoint. It samples frames from the cache, starts the
     worker on the pool and forwards the result as :attr:`suggestion_ready`.
     Manual choices flow back through :meth:`choose_view` and are persisted
     by the workflow.
+
+    A clip is identified by its SOP instance UID, not by its series: echo
+    studies routinely keep several loops of different views in one series,
+    so a series-level key labelled every clip with the first choice.
     """
 
     suggestion_ready = Signal(object)  # ViewSuggestion
     decision_changed = Signal(object)  # ViewDecision
     status_message = Signal(str)
+    recognition_started = Signal()
+    recognition_failed = Signal()
+    recognition_reset = Signal()
 
     def __init__(
         self,
@@ -65,7 +77,11 @@ class ViewRecognitionCoordinator(QObject):
         self._current_instance = current_instance
         self._frame_cache = frame_cache
         self._current_frame_pixels = current_frame_pixels
-        self._attempted: set[tuple[str, str]] = set()
+        self._attempted: set[tuple[str, str, str]] = set()
+        self._pending: set[tuple[str, str, str]] = set()
+        self._awaiting_frames: set[tuple[str, str, str]] = set()
+        self._suggestions: dict[tuple[str, str, str], ViewSuggestion] = {}
+        self._active_key: tuple[str, str, str] | None = None
 
     # ── public API ───────────────────────────────────────────────
 
@@ -74,37 +90,97 @@ class ViewRecognitionCoordinator(QObject):
         self.maybe_start()
 
     def maybe_start(self) -> None:
-        """Run recognition once per loaded series, from its first frame."""
+        """Run recognition once per loaded clip, from its first frame."""
         instance = self._current_instance()
         if instance is None or instance.path is None:
+            self._reset_active()
             return
         if instance.clip_mode != "2d":
+            self._reset_active()
             return  # view recognition applies to 2D cine clips only
         study_uid = self._resolve_study_uid(instance)
-        key = (study_uid, instance.series_uid)
+        clip_uid = self._clip_uid(instance)
+        key = (study_uid, instance.series_uid, clip_uid)
+        if key == self._active_key and (key in self._attempted or key in self._suggestions or key in self._pending):
+            return
+        if key != self._active_key:
+            self._active_key = key
+            self._awaiting_frames.discard(key)
+        # A classifier trained on cardiac views has no "liver" class: without a
+        # positive cardiac label it would force every abdominal clip into A4C.
+        # Follow the same rule as ED/ES markers — no positive evidence, no guess.
+        if not is_cardiac_cine(
+            clip_mode=instance.clip_mode,
+            body_part=instance.body_part,
+            series_description=instance.series_description,
+            study_description=instance.study_description,
+            # Unknown metadata still gets the model's label (for feedback); only
+            # an explicit non-cardiac organ vetoes it. The classifier itself
+            # cannot tell "liver" from A4C — its classes are cardiac views only.
+            allow_unlabeled=True,
+        ):
+            self._remember(
+                key,
+                ViewSuggestion(
+                    view=UNKNOWN_VIEW,
+                    confidence=0.0,
+                    category="unknown",
+                    profile_id=None,
+                    source=ViewDecisionSource.AUTO,
+                ),
+            )
+            return
+        # A manual choice wins. Legacy decisions were keyed by series UID; they
+        # are deliberately *not* restored here because that is what labelled
+        # every clip of a mixed series with the first clip's choice.
+        manual = self._workflow.restore_manual(study_uid, clip_uid)
+        if manual is not None:
+            self._remember(key, self._workflow.suggestion_from_decision(manual))
+            return
+        cached = self._suggestions.get(key)
+        if cached is not None:
+            self.suggestion_ready.emit(cached)
+            return
         if key in self._attempted:
             return
-        self._attempted.add(key)
         frames = self._sample_frames(instance.path)
         if not frames:
+            # Frame pixels are not ready yet (cache still decoding, or first
+            # frame not delivered). Keep the key unattempted so the next
+            # frame_loaded can retry. Show a clickable pending badge until the
+            # first frame arrives; do not mark as attempted.
+            if key not in self._awaiting_frames and key == self._active_key:
+                self._awaiting_frames.add(key)
+                self.recognition_started.emit()
             return
+        self._awaiting_frames.discard(key)
+        self._attempted.add(key)
+        self._pending.add(key)
+        if key == self._active_key:
+            self.recognition_started.emit()
         worker: ViewRecognitionWorker = self._build_worker(
-            workflow=self._workflow, frames=frames, study_uid=study_uid, series_uid=instance.series_uid
+            workflow=self._workflow, frames=frames, study_uid=study_uid, series_uid=clip_uid
         )
-        worker.signals.suggestion_ready.connect(self._on_suggestion)
-        worker.signals.failed.connect(self._on_failed)
+        worker.signals.suggestion_ready.connect(lambda result, k=key: self._on_suggestion(result, k))
+        worker.signals.failed.connect(lambda message, k=key: self._on_failed(message, k))
         self._pool.start(worker)
 
     def choose_view(self, view: str) -> ViewDecision | None:
-        """Persist a user-chosen view for the loaded series."""
+        """Persist a user-chosen view for the loaded clip."""
         instance = self._current_instance()
         if instance is None:
             return None
+        study_uid = self._resolve_study_uid(instance)
+        clip_uid = self._clip_uid(instance)
         decision = self._workflow.apply_override(
             view,
-            study_uid=self._resolve_study_uid(instance),
-            series_uid=instance.series_uid,
+            study_uid=study_uid,
+            series_uid=clip_uid,
         )
+        key = (study_uid, instance.series_uid, clip_uid)
+        self._pending.discard(key)
+        self._awaiting_frames.discard(key)
+        self._suggestions[key] = self._workflow.suggestion_from_decision(decision)
         self.decision_changed.emit(decision)
         return decision
 
@@ -115,30 +191,63 @@ class ViewRecognitionCoordinator(QObject):
 
     # ── worker callbacks ─────────────────────────────────────────
 
-    def _on_suggestion(self, suggestion: object) -> None:
+    def _on_suggestion(self, suggestion: object, key: tuple[str, str, str]) -> None:
+        self._pending.discard(key)
         if isinstance(suggestion, ViewSuggestion):
+            self._remember(key, suggestion)
+
+    def _on_failed(self, message: str, key: tuple[str, str, str]) -> None:
+        self._pending.discard(key)
+        self._attempted.discard(key)
+        if key != self._active_key:
+            return
+        self.recognition_failed.emit()
+        self.status_message.emit(message)
+
+    def _remember(self, key: tuple[str, str, str], suggestion: ViewSuggestion) -> None:
+        existing = self._suggestions.get(key)
+        if (
+            existing is not None
+            and existing.source is ViewDecisionSource.MANUAL
+            and suggestion.source is not ViewDecisionSource.MANUAL
+        ):
+            return
+        self._pending.discard(key)
+        self._suggestions[key] = suggestion
+        if key == self._active_key:
             self.suggestion_ready.emit(suggestion)
 
-    def _on_failed(self, message: str) -> None:
-        self.status_message.emit(message)
+    def _reset_active(self) -> None:
+        if self._active_key is not None:
+            self._active_key = None
+            self.recognition_reset.emit()
+
+    @staticmethod
+    def _clip_uid(instance: InstanceMetadata) -> str:
+        """Stable per-clip identity: SOP instance UID, path, then series."""
+        if instance.sop_instance_uid:
+            return instance.sop_instance_uid
+        if instance.path is not None:
+            return str(instance.path)
+        return instance.series_uid
 
     # ── frame sampling ────────────────────────────────────────────
 
     def _sample_frames(self, path: Path) -> list[np.ndarray]:
         """Up to :data:`FRAMES_PER_RUN` frames of ``path`` from the cache.
 
-        Uses the stacked cine when the full clip is already decoded,
-        otherwise the frames currently cached (at least the frame just
-        loaded).
+        Uses the stacked cine only when the cache belongs to this clip;
+        otherwise the frame just loaded is the only safe sample (the cache
+        may still hold the previous clip while the new one is decoding).
         """
-        del path  # sampling reads the frame cache, not the file
-        stacked = self._frame_cache.frames
-        if stacked is not None and stacked.ndim >= 3 and stacked.shape[0] > 0:
-            total = int(stacked.shape[0])
-            if total <= FRAMES_PER_RUN:
-                return [stacked[i] for i in range(total)]
-            step = total / FRAMES_PER_RUN
-            return [stacked[min(total - 1, int(i * step))] for i in range(FRAMES_PER_RUN)]
+        if self._frame_cache.is_ready(path):
+            stacked = self._frame_cache.frames
+            if stacked is not None and stacked.ndim >= 3 and stacked.shape[0] > 0:
+                total = int(stacked.shape[0])
+                if total <= FRAMES_PER_RUN:
+                    return [stacked[i] for i in range(total)]
+                step = total / FRAMES_PER_RUN
+                return [stacked[min(total - 1, int(i * step))] for i in range(FRAMES_PER_RUN)]
         cached = self._current_frame_pixels()
         return [cached] if cached is not None else []
 

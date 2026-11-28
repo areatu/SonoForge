@@ -431,7 +431,6 @@ class MainWindow(QMainWindow):
         self._system_bar.set_multiview_checked(self._multiview_mode)
         self._controller.decode_progress.connect(self._system_bar.show_decode_progress)
         self._controller.decode_finished.connect(self._system_bar.hide_decode_progress)
-        ViewRecognitionUi(view_coordinator, self._system_bar, self._show_status) if view_coordinator else None
         self._title_bar = WindowTitleBar()
         self._title_bar.set_app_menu(self._build_app_menu())
         self._title_bar.set_window_controls_visible(not self.is_native_window_frame())
@@ -474,6 +473,11 @@ class MainWindow(QMainWindow):
         self._panel_width_timer.setInterval(400)
         self._panel_width_timer.timeout.connect(self._save_tool_panel_width)
         self._viewer = self._create_viewer_with_prepared_anatomy()
+        # Keep a strong reference: the UI owns the coordinator connections, and an
+        # unreferenced QObject is garbage-collected, leaving an empty badge.
+        self._view_recognition_ui = (
+            ViewRecognitionUi(view_coordinator, self._viewer, self._show_status) if view_coordinator else None
+        )
         self._wire_viewer_controller_providers()
         self._viewer.set_protocol_active_provider(self.protocol.is_active)
         self._viewer.set_label_picker_enabled(self._user_preferences.label_picker_enabled)
