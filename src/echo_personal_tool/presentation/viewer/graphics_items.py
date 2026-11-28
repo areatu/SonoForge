@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import weakref
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any, cast
 
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
@@ -25,30 +25,27 @@ from echo_personal_tool.application.preferences_contract import DEFAULT_RESULTS_
 from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.presentation import dark_theme
 
-if TYPE_CHECKING:
-    from echo_personal_tool.presentation.viewer_widget import ViewerWidget
-
 
 class ContourViewBox(pg.ViewBox):
     """ViewBox: clicks for tools; wheel steps frames; no pan/zoom drag."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self._viewer_widget: ViewerWidget | None = None
+        self._viewer_widget: Any = None
         self._prepared_draw_tool = None  # speaker-only visual teaching tool
         self.setMenuEnabled(False)
         self.setMouseEnabled(x=False, y=False)
 
-    def set_viewer_widget(self, viewer_widget: ViewerWidget) -> None:
+    def set_viewer_widget(self, viewer_widget: Any) -> None:
         self._viewer_widget = viewer_widget
 
     @property
-    def viewer_widget(self) -> ViewerWidget | None:
+    def viewer_widget(self) -> Any:
         """The viewer this ViewBox forwards tool events to (issue 327 public seam)."""
         return self._viewer_widget
 
     @viewer_widget.setter
-    def viewer_widget(self, viewer_widget: ViewerWidget | None) -> None:
+    def viewer_widget(self, viewer_widget: Any) -> None:
         self._viewer_widget = viewer_widget
 
     def mouseClickEvent(self, ev: Any) -> None:
@@ -226,7 +223,7 @@ class _ContourNodeItem(pg.ScatterPlotItem):
 
     def __init__(
         self,
-        viewer_widget: ViewerWidget,
+        viewer_widget: Any,
         contour_index: int,
         point_index: int,
         position: tuple[float, float],
@@ -294,7 +291,7 @@ class _CaliperNodeItem(pg.ScatterPlotItem):
 
     def __init__(
         self,
-        viewer_widget: ViewerWidget,
+        viewer_widget: Any,
         caliper_key: tuple[str, int],
         endpoint_index: int,
         position: tuple[float, float],
@@ -435,8 +432,8 @@ class ResultsOverlayLabel(QLabel):
                 return
             self._dragging = True
             viewer = self.parent()
-            if isinstance(viewer, ViewerWidget):
-                viewer._mark_results_overlay_custom_position()
+            if isinstance(viewer, QWidget):
+                cast(Any, viewer)._mark_results_overlay_custom_position()
             self._drag_offset_x = event.position().x()
             self._drag_offset_y = event.position().y()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
@@ -468,9 +465,9 @@ class ResultsOverlayLabel(QLabel):
             super().mouseMoveEvent(event)
             return
         viewer = self.parent()
-        if not isinstance(viewer, ViewerWidget):
+        if not isinstance(viewer, QWidget):
             return
-        geo = viewer._graphics_content_geometry()
+        geo = cast(Any, viewer)._graphics_content_geometry()
         local = viewer.mapFromGlobal(event.globalPosition().toPoint())
         x = int(local.x() - self._drag_offset_x)
         y = int(local.y() - self._drag_offset_y)
@@ -563,9 +560,9 @@ class _LoupeKeyRelay(QObject):
     ``QLayout.addWidget`` past the 60s pytest-timeout.
     """
 
-    def __init__(self, viewer: ViewerWidget) -> None:
+    def __init__(self, viewer: Any) -> None:
         super().__init__()
-        self._viewer: weakref.ReferenceType[ViewerWidget] | None = weakref.ref(viewer)
+        self._viewer: weakref.ReferenceType[Any] | None = weakref.ref(viewer)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if event.type() not in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
