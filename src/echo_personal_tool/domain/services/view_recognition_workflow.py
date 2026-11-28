@@ -162,6 +162,21 @@ class ViewRecognitionWorkflow:
         self.save_decision(decision)
         return decision
 
+    def restore_manual(self, study_uid: str, series_uid: str) -> ViewDecision | None:
+        """Return a persisted manual choice for the key, or ``None``.
+
+        The coordinator keys a clip by its SOP instance UID while older
+        decisions are keyed by the series UID; both go through this port.
+        """
+        decision = self._store.load(study_uid, series_uid)
+        if decision is None or decision.source is not ViewDecisionSource.MANUAL:
+            return None
+        return decision
+
+    def suggestion_from_decision(self, decision: ViewDecision) -> ViewSuggestion:
+        """Project a persisted decision back onto the UI suggestion model."""
+        return self._to_suggestion(decision)
+
     def save_decision(self, decision: ViewDecision) -> None:
         """Persist an already-built decision through the store port."""
         if decision.source is not ViewDecisionSource.MANUAL:

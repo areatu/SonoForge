@@ -359,7 +359,6 @@ class SystemBar(CaptionDragMixin, QWidget):
         layout.addWidget(self._actions_widget, 0)
         layout.addWidget(self._mode_switch, 0)
         layout.addWidget(self._view_switch, 0)
-        layout.addWidget(self._btn_sex, 0)
         layout.setStretch(0, 1)
         layout.setStretch(1, 0)
         layout.setStretch(2, 0)
@@ -628,6 +627,9 @@ class SystemBar(CaptionDragMixin, QWidget):
         metrics_layout.setContentsMargins(0, 0, 0, 0)
         metrics_layout.setSpacing(8)
         left_layout.addWidget(self._metrics_host, 0)
+        # Sex sits with the patient metrics it feeds (BSA), not at the far
+        # right of the bar where it read as an unrelated action.
+        left_layout.addWidget(self._btn_sex, 0)
         left_layout.addWidget(self._calibration_label, 0)
         left_layout.addWidget(self._status_label, 0)
         left_layout.addWidget(self._progress_bar, 0)
@@ -661,9 +663,7 @@ class SystemBar(CaptionDragMixin, QWidget):
         """
         profile = getattr(self, "_btn_study_profile", None)
         return (
-            self._btn_sex.width()
-            + 8
-            + self._mode_switch.sizeHint().width()
+            self._mode_switch.sizeHint().width()
             + self._view_switch.sizeHint().width()
             + (profile.sizeHint().width() if profile is not None else 0)
         )
@@ -752,7 +752,7 @@ class SystemBar(CaptionDragMixin, QWidget):
             self._full_actions_width
             + self._fixed_controls_width()
             + self._context_column.minimumSizeHint().width()
-            # The row layout holds five widgets now (context, actions, mode,
+            # The row layout holds five widgets (context, actions, mode,
             # profile, view), so it has four 8 px gaps, and 24 px of margins.
             + 4 * 8
             + 24
@@ -809,10 +809,12 @@ class SystemBar(CaptionDragMixin, QWidget):
         # slots, plus the right margin and the six gaps of the context column.
         overhead = 24 + 4 * 8 + 12 + 6 * 8
         study = max(self._study_label.sizeHint().width(), 140)
-        # The status text elides away by design; the badge, the progress slot
-        # and the heart-rate button keep their natural width.
+        # The status text elides away by design; the sex button, the badge, the
+        # progress slot and the heart-rate button keep their natural width.
+        sex = getattr(self, "_btn_sex", None)
         beside = (
-            (self._calibration_label.sizeHint().width() if not self._calibration_label.isHidden() else 0)
+            (sex.width() + 8 if sex is not None else 0)
+            + (self._calibration_label.sizeHint().width() if not self._calibration_label.isHidden() else 0)
             + (self._progress_bar.minimumSizeHint().width() if not self._progress_bar.isHidden() else 0)
             + (self._btn_heart_rate.sizeHint().width() if self._btn_heart_rate.isVisibleTo(self) else 0)
         )

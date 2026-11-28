@@ -26,6 +26,7 @@ from echo_personal_tool.application.workers.view_recognition_worker import (
 )
 from echo_personal_tool.domain.models.metadata import InstanceMetadata
 from echo_personal_tool.domain.models.view_recognition import (
+    UNKNOWN_VIEW,
     RecognizedView,
     ViewDecision,
     ViewDecisionSource,
@@ -72,7 +73,15 @@ def qapp() -> QApplication:
     return app
 
 
-def _instance(uid: str, tmp_path: Path, *, clip_mode: str = "2d") -> InstanceMetadata:
+def _instance(
+    uid: str,
+    tmp_path: Path,
+    *,
+    clip_mode: str = "2d",
+    body_part: str = "HEART",
+    series_description: str = "Cine",
+    study_description: str = "Adult Echo",
+) -> InstanceMetadata:
     return InstanceMetadata(
         sop_instance_uid=uid,
         series_uid="series-1",
@@ -80,10 +89,12 @@ def _instance(uid: str, tmp_path: Path, *, clip_mode: str = "2d") -> InstanceMet
         number_of_frames=8,
         pixel_spacing=None,
         frame_time_ms=33.3,
-        series_description="Cine",
+        series_description=series_description,
+        study_description=study_description,
         path=tmp_path / f"{uid}.dcm",
         media_format="dicom",
         clip_mode=clip_mode,
+        body_part=body_part,
     )
 
 
@@ -126,7 +137,7 @@ def test_first_frame_triggers_recognition_worker(qapp: QApplication, tmp_path: P
     assert isinstance(worker, ViewRecognitionWorker)
 
 
-def test_recognition_runs_once_per_series(qapp: QApplication, tmp_path: Path) -> None:
+def test_recognition_runs_once_per_clip(qapp: QApplication, tmp_path: Path) -> None:
     pool = _RecordingThreadPool()
     coordinator, _ = _coordinator(tmp_path, pool, frames=_frames())
     coordinator._current_instance = lambda: _instance("inst-1", tmp_path)  # type: ignore[method-assign]  # noqa: SLF001
@@ -137,16 +148,47 @@ def test_recognition_runs_once_per_series(qapp: QApplication, tmp_path: Path) ->
     assert len(pool.started) == 1
 
 
-def test_non_2d_clip_is_skipped(qapp: QApplication, tmp_path: Path) -> None:
+def test_unlabeled_clip_still_gets_model_label(qapp: QApplication, tmp_path: Path) -> None:
     pool = _RecordingThreadPool()
-    coordinator, _ = _coordinator(tmp_path, pool)
+    coordinator, _ = _coordinator(tmp_path, pool, frames=_frames())
     coordinator._current_instance = lambda: _instance(  # type: ignore[method-assign]  # noqa: SLF001
-        "inst-1", tmp_path, clip_mode="doppler"
+        "inst-1", tmp_path, body_part="", series_description="", study_description=""
     )
 
     coordinator.maybe_start()
 
+    assert len(pool.started) == 1
+
+
+def test_different_clips_in_one_series_are_recognized_separately(qapp: QApplication, tmp_path: Path) -> None:
+    pool = _RecordingThreadPool()
+    coordinator, _ = _coordinator(tmp_path, pool, frames=_frames())
+    first = _instance("inst-1", tmp_path)
+    second = _instance("inst-2", tmp_path)
+    current = {"instance": first}
+    coordinator._current_instance = lambda: current["instance"]  # type: ignore[method-assign]  # noqa: SLF001
+
+    coordinator.maybe_start()
+    current["instance"] = second
+    coordinator.maybe_start()
+
+    assert len(pool.started) == 2
+
+
+def test_non_cardiac_clip_is_not_labelled(qapp: QApplication, tmp_path: Path) -> None:
+    pool = _RecordingThreadPool()
+    coordinator, _ = _coordinator(tmp_path, pool, frames=_frames())
+    coordinator._current_instance = lambda: _instance(  # type: ignore[method-assign]  # noqa: SLF001
+        "inst-1", tmp_path, body_part="LIVER"
+    )
+    received: list[object] = []
+    coordinator.suggestion_ready.connect(received.append)
+
+    coordinator.maybe_start()
+
     assert pool.started == []
+    assert len(received) == 1
+    assert received[0].view == UNKNOWN_VIEW  # type: ignore[union-attr]
 
 
 def test_worker_result_emits_suggestion_signal(qapp: QApplication, tmp_path: Path) -> None:
@@ -184,4 +226,42 @@ def test_choose_view_persists_and_emits(qapp: QApplication, tmp_path: Path) -> N
     assert stored.source is ViewDecisionSource.MANUAL
 
     # The persisted choice is restored on the next suggestion (no re-run).
-    assert store.load("study-1", "series-1") is not None
+    assert store.load("study-1", "inst-1") is not None
+    assert store.load("study-1", "series-1") is None
+
+
+def test_no_frames_keeps_badge_pending_and_retryable(qapp: QApplication, tmp_path: Path) -> None:
+    pool = _RecordingThreadPool()
+    coordinator, _ = _coordinator(tmp_path, pool, frames=[])
+    coordinator._current_instance = lambda: _instance("inst-1", tmp_path)  # type: ignore[method-assign]  # noqa: SLF001
+    started: list[object] = []
+    coordinator.recognition_started.connect(lambda: started.append(True))
+
+    coordinator.maybe_start()
+
+    assert pool.started == []
+    assert len(started) == 1
+
+    # Frames arrive later: next maybe_start should launch recognition.
+    coordinator._sample_frames = lambda path: _frames()  # type: ignore[method-assign]  # noqa: SLF001
+    coordinator.maybe_start()
+
+    assert len(pool.started) == 1
+
+
+def test_manual_override_while_awaiting_frames_prevents_worker(qapp: QApplication, tmp_path: Path) -> None:
+    pool = _RecordingThreadPool()
+    coordinator, store = _coordinator(tmp_path, pool, frames=[])
+    coordinator._current_instance = lambda: _instance("inst-1", tmp_path)  # type: ignore[method-assign]  # noqa: SLF001
+
+    coordinator.maybe_start()
+    assert pool.started == []
+
+    decision = coordinator.choose_view("A3C")
+    assert decision is not None
+    assert store.load("study-1", "inst-1") is not None
+
+    coordinator._sample_frames = lambda path: _frames()  # type: ignore[method-assign]  # noqa: SLF001
+    coordinator.maybe_start()
+
+    assert pool.started == []

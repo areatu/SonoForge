@@ -47,6 +47,25 @@ def test_badge_reset_disables_it(qtbot) -> None:
     badge.reset()
     assert badge.text() == ""
     assert not badge.isEnabled()
+    assert badge.isHidden()
+
+
+def test_badge_pending_state(qtbot) -> None:
+    badge = ViewBadgeWidget()
+    qtbot.addWidget(badge)
+    badge.set_pending()
+    assert badge.text() == "…"
+    assert badge.isEnabled()
+    assert not badge.isHidden()
+    assert "вручную" in badge.toolTip()
+
+
+def test_badge_pending_click_emits_override(qtbot) -> None:
+    badge = ViewBadgeWidget()
+    qtbot.addWidget(badge)
+    badge.set_pending()
+    with qtbot.waitSignal(badge.override_requested):
+        badge.click()
 
 
 def test_badge_click_emits_override_requested(qtbot) -> None:
