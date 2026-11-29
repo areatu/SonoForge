@@ -233,6 +233,10 @@ from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool, clear_crosshair
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
+from echo_personal_tool.presentation.viewer.user_preferences import (
+    _results_overlay_style,
+    apply_user_preferences,
+)
 from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
 from echo_personal_tool.presentation.viewer.wheel_navigation import handle_wheel
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
@@ -296,19 +300,6 @@ _RESULTS_OVERLAY_STYLE = (
     " border: 2px solid #3d7cb8;"
     " border-radius: 5px;"
 )
-
-
-def _results_overlay_style(font_size: int, opacity: float = 0.70) -> str:
-    alpha = int(max(0.0, min(1.0, opacity)) * 255)
-    return (
-        f" background-color: rgba(0, 0, 0, {alpha});"
-        + " color: #e8eef4;"
-        + " padding: 11px 18px;"
-        + f" font-family: '{FONT_FAMILY_MONO}', monospace;"
-        + " border: 2px solid #3d7cb8;"
-        + " border-radius: 5px;"
-        + f" font-size: {font_size}px;"
-    )
 
 
 _DEFAULT_OVERLAY_STYLE = (
@@ -1107,68 +1098,7 @@ class ViewerWidget(QWidget):
         return self._graphics.geometry()
 
     def apply_user_preferences(self, preferences: UserPreferences) -> None:
-        self._caliper_line_width = preferences.caliper_line_width
-        if not preferences.results_overlay_custom_position:
-            self.reset_results_overlay_to_default()
-        self._results_overlay_label.setStyleSheet(
-            _results_overlay_style(
-                preferences.results_overlay_font_size,
-                preferences.results_overlay_opacity,
-            )
-        )
-        self._phi_filter.set_enabled(preferences.anonymize_frames)
-        self._phi_filter.set_top_percent(preferences.phi_mask_top_percent)
-        self._show_crosshair = preferences.show_crosshair
-        # Issue 420: applying preferences is one configure() on the single
-        # owner — no local copy of the magnifier settings to drift out of sync.
-        if hasattr(self, "_magnifier_controller"):
-            try:
-                self._magnifier_controller.configure(
-                    enabled=preferences.magnifier_enabled,
-                    zoom=preferences.magnifier_zoom,
-                    radius_px=preferences.magnifier_radius_px,
-                    linear_persistent=preferences.magnifier_linear_persistent,
-                    reduce_motion=preferences.reduce_motion,
-                )
-            except Exception as exc:  # noqa: BLE001, S110
-                log_boundary_failure(logger, "magnifier.configure", exc, code="ui", level=logging.DEBUG)
-        # Overlay style via controller (pure formatting stays in domain)
-        if hasattr(self, "_results_overlay_controller"):
-            try:
-                self._results_overlay_controller.apply_style(
-                    preferences.results_overlay_font_size, preferences.results_overlay_opacity
-                )
-            except Exception as exc:  # noqa: BLE001, S110
-                log_boundary_failure(logger, "results_overlay.apply_style", exc, code="ui", level=logging.DEBUG)
-        self.tags_overlay.configure(
-            preferences.interesting_dicom_tags,
-            preferences.results_overlay_font_size,
-            preferences.results_overlay_opacity,
-        )
-        self._show_panel_frames = preferences.show_panel_frames
-        self._show_caliper_labels_on_frame = preferences.show_caliper_labels_on_frame
-        self._show_caliper_inline_labels = preferences.show_caliper_inline_labels
-        self.doppler.set_show_calibration_roi(preferences.show_doppler_calibration_roi)
-        self._render_persistent_linear_calipers()
-        self.doppler.set_auto_calibration_enabled(preferences.doppler_auto_calibration_enabled)
-        self._calibration_tick_snap_enabled = preferences.calibration_tick_snap_enabled
-        self._length_display_unit = preferences.length_display_unit
-        self._tenth_mm_precision = bool(getattr(preferences, "measurement_precision_tenth_mm", True))
-        self.set_label_picker_enabled(preferences.label_picker_enabled)
-        self.set_magnetic_snap_enabled(preferences.magnetic_snap_enabled)
-        self._magnetic_snap_weight_threshold = preferences.magnetic_snap_weight_threshold
-        self._magnetic_snap_release_strength = preferences.magnetic_snap_release_strength
-        self._magnetic_snap_release_max_radial_px = preferences.magnetic_snap_release_max_radial_px
-        self._despeckle_enabled = preferences.despeckle_enabled
-        self._rebuild_contour_pens(preferences)
-        self._refresh_caliper_line_pens()
-        self._refresh_rendered_contour_pens()
-        self._apply_window_level_preferences(preferences)
-        self._refresh_panel_frame_graphics()
-        self.tags_overlay.refresh()
-        if not self._show_caliper_labels_on_frame:
-            self._measurement_label.hide()
-        self._position_overlay_labels()
+        apply_user_preferences(self, preferences)
 
     def reload_text(self) -> None:
         self.transport.retranslate()
