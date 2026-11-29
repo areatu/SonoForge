@@ -154,6 +154,7 @@ from echo_personal_tool.presentation.viewer.doppler_controller import (
     DopplerController,
     DopplerViewerPort,
 )
+from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.graphics_items import (
     ContourViewBox,
@@ -179,7 +180,6 @@ from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotat
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
 from echo_personal_tool.presentation.viewer.point_label_menu import (
     offer_caliper,
-    offer_point,
 )
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
@@ -901,83 +901,8 @@ class ViewerWidget(QWidget):
         if not hasattr(self, "_graphics") or self._graphics is None:
             return super().eventFilter(watched, event)
         graphics_target = watched is self._graphics or watched is self._graphics.viewport()
-        if graphics_target:
-            if (
-                self.zoom.loupe_active
-                and event.type() == QEvent.Type.MouseButtonPress
-                and event.button() == Qt.MouseButton.LeftButton
-                and hasattr(event, "position")
-                and self.zoom.loupe_click(event)
-            ):
-                # The loupe owns the left click while it is armed: a zoom must not
-                # also drop a caliper point on the frame under the pointer.
-                return True
-            if event.type() == QEvent.Type.MouseButtonPress:
-                if event.button() == Qt.MouseButton.RightButton:
-                    # Freehand: right-click rolls back the last segment (B)
-                    # instead of opening the save menu while a stroke is drawn.
-                    if self.rollback_freehand_segment():
-                        return True
-                    # A right-click on a committed general-tools point names it
-                    # (item 1) instead of starting the radial gesture.
-                    if offer_point(self, event.globalPosition()):
-                        return True
-                    # an idle right-press starts the radial-menu gesture
-                    # (three controller entry points; the window owns it).
-                    if (
-                        self.radial_controller is not None
-                        and not self.contour_state.mode_active
-                        and not self.contour_state.freehand_recording
-                        and self.radial_controller.on_right_press(event.globalPosition())
-                    ):
-                        return True
-                    self._show_save_context_menu(event)
-                    return True
-            if event.type() == QEvent.Type.MouseMove:
-                if (
-                    self.radial_controller is not None
-                    and self.radial_controller.gesture_active
-                    and hasattr(event, "globalPosition")
-                    and self.radial_controller.on_pointer_move(event.globalPosition())
-                ):
-                    return True
-                if self._drag_session is None and hasattr(event, "globalPosition"):
-                    self._handle_contour_hover_at_global(event.globalPosition())
-                # Keep the loupe glued to the cursor while Z is held: some
-                # platforms do not deliver scene.sigMouseMoved reliably.
-                magnifier = self.magnifier_controller
-                if (
-                    magnifier.lens is not None
-                    and (magnifier.held or magnifier.persistent_active)
-                    and hasattr(event, "position")
-                ):
-                    self._update_magnifier_loupe(self._graphics.mapToScene(event.position().toPoint()))
-            if event.type() == QEvent.Type.Resize:
-                self._position_hint_bar()
-            if (
-                event.type() == QEvent.Type.MouseButtonRelease
-                and event.button() == Qt.MouseButton.LeftButton
-                and self._drag_session is not None
-                and hasattr(event, "globalPosition")
-            ):
-                self._handle_contour_drag_release_from_global(event.globalPosition())
-            if (
-                event.type() == QEvent.Type.MouseButtonRelease
-                and event.button() == Qt.MouseButton.RightButton
-                and self.radial_controller is not None
-                and hasattr(event, "globalPosition")
-                and self.radial_controller.on_right_release(event.globalPosition())
-            ):
-                return True
-            # Forward key events (Delete/Backspace/Escape) so they reach
-            # ViewerWidget.keyPressEvent — pyqtgraph.GraphicsView eats them
-            # by sending them to the scene, which ignores unhandled ones.
-            if event.type() == QEvent.Type.KeyPress:
-                self.keyPressEvent(event)
-                return event.isAccepted()
-            if event.type() == QEvent.Type.KeyRelease:
-                self.keyReleaseEvent(event)
-                return event.isAccepted()
+        if graphics_target and dispatch_graphics_event(self, watched, event):
+            return True
         return super().eventFilter(watched, event)
 
     # -- Magnifier loupe (variant B: offset, hold-Z) -------------------------
