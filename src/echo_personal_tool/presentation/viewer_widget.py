@@ -165,6 +165,14 @@ from echo_personal_tool.presentation.viewer.graphics_items import (
     _ContourNodeItem,
     _LoupeKeyRelay,
 )
+from echo_personal_tool.presentation.viewer.history import (
+    delete_contour_for_current_phase,
+    emit_stored_linear_measurements,
+    linear_measurement_key,
+    measurements_for_frame,
+    redo,
+    undo,
+)
 from echo_personal_tool.presentation.viewer.image_export import ExportController
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
 from echo_personal_tool.presentation.viewer.label_apply import (
@@ -3333,35 +3341,7 @@ class ViewerWidget(QWidget):
         return True
 
     def delete_contour_for_current_phase(self, view: str = "A4C") -> bool:
-        """Remove the last contour for the current frame and view (one at a time).
-
-        The deleted contour is pushed onto the undo/redo stack (S2-04) so it
-        can be restored with :meth:`undo`.
-        """
-        if self._current_state is None:
-            return False
-        frame_index = self._current_state.current_frame_index
-        # Find the last matching contour (LIFO — most recently added)
-        last_idx: int | None = None
-        for idx in reversed(range(len(self.contour_state.stored))):
-            c = self.contour_state.stored[idx]
-            if c.view.casefold() == view.casefold() and c.frame_index == frame_index:
-                last_idx = idx
-                break
-        if last_idx is None:
-            return False
-        deleted = self.contour_state.stored[last_idx]
-        del self.contour_state.stored[last_idx]
-        self._undo_redo.push(
-            UndoEntry(
-                kind="contour",
-                payload={"contour": deleted, "index": last_idx},
-            )
-        )
-        self._render_contours_for_current_frame()
-        if not self._syncing_state:
-            self.contours_changed.emit(self.contours())
-        return True
+        return delete_contour_for_current_phase(self, view)
 
     # ── Undo/redo (S2-04) ───────────────────────────────────────────
 
@@ -3374,64 +3354,10 @@ class ViewerWidget(QWidget):
         return self._undo_redo.can_redo
 
     def undo(self) -> bool:
-        """Undo the last measurement deletion.
-
-        Restores the deleted contour or linear measurement.  Returns ``True``
-        when an undo was performed, ``False`` when the stack is empty.
-        """
-        entry = self._undo_redo.undo()
-        if entry is None:
-            return False
-        if entry.kind == "contour":
-            contour = entry.payload["contour"]
-            idx = entry.payload.get("index")
-            if idx is not None and 0 <= idx <= len(self.contour_state.stored):
-                self.contour_state.stored.insert(idx, contour)
-            else:
-                self.contour_state.stored.append(contour)
-            self._render_contours_for_current_frame()
-            if not self._syncing_state:
-                self.contours_changed.emit(self.contours())
-        elif entry.kind == "linear_measurement":
-            key = entry.payload["key"]
-            measurement = entry.payload["measurement"]
-            self._stored_linear_measurements[key] = measurement
-            self._emit_stored_linear_measurements()
-            self._render_persistent_linear_calipers()
-            self._refresh_frame_overlays()
-        return True
+        return undo(self)
 
     def redo(self) -> bool:
-        """Re-apply the last undone measurement deletion.
-
-        Deletes the contour or linear measurement again.  Returns ``True``
-        when a redo was performed, ``False`` when the redo stack is empty.
-        """
-        entry = self._undo_redo.redo()
-        if entry is None:
-            return False
-        if entry.kind == "contour":
-            contour = entry.payload["contour"]
-            # Remove the first matching contour (same identity by points/view/frame).
-            for i, c in enumerate(self.contour_state.stored):
-                if (
-                    c.points == contour.points
-                    and c.view == contour.view
-                    and c.frame_index == contour.frame_index
-                    and c.phase == contour.phase
-                ):
-                    del self.contour_state.stored[i]
-                    break
-            self._render_contours_for_current_frame()
-            if not self._syncing_state:
-                self.contours_changed.emit(self.contours())
-        elif entry.kind == "linear_measurement":
-            key = entry.payload["key"]
-            self._stored_linear_measurements.pop(key, None)
-            self._emit_stored_linear_measurements()
-            self._render_persistent_linear_calipers()
-            self._refresh_frame_overlays()
-        return True
+        return redo(self)
 
     def clear_undo_redo(self) -> None:
         """Clear the undo/redo stack.
@@ -4649,15 +4575,10 @@ class ViewerWidget(QWidget):
         self._refresh_frame_overlays(extra_lines=extra_lines)
 
     def _linear_measurement_key(self, measurement: LinearMeasurement) -> tuple[str, int]:
-        frame_key = measurement.frame_index if measurement.frame_index is not None else -1
-        return measurement.label, frame_key
+        return linear_measurement_key(measurement)
 
     def _linear_measurements_for_frame(self, frame_index: int) -> list[LinearMeasurement]:
-        measurements: list[LinearMeasurement] = []
-        for measurement in self._stored_linear_measurements.values():
-            if measurement.frame_index is None or measurement.frame_index == frame_index:
-                measurements.append(measurement)
-        return measurements
+        return measurements_for_frame(self, frame_index)
 
     @_prof
     def _clear_persistent_linear_calipers(self) -> None:
@@ -5669,8 +5590,7 @@ class ViewerWidget(QWidget):
         self._refresh_frame_overlays()
 
     def _emit_stored_linear_measurements(self) -> None:
-        measurements = list(self._stored_linear_measurements.values())
-        self.linear_measurements_changed.emit(measurements)
+        emit_stored_linear_measurements(self)
 
     # ── Caliper node drag (endpoint correction) ────────────────────
 
