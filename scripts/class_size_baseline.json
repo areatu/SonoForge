@@ -39,6 +39,6 @@
   "fields": {
     "application/app_controller.py::AppController": 80,
     "presentation/main_window.py::MainWindow": 106,
-    "presentation/viewer_widget.py::ViewerWidget": 141
+    "presentation/viewer_widget.py::ViewerWidget": 142
   }
 }

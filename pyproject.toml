@@ -295,6 +295,7 @@ files = [
     "src/echo_personal_tool/presentation/view_recognition_ui.py",
     "src/echo_personal_tool/presentation/viewer/__init__.py",
     "src/echo_personal_tool/presentation/viewer/armed_next.py",
+    "src/echo_personal_tool/presentation/viewer/calibration_press.py",
     "src/echo_personal_tool/presentation/viewer/commands.py",
     "src/echo_personal_tool/presentation/viewer/compare_recalc.py",
     "src/echo_personal_tool/presentation/viewer/compare_tools.py",

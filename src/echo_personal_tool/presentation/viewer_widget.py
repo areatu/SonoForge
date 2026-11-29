@@ -93,18 +93,12 @@ from echo_personal_tool.domain.services.contour_geometry import (
     sample_spline,
     tiered_influence_weights,
 )
-from echo_personal_tool.domain.services.depth_scale_detector import (
-    find_scale_ticks,
-)
 from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
 from echo_personal_tool.domain.services.mbs_lite_service import (
     fit_contour_from_landmarks,
     refine_open_arc_contour,
 )
 from echo_personal_tool.domain.services.mmode_extractor import extract_mmode_column
-from echo_personal_tool.domain.services.pixel_spacing_resolver import (
-    spacing_from_known_distance,
-)
 from echo_personal_tool.domain.services.planimeter_formatter import (
     format_planimeter_overlay_line,
     planimeter_progress_text,
@@ -125,6 +119,7 @@ from echo_personal_tool.presentation.ecg_strip_widget import EcgStripWidget
 from echo_personal_tool.presentation.loop_controls import LoopControls, attach_loop_controls
 from echo_personal_tool.presentation.magnifier_cursor import magnifier_cursor
 from echo_personal_tool.presentation.viewer.armed_next import ArmedNextChain
+from echo_personal_tool.presentation.viewer.calibration_press import CalibrationPressController
 from echo_personal_tool.presentation.viewer.compare_press import (
     ComparisonPressController,
     build_comparison_d_overlay,
@@ -1960,34 +1955,14 @@ class ViewerWidget(QWidget):
 
     @_prof
     def toggle_calibration_caliper(self) -> None:
-        if self._calibration_active:
-            self._clear_calibration_caliper()
-            return
-        self.start_calibration_caliper()
+        self._calibration_press_controller.toggle_caliper(self)
 
     @_prof
     def start_calibration_caliper(self) -> bool:
-        self._clear_linear_caliper()
-        self._clear_calibration_caliper()
-        if self._current_frame is None:
-            return False
-
-        height, width = self._current_frame.shape[:2]
-        self._calibration_kind = "depth"
-        self._calibration_active = True
-        self._calibration_x = min(float(width) * 0.96, float(width - 5))
-        self._calibration_start_y = None
-        if self._calibration_tick_snap_enabled:
-            self._depth_tick_y_positions = self._detect_calibration_ticks()
-        else:
-            self._depth_tick_y_positions = []
-        self._measurement_label.setText(tr("viewer.calibration_click_start"))
-        return True
+        return self._calibration_press_controller.start_caliper(self)
 
     def _detect_calibration_ticks(self) -> list[float]:
-        if self._current_frame is None:
-            return []
-        return find_scale_ticks(self._current_frame)
+        return self._calibration_press_controller.detect_ticks(self)
 
     def current_instance_uid(self) -> str | None:
         if self._current_state is None or self._current_state.instance is None:
@@ -3487,70 +3462,16 @@ class ViewerWidget(QWidget):
             self._active_caliper_label_item = None
 
     def _clear_calibration_caliper(self) -> None:
-        self._calibration_active = False
-        self._calibration_start_y = None
-        self.mmode.on_calibration_caliper_cleared()
-        self._calibration_kind = None
-        self._clear_calibration_graphics()
-        if not self._linear_caliper_active:
-            self._measurement_label.setText(f"{self._current_caliper_label()}: —")
-        self.doppler.on_calibration_caliper_cleared()
+        self._calibration_press_controller.clear_caliper(self)
 
     def _clear_calibration_graphics(self) -> None:
-        if self._calibration_line_item is not None:
-            self._view.removeItem(self._calibration_line_item)
-            self._calibration_line_item = None
-        if self._calibration_marker_item is not None:
-            self._view.removeItem(self._calibration_marker_item)
-            self._calibration_marker_item = None
-        if self._calibration_h_guide_start_item is not None:
-            self._view.removeItem(self._calibration_h_guide_start_item)
-            self._calibration_h_guide_start_item = None
-        if self._calibration_h_guide_end_item is not None:
-            self._view.removeItem(self._calibration_h_guide_end_item)
-            self._calibration_h_guide_end_item = None
+        self._calibration_press_controller.clear_graphics(self)
 
     def _ensure_calibration_horizontal_guides(self) -> None:
-        pen = pg.mkPen(dark_theme.get_theme_tokens()["overlay.label"], width=1, style=Qt.PenStyle.DashLine)
-        if self._calibration_h_guide_start_item is None:
-            self._calibration_h_guide_start_item = pg.PlotDataItem(pen=pen)
-            self._calibration_h_guide_start_item.setZValue(24)
-            self._calibration_h_guide_start_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._calibration_h_guide_start_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._calibration_h_guide_start_item)
-        if self._calibration_h_guide_end_item is None:
-            self._calibration_h_guide_end_item = pg.PlotDataItem(pen=pen)
-            self._calibration_h_guide_end_item.setZValue(24)
-            self._calibration_h_guide_end_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._calibration_h_guide_end_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._calibration_h_guide_end_item)
+        self._calibration_press_controller.ensure_horizontal_guides(self)
 
     def _update_calibration_horizontal_guides(self, end_y: float) -> None:
-        if not self._calibration_active or self._calibration_start_y is None:
-            return
-        if self._calibration_kind == "mmode_time":
-            return
-        self._ensure_calibration_horizontal_guides()
-        assert self._calibration_h_guide_start_item is not None
-        assert self._calibration_h_guide_end_item is not None
-        start_y = float(self._calibration_start_y)
-        end_y = float(end_y)
-        x_start = float(self._calibration_x)
-        if self._current_frame is None:
-            return
-        x_end = float(self._current_frame.shape[1] - 1)
-        if x_start >= x_end:
-            self._calibration_h_guide_start_item.setData([], [])
-            self._calibration_h_guide_end_item.setData([], [])
-            return
-        self._calibration_h_guide_start_item.setData(
-            [x_start, x_end],
-            [start_y, start_y],
-        )
-        self._calibration_h_guide_end_item.setData(
-            [x_start, x_end],
-            [end_y, end_y],
-        )
+        self._calibration_press_controller.update_horizontal_guides(self, end_y)
 
     def _clear_rendered_contours(self) -> None:
         for nodes in self._contour_nodes:
@@ -4877,114 +4798,19 @@ class ViewerWidget(QWidget):
             self._measurement_label.setText(text)
 
     def _handle_calibration_mouse_press(self, ev) -> bool:
-        if not self._calibration_active or self._current_frame is None:
-            return False
-        if ev.button() != Qt.MouseButton.LeftButton:
-            return False
-
-        click = self._map_view_event(ev)
-        if click is None:
-            return False
-
-        height = self._current_frame.shape[0]
-        width = self._current_frame.shape[1]
-        x = max(0.0, min(float(click[0]), float(width - 1)))
-        y = max(0.0, min(float(click[1]), float(height - 1)))
-
-        if self._calibration_kind == "mmode_time":
-            if self.mmode.time_start_x is None:
-                self.mmode.mark_time_start(x)
-                self._calibration_start_y = y
-                self._update_mmode_time_preview(x, x, y)
-                return True
-            length_px = abs(x - float(self.mmode.time_start_x))
-            if length_px >= 1.0:
-                self.mmode.prompt_time_span(length_px)
-            return True
-
-        y = max(0.0, min(float(click[1]), float(height - 1)))
-        if self._calibration_kind == "doppler_velocity" and self.doppler.grid_line_positions:
-            y = snap_y_to_nearest_tick(
-                y, self.doppler.grid_line_positions, radius_px=self._calibration_tick_snap_radius_px
-            )
-        else:
-            y = snap_y_to_nearest_tick(y, self._depth_tick_y_positions, radius_px=self._calibration_tick_snap_radius_px)
-        if self._calibration_start_y is None:
-            self._calibration_start_y = y
-            self._update_calibration_preview(y, y)
-            self._update_calibration_horizontal_guides(y)
-            if self._calibration_kind in {"spectral", "doppler_velocity"}:
-                self._measurement_label.setText(tr("viewer.spectral_click_end"))
-            else:
-                self._measurement_label.setText(tr("viewer.calibration_click_end"))
-            return True
-
-        length_px = abs(y - self._calibration_start_y)
-        if length_px >= 1.0:
-            if self._calibration_kind == "mmode_depth":
-                self.mmode.prompt_depth_calibration(length_px)
-            elif self._calibration_kind in {"spectral", "doppler_velocity"}:
-                self.doppler.prompt_spectral_velocity_span(length_px)
-            else:
-                self._prompt_calibration_distance(length_px)
-        return True
+        return self._calibration_press_controller.handle_mouse_press(self, ev)
 
     def _ensure_calibration_graphics(self) -> None:
-        if self._calibration_line_item is None:
-            pen = self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper.doppler"])
-            self._calibration_line_item = pg.PlotDataItem(pen=pen)
-            self._calibration_line_item.setZValue(25)
-            self._calibration_line_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._calibration_line_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._calibration_line_item)
-        if self._calibration_marker_item is None:
-            marker_pen = self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper.doppler"])
-            self._calibration_marker_item = pg.ScatterPlotItem(
-                symbol="+",
-                size=14,
-                pen=marker_pen,
-                brush=pg.mkBrush(0, 0, 0, 0),
-            )
-            self._calibration_marker_item.setZValue(26)
-            self._calibration_marker_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._calibration_marker_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._calibration_marker_item)
+        self._calibration_press_controller.ensure_graphics(self)
 
     def _update_calibration_preview(self, start_y: float, end_y: float) -> None:
-        self._ensure_calibration_graphics()
-        assert self._calibration_line_item is not None
-        assert self._calibration_marker_item is not None
-        x = self._calibration_x
-        self._calibration_line_item.setData([x, x], [start_y, end_y])
-        self._calibration_marker_item.setData([x, x], [start_y, end_y])
+        self._calibration_press_controller.update_preview(self, start_y, end_y)
 
     def _update_mmode_time_preview(self, x_start: float, x_end: float, y: float) -> None:
-        self._ensure_calibration_graphics()
-        assert self._calibration_line_item is not None
-        assert self._calibration_marker_item is not None
-        self._calibration_line_item.setData([x_start, x_end], [y, y])
-        self._calibration_marker_item.setData([x_start, x_end], [y, y])
+        self._calibration_press_controller.update_mmode_time_preview(self, x_start, x_end, y)
 
     def _prompt_calibration_distance(self, length_px: float) -> None:
-        known_cm, accepted = QInputDialog.getDouble(
-            self,
-            tr("viewer.calibration_depth_title"),
-            tr("viewer.calibration_distance_prompt"),
-            5.0,
-            0.01,
-            1000.0,
-            2,
-        )
-        self._clear_calibration_caliper()
-        if not accepted:
-            if self._needs_calibration_prompt():
-                self.start_calibration_caliper()
-            return
-        known_mm = known_cm * 10.0
-        spacing = spacing_from_known_distance(length_px, known_mm)
-        if not self._syncing_state:
-            self.calibration_completed.emit(spacing)
-            self._refresh_frame_overlays()
+        self._calibration_press_controller.prompt_distance(self, length_px)
 
     def _handle_linear_caliper_mouse_press(self, ev) -> bool:
         if self.is_label_picker_visible():
@@ -5364,6 +5190,7 @@ class ViewerWidget(QWidget):
         self._keyboard_dispatcher = KeyboardDispatcher(self)
         #: Two-step comparison-tool workflows (``viewer.compare_press``).
         self._compare_press_controller = ComparisonPressController(self)
+        self._calibration_press_controller = CalibrationPressController()
         self._vessel_tools_controller = VesselToolsController(self)
         self._export_controller = ExportController(self)
 
