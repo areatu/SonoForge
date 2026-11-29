@@ -167,6 +167,11 @@ from echo_personal_tool.presentation.viewer.graphics_items import (
 )
 from echo_personal_tool.presentation.viewer.image_export import ExportController
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
+from echo_personal_tool.presentation.viewer.label_apply import (
+    _contour_picker_reference,
+    apply_contour_label,
+    apply_picked_label,
+)
 from echo_personal_tool.presentation.viewer.label_picker_owner import ViewerLabelPicker
 from echo_personal_tool.presentation.viewer.magnifier_controller import MagnifierController
 from echo_personal_tool.presentation.viewer.mmode_controller import (
@@ -290,27 +295,6 @@ _diag_log = logging.getLogger("echo_freeze_diag") if _FREEZE_DIAG else None
 
 #: Prefix of the generic distance caliper labels (Dist1, Dist2, …).
 _GENERIC_DIST_LABEL_PREFIX = "Dist"
-
-
-def _contour_picker_reference(contour: Contour) -> str:
-    """Identity of a contour for the label picker (item 10 of the 2026-11-06 list).
-
-    A stored ``measurement_id`` is the stable name; older documents have none,
-    and then the clip/frame/chamber triple identifies the polygon well enough
-    for the picker that was just opened for it.
-    """
-    if contour.measurement_id:
-        return f"id:{contour.measurement_id}"
-    return ":".join(
-        (
-            "legacy",
-            contour.sop_instance_uid or "",
-            str(contour.frame_index if contour.frame_index is not None else ""),
-            contour.chamber.upper(),
-            contour.view.upper(),
-            contour.phase.upper(),
-        )
-    )
 
 
 def _is_generic_dist_label(label: str) -> bool:
@@ -5613,23 +5597,7 @@ class ViewerWidget(QWidget):
         return self._apply_contour_label(f"id:{measurement_id}", label)
 
     def _apply_contour_label(self, reference: object, label: str) -> bool:
-        """Rename the traced polygon the picker was opened for (item 10)."""
-        if not label:
-            return False
-        target = str(reference or "")
-        for index, contour in enumerate(self.contour_state.stored):
-            if _contour_picker_reference(contour) != target:
-                continue
-            if contour.measurement_label == label:
-                return True
-            renamed = replace(contour, measurement_label=label, revision=contour.revision + 1)
-            self.contour_state.stored[index] = renamed
-            self._render_contours_for_current_frame()
-            self._refresh_frame_overlays()
-            if not self._syncing_state:
-                self.contours_changed.emit(self.contours())
-            return True
-        return False
+        return apply_contour_label(self, reference, label)
 
     def _open_label_picker_for_caliper(
         self,
@@ -5681,89 +5649,7 @@ class ViewerWidget(QWidget):
         return self.label_picker_owner.handle_key(event)
 
     def _apply_picked_label(self, option: object, target: tuple[str, Any] | None = None) -> None:
-        if target is None:
-            target = self.label_picker_owner.take_target()
-        if target is None:
-            return
-        target_kind, target_ref = target
-        target_label = str(getattr(option, "target_label", "") or "")
-        option_kind = str(getattr(option, "kind", "") or "")
-        if not target_label:
-            return
-
-        if target_kind == "contour":
-            # Item 10: the name of a traced polygon lives in the contour, so it
-            # reaches the overlay, the report, the JSON and the DICOM annotation
-            # through the one path a contour already travels.
-            self._apply_contour_label(target_ref, target_label)
-            return
-
-        if target_kind == "caliper" and isinstance(target_ref, tuple):
-            measurement = self._stored_linear_measurements.get(target_ref)
-            if measurement is None:
-                return
-            del self._stored_linear_measurements[target_ref]
-            if option_kind == "caliper" and measurement.doppler:
-                mm_length = measurement.millimeter_length
-                if mm_length is None:
-                    mm_length = self._calculate_mm_length(measurement.start, measurement.end, label=target_label)
-                updated = replace(
-                    measurement,
-                    label=target_label,
-                    millimeter_length=mm_length,
-                    doppler=False,
-                    time_ms=None,
-                    velocity_cm_s=None,
-                )
-            else:
-                updated = replace(measurement, label=target_label)
-            new_key = self._linear_measurement_key(updated)
-            self._stored_linear_measurements[new_key] = updated
-            if self._selected_caliper_key == target_ref:
-                self._selected_caliper_key = new_key
-
-            if measurement.doppler and self.doppler.overlay.axis_mapping().has_roi_calibration:
-                mapping = self.doppler.overlay.axis_mapping()
-                if option_kind == "peak":
-                    v_start = mapping.velocity_cm_s_from_y(measurement.start[1])
-                    v_end = mapping.velocity_cm_s_from_y(measurement.end[1])
-                    if abs(v_end) >= abs(v_start):
-                        peak_t = mapping.time_ms_from_x(measurement.end[0])
-                        peak_v = v_end
-                    else:
-                        peak_t = mapping.time_ms_from_x(measurement.start[0])
-                        peak_v = v_start
-                    self.doppler.overlay.record_labeled_peak(
-                        target_label,
-                        peak_t,
-                        peak_v,
-                        mode=measurement.doppler_mode or self.doppler.resolved_mode(),
-                    )
-                elif option_kind == "interval":
-                    t0 = mapping.time_ms_from_x(measurement.start[0])
-                    t1 = mapping.time_ms_from_x(measurement.end[0])
-                    self.doppler.overlay.record_labeled_interval(target_label, t0, t1)
-
-            self._measurement_label.setText(updated.display_text(length_unit=self._length_display_unit))
-            self._emit_stored_linear_measurements()
-            self._render_persistent_linear_calipers()
-            self._refresh_frame_overlays()
-            return
-
-        if target_kind == "trace":
-            from echo_personal_tool.domain.doppler_catalog import flow_site_from_peak_label
-
-            trace_label = target_label
-            if option_kind == "peak":
-                site = flow_site_from_peak_label(target_label)
-                if site is not None:
-                    trace_label = f"{site} VTI"
-            if self.doppler.overlay.relabel_last_trace(trace_label, measurement_id=str(target_ref or "")):
-                metrics = self.doppler.last_committed_metrics()
-                if metrics is not None:
-                    self._measurement_label.setText(
-                        self.doppler.trace_summary(metrics, self.doppler.overlay.last_committed_trace_label())
-                    )
+        apply_picked_label(self, option, target)
 
     def add_linear_measurements(self, measurements: Iterable[LinearMeasurement]) -> None:
         """Insert calipers measured outside the click-click flow (e.g. M-mode).
