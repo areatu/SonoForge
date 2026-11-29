@@ -250,6 +250,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: Localization keys of the calibration overlay notices.  The canonical
+#: definition lives in ``viewer.frame_overlay`` (next to the overlay model);
+#: the assignments stay here for the historical test import.
+CALIBRATION_PROMPT_OVERLAY_KEY = "viewer.calibration.calibration_prompt"
+CALIBRATION_SUCCESS_OVERLAY_KEY = "viewer.calibration.auto_ok"
+
 #: Points removed per freehand rollback (Backspace / right-click).
 _FREEHAND_ROLLBACK_POINTS = 8
 
