@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QKeyEvent, QPainter, QPixmap
 
 # Kept importable for the save-image test surface (patch.object(QMessageBox, ...)).
@@ -51,12 +51,10 @@ from echo_personal_tool.domain.calculations.planimeter import (
     GENERIC_AREA_CHAMBER,
     GENERIC_VOLUME_CHAMBER,
     closed_polygon_area_cm2,
-    closed_polygon_volume_ml,
     is_planimeter_polygon,
     next_area_label,
     next_volume_label,
 )
-from echo_personal_tool.domain.measurement_catalog import format_measurement as _fmt
 from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.domain.models.contour import RV_FREE_WALL_CHAMBER
 from echo_personal_tool.domain.models.doppler_roi import (
@@ -95,18 +93,12 @@ from echo_personal_tool.domain.services.contour_geometry import (
     sample_spline,
     tiered_influence_weights,
 )
-from echo_personal_tool.domain.services.depth_scale_detector import (
-    find_scale_ticks,
-)
 from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
 from echo_personal_tool.domain.services.mbs_lite_service import (
     fit_contour_from_landmarks,
     refine_open_arc_contour,
 )
 from echo_personal_tool.domain.services.mmode_extractor import extract_mmode_column
-from echo_personal_tool.domain.services.pixel_spacing_resolver import (
-    spacing_from_known_distance,
-)
 from echo_personal_tool.domain.services.planimeter_formatter import (
     format_planimeter_overlay_line,
     planimeter_progress_text,
@@ -127,6 +119,7 @@ from echo_personal_tool.presentation.ecg_strip_widget import EcgStripWidget
 from echo_personal_tool.presentation.loop_controls import LoopControls, attach_loop_controls
 from echo_personal_tool.presentation.magnifier_cursor import magnifier_cursor
 from echo_personal_tool.presentation.viewer.armed_next import ArmedNextChain
+from echo_personal_tool.presentation.viewer.calibration_press import CalibrationPressController
 from echo_personal_tool.presentation.viewer.compare_press import (
     ComparisonPressController,
     build_comparison_d_overlay,
@@ -165,12 +158,27 @@ from echo_personal_tool.presentation.viewer.graphics_items import (
     _ContourNodeItem,
     _LoupeKeyRelay,
 )
+from echo_personal_tool.presentation.viewer.history import (
+    delete_contour_for_current_phase,
+    emit_stored_linear_measurements,
+    linear_measurement_key,
+    measurements_for_frame,
+    redo,
+    undo,
+)
 from echo_personal_tool.presentation.viewer.image_export import ExportController
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
 from echo_personal_tool.presentation.viewer.label_apply import (
-    _contour_picker_reference,
     apply_contour_label,
     apply_picked_label,
+)
+from echo_personal_tool.presentation.viewer.label_offer import (
+    map_image_point_to_viewer,
+    on_doppler_trace_committed,
+    open_for_caliper,
+    open_for_contour,
+    resolve_label_picker_context,
+    should_show_label_picker,
 )
 from echo_personal_tool.presentation.viewer.label_picker_owner import ViewerLabelPicker
 from echo_personal_tool.presentation.viewer.magnifier_controller import MagnifierController
@@ -185,9 +193,6 @@ from echo_personal_tool.presentation.viewer.overlay_controller import (
 )
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
-from echo_personal_tool.presentation.viewer.point_label_menu import (
-    offer_caliper,
-)
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
 from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
@@ -1950,34 +1955,14 @@ class ViewerWidget(QWidget):
 
     @_prof
     def toggle_calibration_caliper(self) -> None:
-        if self._calibration_active:
-            self._clear_calibration_caliper()
-            return
-        self.start_calibration_caliper()
+        self._calibration_press_controller.toggle_caliper(self)
 
     @_prof
     def start_calibration_caliper(self) -> bool:
-        self._clear_linear_caliper()
-        self._clear_calibration_caliper()
-        if self._current_frame is None:
-            return False
-
-        height, width = self._current_frame.shape[:2]
-        self._calibration_kind = "depth"
-        self._calibration_active = True
-        self._calibration_x = min(float(width) * 0.96, float(width - 5))
-        self._calibration_start_y = None
-        if self._calibration_tick_snap_enabled:
-            self._depth_tick_y_positions = self._detect_calibration_ticks()
-        else:
-            self._depth_tick_y_positions = []
-        self._measurement_label.setText(tr("viewer.calibration_click_start"))
-        return True
+        return self._calibration_press_controller.start_caliper(self)
 
     def _detect_calibration_ticks(self) -> list[float]:
-        if self._current_frame is None:
-            return []
-        return find_scale_ticks(self._current_frame)
+        return self._calibration_press_controller.detect_ticks(self)
 
     def current_instance_uid(self) -> str | None:
         if self._current_state is None or self._current_state.instance is None:
@@ -3333,35 +3318,7 @@ class ViewerWidget(QWidget):
         return True
 
     def delete_contour_for_current_phase(self, view: str = "A4C") -> bool:
-        """Remove the last contour for the current frame and view (one at a time).
-
-        The deleted contour is pushed onto the undo/redo stack (S2-04) so it
-        can be restored with :meth:`undo`.
-        """
-        if self._current_state is None:
-            return False
-        frame_index = self._current_state.current_frame_index
-        # Find the last matching contour (LIFO — most recently added)
-        last_idx: int | None = None
-        for idx in reversed(range(len(self.contour_state.stored))):
-            c = self.contour_state.stored[idx]
-            if c.view.casefold() == view.casefold() and c.frame_index == frame_index:
-                last_idx = idx
-                break
-        if last_idx is None:
-            return False
-        deleted = self.contour_state.stored[last_idx]
-        del self.contour_state.stored[last_idx]
-        self._undo_redo.push(
-            UndoEntry(
-                kind="contour",
-                payload={"contour": deleted, "index": last_idx},
-            )
-        )
-        self._render_contours_for_current_frame()
-        if not self._syncing_state:
-            self.contours_changed.emit(self.contours())
-        return True
+        return delete_contour_for_current_phase(self, view)
 
     # ── Undo/redo (S2-04) ───────────────────────────────────────────
 
@@ -3374,64 +3331,10 @@ class ViewerWidget(QWidget):
         return self._undo_redo.can_redo
 
     def undo(self) -> bool:
-        """Undo the last measurement deletion.
-
-        Restores the deleted contour or linear measurement.  Returns ``True``
-        when an undo was performed, ``False`` when the stack is empty.
-        """
-        entry = self._undo_redo.undo()
-        if entry is None:
-            return False
-        if entry.kind == "contour":
-            contour = entry.payload["contour"]
-            idx = entry.payload.get("index")
-            if idx is not None and 0 <= idx <= len(self.contour_state.stored):
-                self.contour_state.stored.insert(idx, contour)
-            else:
-                self.contour_state.stored.append(contour)
-            self._render_contours_for_current_frame()
-            if not self._syncing_state:
-                self.contours_changed.emit(self.contours())
-        elif entry.kind == "linear_measurement":
-            key = entry.payload["key"]
-            measurement = entry.payload["measurement"]
-            self._stored_linear_measurements[key] = measurement
-            self._emit_stored_linear_measurements()
-            self._render_persistent_linear_calipers()
-            self._refresh_frame_overlays()
-        return True
+        return undo(self)
 
     def redo(self) -> bool:
-        """Re-apply the last undone measurement deletion.
-
-        Deletes the contour or linear measurement again.  Returns ``True``
-        when a redo was performed, ``False`` when the redo stack is empty.
-        """
-        entry = self._undo_redo.redo()
-        if entry is None:
-            return False
-        if entry.kind == "contour":
-            contour = entry.payload["contour"]
-            # Remove the first matching contour (same identity by points/view/frame).
-            for i, c in enumerate(self.contour_state.stored):
-                if (
-                    c.points == contour.points
-                    and c.view == contour.view
-                    and c.frame_index == contour.frame_index
-                    and c.phase == contour.phase
-                ):
-                    del self.contour_state.stored[i]
-                    break
-            self._render_contours_for_current_frame()
-            if not self._syncing_state:
-                self.contours_changed.emit(self.contours())
-        elif entry.kind == "linear_measurement":
-            key = entry.payload["key"]
-            self._stored_linear_measurements.pop(key, None)
-            self._emit_stored_linear_measurements()
-            self._render_persistent_linear_calipers()
-            self._refresh_frame_overlays()
-        return True
+        return redo(self)
 
     def clear_undo_redo(self) -> None:
         """Clear the undo/redo stack.
@@ -3559,70 +3462,16 @@ class ViewerWidget(QWidget):
             self._active_caliper_label_item = None
 
     def _clear_calibration_caliper(self) -> None:
-        self._calibration_active = False
-        self._calibration_start_y = None
-        self.mmode.on_calibration_caliper_cleared()
-        self._calibration_kind = None
-        self._clear_calibration_graphics()
-        if not self._linear_caliper_active:
-            self._measurement_label.setText(f"{self._current_caliper_label()}: —")
-        self.doppler.on_calibration_caliper_cleared()
+        self._calibration_press_controller.clear_caliper(self)
 
     def _clear_calibration_graphics(self) -> None:
-        if self._calibration_line_item is not None:
-            self._view.removeItem(self._calibration_line_item)
-            self._calibration_line_item = None
-        if self._calibration_marker_item is not None:
-            self._view.removeItem(self._calibration_marker_item)
-            self._calibration_marker_item = None
-        if self._calibration_h_guide_start_item is not None:
-            self._view.removeItem(self._calibration_h_guide_start_item)
-            self._calibration_h_guide_start_item = None
-        if self._calibration_h_guide_end_item is not None:
-            self._view.removeItem(self._calibration_h_guide_end_item)
-            self._calibration_h_guide_end_item = None
+        self._calibration_press_controller.clear_graphics(self)
 
     def _ensure_calibration_horizontal_guides(self) -> None:
-        pen = pg.mkPen(dark_theme.get_theme_tokens()["overlay.label"], width=1, style=Qt.PenStyle.DashLine)
-        if self._calibration_h_guide_start_item is None:
-            self._calibration_h_guide_start_item = pg.PlotDataItem(pen=pen)
-            self._calibration_h_guide_start_item.setZValue(24)
-            self._calibration_h_guide_start_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._calibration_h_guide_start_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._calibration_h_guide_start_item)
-        if self._calibration_h_guide_end_item is None:
-            self._calibration_h_guide_end_item = pg.PlotDataItem(pen=pen)
-            self._calibration_h_guide_end_item.setZValue(24)
-            self._calibration_h_guide_end_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._calibration_h_guide_end_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._calibration_h_guide_end_item)
+        self._calibration_press_controller.ensure_horizontal_guides(self)
 
     def _update_calibration_horizontal_guides(self, end_y: float) -> None:
-        if not self._calibration_active or self._calibration_start_y is None:
-            return
-        if self._calibration_kind == "mmode_time":
-            return
-        self._ensure_calibration_horizontal_guides()
-        assert self._calibration_h_guide_start_item is not None
-        assert self._calibration_h_guide_end_item is not None
-        start_y = float(self._calibration_start_y)
-        end_y = float(end_y)
-        x_start = float(self._calibration_x)
-        if self._current_frame is None:
-            return
-        x_end = float(self._current_frame.shape[1] - 1)
-        if x_start >= x_end:
-            self._calibration_h_guide_start_item.setData([], [])
-            self._calibration_h_guide_end_item.setData([], [])
-            return
-        self._calibration_h_guide_start_item.setData(
-            [x_start, x_end],
-            [start_y, start_y],
-        )
-        self._calibration_h_guide_end_item.setData(
-            [x_start, x_end],
-            [end_y, end_y],
-        )
+        self._calibration_press_controller.update_horizontal_guides(self, end_y)
 
     def _clear_rendered_contours(self) -> None:
         for nodes in self._contour_nodes:
@@ -4649,15 +4498,10 @@ class ViewerWidget(QWidget):
         self._refresh_frame_overlays(extra_lines=extra_lines)
 
     def _linear_measurement_key(self, measurement: LinearMeasurement) -> tuple[str, int]:
-        frame_key = measurement.frame_index if measurement.frame_index is not None else -1
-        return measurement.label, frame_key
+        return linear_measurement_key(measurement)
 
     def _linear_measurements_for_frame(self, frame_index: int) -> list[LinearMeasurement]:
-        measurements: list[LinearMeasurement] = []
-        for measurement in self._stored_linear_measurements.values():
-            if measurement.frame_index is None or measurement.frame_index == frame_index:
-                measurements.append(measurement)
-        return measurements
+        return measurements_for_frame(self, frame_index)
 
     @_prof
     def _clear_persistent_linear_calipers(self) -> None:
@@ -4954,114 +4798,19 @@ class ViewerWidget(QWidget):
             self._measurement_label.setText(text)
 
     def _handle_calibration_mouse_press(self, ev) -> bool:
-        if not self._calibration_active or self._current_frame is None:
-            return False
-        if ev.button() != Qt.MouseButton.LeftButton:
-            return False
-
-        click = self._map_view_event(ev)
-        if click is None:
-            return False
-
-        height = self._current_frame.shape[0]
-        width = self._current_frame.shape[1]
-        x = max(0.0, min(float(click[0]), float(width - 1)))
-        y = max(0.0, min(float(click[1]), float(height - 1)))
-
-        if self._calibration_kind == "mmode_time":
-            if self.mmode.time_start_x is None:
-                self.mmode.mark_time_start(x)
-                self._calibration_start_y = y
-                self._update_mmode_time_preview(x, x, y)
-                return True
-            length_px = abs(x - float(self.mmode.time_start_x))
-            if length_px >= 1.0:
-                self.mmode.prompt_time_span(length_px)
-            return True
-
-        y = max(0.0, min(float(click[1]), float(height - 1)))
-        if self._calibration_kind == "doppler_velocity" and self.doppler.grid_line_positions:
-            y = snap_y_to_nearest_tick(
-                y, self.doppler.grid_line_positions, radius_px=self._calibration_tick_snap_radius_px
-            )
-        else:
-            y = snap_y_to_nearest_tick(y, self._depth_tick_y_positions, radius_px=self._calibration_tick_snap_radius_px)
-        if self._calibration_start_y is None:
-            self._calibration_start_y = y
-            self._update_calibration_preview(y, y)
-            self._update_calibration_horizontal_guides(y)
-            if self._calibration_kind in {"spectral", "doppler_velocity"}:
-                self._measurement_label.setText(tr("viewer.spectral_click_end"))
-            else:
-                self._measurement_label.setText(tr("viewer.calibration_click_end"))
-            return True
-
-        length_px = abs(y - self._calibration_start_y)
-        if length_px >= 1.0:
-            if self._calibration_kind == "mmode_depth":
-                self.mmode.prompt_depth_calibration(length_px)
-            elif self._calibration_kind in {"spectral", "doppler_velocity"}:
-                self.doppler.prompt_spectral_velocity_span(length_px)
-            else:
-                self._prompt_calibration_distance(length_px)
-        return True
+        return self._calibration_press_controller.handle_mouse_press(self, ev)
 
     def _ensure_calibration_graphics(self) -> None:
-        if self._calibration_line_item is None:
-            pen = self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper.doppler"])
-            self._calibration_line_item = pg.PlotDataItem(pen=pen)
-            self._calibration_line_item.setZValue(25)
-            self._calibration_line_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._calibration_line_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._calibration_line_item)
-        if self._calibration_marker_item is None:
-            marker_pen = self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper.doppler"])
-            self._calibration_marker_item = pg.ScatterPlotItem(
-                symbol="+",
-                size=14,
-                pen=marker_pen,
-                brush=pg.mkBrush(0, 0, 0, 0),
-            )
-            self._calibration_marker_item.setZValue(26)
-            self._calibration_marker_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._calibration_marker_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._calibration_marker_item)
+        self._calibration_press_controller.ensure_graphics(self)
 
     def _update_calibration_preview(self, start_y: float, end_y: float) -> None:
-        self._ensure_calibration_graphics()
-        assert self._calibration_line_item is not None
-        assert self._calibration_marker_item is not None
-        x = self._calibration_x
-        self._calibration_line_item.setData([x, x], [start_y, end_y])
-        self._calibration_marker_item.setData([x, x], [start_y, end_y])
+        self._calibration_press_controller.update_preview(self, start_y, end_y)
 
     def _update_mmode_time_preview(self, x_start: float, x_end: float, y: float) -> None:
-        self._ensure_calibration_graphics()
-        assert self._calibration_line_item is not None
-        assert self._calibration_marker_item is not None
-        self._calibration_line_item.setData([x_start, x_end], [y, y])
-        self._calibration_marker_item.setData([x_start, x_end], [y, y])
+        self._calibration_press_controller.update_mmode_time_preview(self, x_start, x_end, y)
 
     def _prompt_calibration_distance(self, length_px: float) -> None:
-        known_cm, accepted = QInputDialog.getDouble(
-            self,
-            tr("viewer.calibration_depth_title"),
-            tr("viewer.calibration_distance_prompt"),
-            5.0,
-            0.01,
-            1000.0,
-            2,
-        )
-        self._clear_calibration_caliper()
-        if not accepted:
-            if self._needs_calibration_prompt():
-                self.start_calibration_caliper()
-            return
-        known_mm = known_cm * 10.0
-        spacing = spacing_from_known_distance(length_px, known_mm)
-        if not self._syncing_state:
-            self.calibration_completed.emit(spacing)
-            self._refresh_frame_overlays()
+        self._calibration_press_controller.prompt_distance(self, length_px)
 
     def _handle_linear_caliper_mouse_press(self, ev) -> bool:
         if self.is_label_picker_visible():
@@ -5441,6 +5190,7 @@ class ViewerWidget(QWidget):
         self._keyboard_dispatcher = KeyboardDispatcher(self)
         #: Two-step comparison-tool workflows (``viewer.compare_press``).
         self._compare_press_controller = ComparisonPressController(self)
+        self._calibration_press_controller = CalibrationPressController()
         self._vessel_tools_controller = VesselToolsController(self)
         self._export_controller = ExportController(self)
 
@@ -5511,33 +5261,13 @@ class ViewerWidget(QWidget):
         return self.label_picker_owner.is_cardiac_context()
 
     def _should_show_label_picker(self) -> bool:
-        return (
-            self.label_picker_owner.enabled
-            and not self._vessel_measurement_mode
-            and not self.is_protocol_active()
-            and self.is_cardiac_context()
-        )
+        return should_show_label_picker(self)
 
     def _resolve_label_picker_context(self, *, doppler_measurement: bool = False) -> str:
-        if doppler_measurement:
-            default = "doppler"
-        elif self.mmode.is_calibrated():
-            default = "m"
-        elif self.doppler.is_context() and not (
-            self.doppler.calibration_state is not None and self.doppler.calibration_state.roi is not None
-        ):
-            default = "doppler"
-        else:
-            default = "2d"
-        return self.label_picker_owner.resolve_context(default)
+        return resolve_label_picker_context(self, doppler_measurement=doppler_measurement)
 
     def _map_image_point_to_viewer(self, point: tuple[float, float]) -> QPoint:
-        try:
-            scene_pt = self._view.mapViewToScene(QPointF(float(point[0]), float(point[1])))
-            graphics_pt = self._graphics.mapFromScene(scene_pt)
-            return self._graphics.mapTo(self, graphics_pt)
-        except Exception:  # noqa: BLE001
-            return QPoint(int(point[0]), int(point[1]))
+        return map_image_point_to_viewer(self, point)
 
     def _open_label_picker_for_contour(
         self,
@@ -5546,46 +5276,7 @@ class ViewerWidget(QWidget):
         anchor_point: tuple[float, float] | None = None,
         allow_free_text: bool = False,
     ) -> None:
-        """Offer to name a just-traced planimeter polygon (item 10).
-
-        «Площадь1» and «Площадь2» of one frame are indistinguishable in the
-        report, so the contour is named where it is created: the same picker as
-        a free caliper, with the planimetry catalog, and Esc keeps the
-        automatic name.  The picker is offered only for the generic area/volume
-        polygons — the cardiac LV/LA/RV contours have their own anatomy.
-        """
-        if contour.chamber.upper() not in {GENERIC_AREA_CHAMBER, GENERIC_VOLUME_CHAMBER}:
-            return
-        if not self.label_picker_owner.enabled or self.is_protocol_active():
-            return
-        target = ("contour", _contour_picker_reference(contour))
-        points = contour.closed_polygon_points()
-        value_text = ""
-        spacing, calibrated = spacing_for_points(self._current_state, contour.points) if points else (None, False)
-        if spacing is not None and calibrated:
-            if contour.chamber.upper() == GENERIC_VOLUME_CHAMBER:
-                volume = closed_polygon_volume_ml(contour, spacing)
-                if volume is not None:
-                    value_text = f"{_fmt('planimeter.volume', volume, 'mL')} {tr('unit.ml')}"
-            else:
-                area = closed_polygon_area_cm2(contour, spacing)
-                if area is not None:
-                    value_text = f"{_fmt('planimeter.area', area, 'cm²')} {tr('unit.cm2')}"
-        anchor_point = (
-            anchor_point
-            if anchor_point is not None
-            else (points[-1] if points else (self.width() / 2.0, self.height() / 2.0))
-        )
-        from echo_personal_tool.presentation.label_picker import PICKER_CONTEXT_PLANIMETER
-
-        self.label_picker_owner.offer(
-            target=target,
-            value_text=value_text,
-            context=PICKER_CONTEXT_PLANIMETER,
-            anchor=self._map_image_point_to_viewer(anchor_point),
-            bounds=self._graphics_content_geometry(),
-            allow_free_text=allow_free_text,
-        )
+        open_for_contour(self, contour, anchor_point=anchor_point, allow_free_text=allow_free_text)
 
     def rename_contour_measurement(self, measurement_id: str, label: str) -> bool:
         """Rename a stored contour by its ``measurement_id`` (item 10).
@@ -5607,37 +5298,10 @@ class ViewerWidget(QWidget):
         anchor_point: tuple[float, float] | None = None,
         allow_free_text: bool = False,
     ) -> None:
-        if not self._should_show_label_picker():
-            return
-        offer_caliper(self, key, measurement, anchor_point=anchor_point, allow_free_text=allow_free_text)
+        open_for_caliper(self, key, measurement, anchor_point=anchor_point, allow_free_text=allow_free_text)
 
     def _on_doppler_trace_committed(self, trace: object) -> None:
-        raw_label = getattr(trace, "label", "") or ""
-        if raw_label.strip().upper() != "VTI":
-            return
-        if not self._should_show_label_picker():
-            return
-        measurement_id = getattr(trace, "measurement_id", "") or ""
-        metrics = self.doppler.last_committed_metrics()
-        vti_cm = getattr(metrics, "vti_cm", None) if metrics is not None else None
-        value_text = f"{_fmt('doppler.vti', vti_cm, 'cm')} {tr('unit.cm')}" if vti_cm is not None else ""
-        points = getattr(trace, "points", ()) or ()
-        if points:
-            mapping = self.doppler.overlay.axis_mapping()
-            end_xy = (
-                mapping.x_from_time_ms(points[-1][0]),
-                mapping.y_from_velocity_cm_s(points[-1][1]),
-            )
-            anchor = self._map_image_point_to_viewer(end_xy)
-        else:
-            anchor = QPoint(self.width() // 2, self.height() // 2)
-        self.label_picker_owner.offer(
-            target=("trace", measurement_id),
-            value_text=value_text,
-            context="doppler",
-            anchor=anchor,
-            bounds=self._graphics_content_geometry(),
-        )
+        on_doppler_trace_committed(self, trace)
 
     def accept_label_picker(self) -> bool:
         return self.label_picker_owner.accept()
@@ -5669,8 +5333,7 @@ class ViewerWidget(QWidget):
         self._refresh_frame_overlays()
 
     def _emit_stored_linear_measurements(self) -> None:
-        measurements = list(self._stored_linear_measurements.values())
-        self.linear_measurements_changed.emit(measurements)
+        emit_stored_linear_measurements(self)
 
     # ── Caliper node drag (endpoint correction) ────────────────────
 
