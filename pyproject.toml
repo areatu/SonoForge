@@ -310,6 +310,7 @@ files = [
     "src/echo_personal_tool/presentation/viewer/history.py",
     "src/echo_personal_tool/presentation/viewer/keyboard_dispatch.py",
     "src/echo_personal_tool/presentation/viewer/label_apply.py",
+    "src/echo_personal_tool/presentation/viewer/label_offer.py",
     "src/echo_personal_tool/presentation/viewer/label_picker_owner.py",
     "src/echo_personal_tool/presentation/viewer/magnifier_controller.py",
     "src/echo_personal_tool/presentation/viewer/mmode_controller.py",

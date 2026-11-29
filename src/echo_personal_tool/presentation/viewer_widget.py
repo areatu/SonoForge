@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QKeyEvent, QPainter, QPixmap
 
 # Kept importable for the save-image test surface (patch.object(QMessageBox, ...)).
@@ -51,12 +51,10 @@ from echo_personal_tool.domain.calculations.planimeter import (
     GENERIC_AREA_CHAMBER,
     GENERIC_VOLUME_CHAMBER,
     closed_polygon_area_cm2,
-    closed_polygon_volume_ml,
     is_planimeter_polygon,
     next_area_label,
     next_volume_label,
 )
-from echo_personal_tool.domain.measurement_catalog import format_measurement as _fmt
 from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.domain.models.contour import RV_FREE_WALL_CHAMBER
 from echo_personal_tool.domain.models.doppler_roi import (
@@ -176,9 +174,16 @@ from echo_personal_tool.presentation.viewer.history import (
 from echo_personal_tool.presentation.viewer.image_export import ExportController
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
 from echo_personal_tool.presentation.viewer.label_apply import (
-    _contour_picker_reference,
     apply_contour_label,
     apply_picked_label,
+)
+from echo_personal_tool.presentation.viewer.label_offer import (
+    map_image_point_to_viewer,
+    on_doppler_trace_committed,
+    open_for_caliper,
+    open_for_contour,
+    resolve_label_picker_context,
+    should_show_label_picker,
 )
 from echo_personal_tool.presentation.viewer.label_picker_owner import ViewerLabelPicker
 from echo_personal_tool.presentation.viewer.magnifier_controller import MagnifierController
@@ -193,9 +198,6 @@ from echo_personal_tool.presentation.viewer.overlay_controller import (
 )
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
-from echo_personal_tool.presentation.viewer.point_label_menu import (
-    offer_caliper,
-)
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
 from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
@@ -5432,33 +5434,13 @@ class ViewerWidget(QWidget):
         return self.label_picker_owner.is_cardiac_context()
 
     def _should_show_label_picker(self) -> bool:
-        return (
-            self.label_picker_owner.enabled
-            and not self._vessel_measurement_mode
-            and not self.is_protocol_active()
-            and self.is_cardiac_context()
-        )
+        return should_show_label_picker(self)
 
     def _resolve_label_picker_context(self, *, doppler_measurement: bool = False) -> str:
-        if doppler_measurement:
-            default = "doppler"
-        elif self.mmode.is_calibrated():
-            default = "m"
-        elif self.doppler.is_context() and not (
-            self.doppler.calibration_state is not None and self.doppler.calibration_state.roi is not None
-        ):
-            default = "doppler"
-        else:
-            default = "2d"
-        return self.label_picker_owner.resolve_context(default)
+        return resolve_label_picker_context(self, doppler_measurement=doppler_measurement)
 
     def _map_image_point_to_viewer(self, point: tuple[float, float]) -> QPoint:
-        try:
-            scene_pt = self._view.mapViewToScene(QPointF(float(point[0]), float(point[1])))
-            graphics_pt = self._graphics.mapFromScene(scene_pt)
-            return self._graphics.mapTo(self, graphics_pt)
-        except Exception:  # noqa: BLE001
-            return QPoint(int(point[0]), int(point[1]))
+        return map_image_point_to_viewer(self, point)
 
     def _open_label_picker_for_contour(
         self,
@@ -5467,46 +5449,7 @@ class ViewerWidget(QWidget):
         anchor_point: tuple[float, float] | None = None,
         allow_free_text: bool = False,
     ) -> None:
-        """Offer to name a just-traced planimeter polygon (item 10).
-
-        «Площадь1» and «Площадь2» of one frame are indistinguishable in the
-        report, so the contour is named where it is created: the same picker as
-        a free caliper, with the planimetry catalog, and Esc keeps the
-        automatic name.  The picker is offered only for the generic area/volume
-        polygons — the cardiac LV/LA/RV contours have their own anatomy.
-        """
-        if contour.chamber.upper() not in {GENERIC_AREA_CHAMBER, GENERIC_VOLUME_CHAMBER}:
-            return
-        if not self.label_picker_owner.enabled or self.is_protocol_active():
-            return
-        target = ("contour", _contour_picker_reference(contour))
-        points = contour.closed_polygon_points()
-        value_text = ""
-        spacing, calibrated = spacing_for_points(self._current_state, contour.points) if points else (None, False)
-        if spacing is not None and calibrated:
-            if contour.chamber.upper() == GENERIC_VOLUME_CHAMBER:
-                volume = closed_polygon_volume_ml(contour, spacing)
-                if volume is not None:
-                    value_text = f"{_fmt('planimeter.volume', volume, 'mL')} {tr('unit.ml')}"
-            else:
-                area = closed_polygon_area_cm2(contour, spacing)
-                if area is not None:
-                    value_text = f"{_fmt('planimeter.area', area, 'cm²')} {tr('unit.cm2')}"
-        anchor_point = (
-            anchor_point
-            if anchor_point is not None
-            else (points[-1] if points else (self.width() / 2.0, self.height() / 2.0))
-        )
-        from echo_personal_tool.presentation.label_picker import PICKER_CONTEXT_PLANIMETER
-
-        self.label_picker_owner.offer(
-            target=target,
-            value_text=value_text,
-            context=PICKER_CONTEXT_PLANIMETER,
-            anchor=self._map_image_point_to_viewer(anchor_point),
-            bounds=self._graphics_content_geometry(),
-            allow_free_text=allow_free_text,
-        )
+        open_for_contour(self, contour, anchor_point=anchor_point, allow_free_text=allow_free_text)
 
     def rename_contour_measurement(self, measurement_id: str, label: str) -> bool:
         """Rename a stored contour by its ``measurement_id`` (item 10).
@@ -5528,37 +5471,10 @@ class ViewerWidget(QWidget):
         anchor_point: tuple[float, float] | None = None,
         allow_free_text: bool = False,
     ) -> None:
-        if not self._should_show_label_picker():
-            return
-        offer_caliper(self, key, measurement, anchor_point=anchor_point, allow_free_text=allow_free_text)
+        open_for_caliper(self, key, measurement, anchor_point=anchor_point, allow_free_text=allow_free_text)
 
     def _on_doppler_trace_committed(self, trace: object) -> None:
-        raw_label = getattr(trace, "label", "") or ""
-        if raw_label.strip().upper() != "VTI":
-            return
-        if not self._should_show_label_picker():
-            return
-        measurement_id = getattr(trace, "measurement_id", "") or ""
-        metrics = self.doppler.last_committed_metrics()
-        vti_cm = getattr(metrics, "vti_cm", None) if metrics is not None else None
-        value_text = f"{_fmt('doppler.vti', vti_cm, 'cm')} {tr('unit.cm')}" if vti_cm is not None else ""
-        points = getattr(trace, "points", ()) or ()
-        if points:
-            mapping = self.doppler.overlay.axis_mapping()
-            end_xy = (
-                mapping.x_from_time_ms(points[-1][0]),
-                mapping.y_from_velocity_cm_s(points[-1][1]),
-            )
-            anchor = self._map_image_point_to_viewer(end_xy)
-        else:
-            anchor = QPoint(self.width() // 2, self.height() // 2)
-        self.label_picker_owner.offer(
-            target=("trace", measurement_id),
-            value_text=value_text,
-            context="doppler",
-            anchor=anchor,
-            bounds=self._graphics_content_geometry(),
-        )
+        on_doppler_trace_committed(self, trace)
 
     def accept_label_picker(self) -> bool:
         return self.label_picker_owner.accept()
