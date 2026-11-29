@@ -41,7 +41,7 @@ from echo_personal_tool.application.dicom_io import (
     try_parse_dicom_frame_panels,
 )
 from echo_personal_tool.application.localization import tr, tr_plural
-from echo_personal_tool.application.measurement_undo_redo import UndoEntry, UndoRedoManager
+from echo_personal_tool.application.measurement_undo_redo import UndoRedoManager
 from echo_personal_tool.application.user_preferences import (
     UserPreferences,
     resolve_wl_values,
@@ -116,6 +116,16 @@ from echo_personal_tool.presentation.loop_controls import LoopControls, attach_l
 from echo_personal_tool.presentation.magnifier_cursor import magnifier_cursor
 from echo_personal_tool.presentation.viewer.armed_next import ArmedNextChain
 from echo_personal_tool.presentation.viewer.calibration_press import CalibrationPressController
+from echo_personal_tool.presentation.viewer.caliper_drag import (
+    apply_caliper_node_drag,
+    begin_caliper_node_drag,
+    caliper_node_edit_allowed,
+    delete_selected_caliper,
+    finish_caliper_node_drag,
+    handle_caliper_drag_release,
+    select_caliper,
+    update_results_overlay_for_caliper_drag,
+)
 from echo_personal_tool.presentation.viewer.compare_press import (
     ComparisonPressController,
     build_comparison_d_overlay,
@@ -125,8 +135,6 @@ from echo_personal_tool.presentation.viewer.compare_press import (
 )
 from echo_personal_tool.presentation.viewer.compare_recalc import (
     recalculate_area_pair,
-    recalculate_percent_d,
-    recalculate_stenosis_diameter,
 )
 from echo_personal_tool.presentation.viewer.compare_tools import (
     resolve_frame_panels,
@@ -219,7 +227,6 @@ from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsContr
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
 from echo_personal_tool.presentation.viewer_measurement_helpers import (
-    derived_volume_lines,
     with_measurement_identity,
 )
 from echo_personal_tool.resources.bundled_fonts import FONT_FAMILY_MONO
@@ -4980,21 +4987,7 @@ class ViewerWidget(QWidget):
     # ── Caliper node drag (endpoint correction) ────────────────────
 
     def _caliper_node_edit_allowed(self) -> bool:
-        """Endpoint nodes are draggable only while an armed caliper is idle.
-
-        A pending placement click (first/second endpoint, diameter or
-        stenosis comparison) must keep winning over node dragging,
-        otherwise clicking an existing endpoint would start a new segment
-        instead of moving the node.
-        """
-        if not self._linear_caliper_active:
-            return True
-        if self._linear_caliper_start is not None:
-            return False
-        state = self._comparison_state
-        if state.kind in ("diameter", "stenosis_diameter") and state.segment2_end is None:
-            return False
-        return True
+        return caliper_node_edit_allowed(self)
 
     def _begin_caliper_node_drag(
         self,
@@ -5003,147 +4996,26 @@ class ViewerWidget(QWidget):
         x: float,
         y: float,
     ) -> None:
-        if not self._caliper_node_edit_allowed():
-            return
-        measurement = self._stored_linear_measurements.get(caliper_key)
-        if measurement is None:
-            return
-        self._caliper_drag_active = True
-        self._caliper_drag_key = caliper_key
-        self._caliper_drag_node = endpoint_index
-        self._caliper_drag_original = measurement
-        self._caliper_drag_persistent_items: list | None = None
-        for item in self._persistent_linear_graphics:
-            if len(item) >= 4 and item[3] == caliper_key:
-                self._caliper_drag_persistent_items = item
-                line_item, start_node, end_node, _ = item
-                line_item.setPen(self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper"]))
-                start_node.setPen(self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper"]))
-                end_node.setPen(self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper"]))
-                break
+        begin_caliper_node_drag(self, caliper_key, endpoint_index, x, y)
 
     def _apply_caliper_node_drag(self, x: float, y: float) -> None:
-        if not self._caliper_drag_active or self._caliper_drag_key is None:
-            return
-        measurement = self._stored_linear_measurements.get(self._caliper_drag_key)
-        if measurement is None:
-            return
-        if self._caliper_drag_node == 0:
-            new_end = measurement.end
-            new_start = self._constrain_linear_endpoint(
-                new_end,
-                (x, y),
-                label=measurement.label,
-            )
-        else:
-            new_start = measurement.start
-            new_end = self._constrain_linear_endpoint(
-                measurement.start,
-                (x, y),
-                label=measurement.label,
-            )
-        updated = self._linear_measurement_from_endpoints(
-            new_start,
-            new_end,
-            measurement.label,
-            spatial_only=not measurement.doppler,
-        )
-        updated = replace(updated, submillimeter=measurement.submillimeter)
-        self._stored_linear_measurements[self._caliper_drag_key] = updated
-        if self._caliper_drag_persistent_items is not None:
-            line_item, start_node, end_node, _ = self._caliper_drag_persistent_items
-            line_item.setData(
-                [new_start[0], new_end[0]],
-                [new_start[1], new_end[1]],
-            )
-            start_node.setData([new_start[0]], [new_start[1]])
-            end_node.setData([new_end[0]], [new_end[1]])
-        self._update_caliper_label_graphics(
-            new_start,
-            new_end,
-            color=dark_theme.get_theme_tokens()["overlay.caliper"],
-            is_preview=True,
-            measurement=updated,
-        )
-        self._measurement_label.setText(updated.display_text(length_unit=self._length_display_unit))
-        recalculate_percent_d(self._comparison_state.kind, self._stored_linear_measurements)
-        recalculate_stenosis_diameter(self._comparison_state.kind, self._stored_linear_measurements)
-        self._update_results_overlay_for_caliper_drag(updated)
+        apply_caliper_node_drag(self, x, y)
 
     def _finish_caliper_node_drag(self, *, cancel: bool = False) -> None:
-        if not self._caliper_drag_active:
-            return
-        if cancel and self._caliper_drag_original is not None and self._caliper_drag_key is not None:
-            self._stored_linear_measurements[self._caliper_drag_key] = self._caliper_drag_original
-        if self._caliper_drag_persistent_items is not None:
-            line_item, start_node, end_node, _ = self._caliper_drag_persistent_items
-            line_item.show()
-            start_node.show()
-            end_node.show()
-        self._caliper_drag_active = False
-        self._caliper_drag_key = None
-        self._caliper_drag_node = None
-        self._caliper_drag_original = None
-        self._caliper_drag_persistent_items = None
-        self._clear_linear_caliper_graphics()
-        self._emit_stored_linear_measurements()
-        self._render_persistent_linear_calipers()
-        self._refresh_frame_overlays()
+        finish_caliper_node_drag(self, cancel=cancel)
 
     def _update_results_overlay_for_caliper_drag(self, measurement: LinearMeasurement) -> None:
-        if self._results_overlay_label is None:
-            return
-        # Deduplicate by label — keep the most recent measurement per label.
-        deduped: dict[str, LinearMeasurement] = {}
-        for m in self._stored_linear_measurements.values():
-            deduped[m.label] = m
-        lines: list[str] = []
-        for m in deduped.values():
-            lines.append(m.display_text(length_unit=self._length_display_unit))
-        lines.extend(derived_volume_lines(deduped))
-        html = "<br>".join(lines)
-        self._results_overlay_label.setText(html)
-        self._results_overlay_label.adjustSize()
-        self._results_overlay_label.show()
-        self._results_overlay_label.raise_()
+        update_results_overlay_for_caliper_drag(self, measurement)
 
     def _handle_caliper_drag_release(self, ev) -> bool:
-        if not self._caliper_drag_active:
-            return False
-        if ev.button() == Qt.MouseButton.LeftButton:
-            self._finish_caliper_node_drag()
-            return True
-        return False
+        return handle_caliper_drag_release(self, ev)
 
     def _select_caliper(self, caliper_key: tuple[str, int] | None) -> None:
-        old_key = self._selected_caliper_key
-        if old_key == caliper_key:
-            return
-        self._selected_caliper_key = caliper_key
-        for item in self._persistent_linear_graphics:
-            if len(item) >= 4:
-                is_selected = item[3] == caliper_key
-                item[1].set_selected(is_selected)
-                item[2].set_selected(is_selected)
+        select_caliper(self, caliper_key)
 
     @_prof
     def _delete_selected_caliper(self) -> bool:
-        if self._selected_caliper_key is None:
-            return False
-        key = self._selected_caliper_key
-        deleted = self._stored_linear_measurements.pop(key, None)
-        self._selected_caliper_key = None
-        if deleted is not None:
-            self._undo_redo.push(
-                UndoEntry(
-                    kind="linear_measurement",
-                    payload={"key": key, "measurement": deleted},
-                )
-            )
-        self._emit_stored_linear_measurements()
-        self._render_persistent_linear_calipers()
-        self._refresh_frame_overlays()
-        return True
+        return delete_selected_caliper(self)
 
     @_prof
     def keyPressEvent(self, event) -> None:
