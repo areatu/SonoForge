@@ -181,6 +181,12 @@ from echo_personal_tool.presentation.viewer.label_offer import (
     should_show_label_picker,
 )
 from echo_personal_tool.presentation.viewer.label_picker_owner import ViewerLabelPicker
+from echo_personal_tool.presentation.viewer.linear_measure import (
+    _is_generic_dist_label,
+    commit_linear_measurement_from_endpoints,
+    linear_measurement_from_endpoints,
+    pixel_spacing_for_linear_label,
+)
 from echo_personal_tool.presentation.viewer.magnifier_controller import MagnifierController
 from echo_personal_tool.presentation.viewer.mmode_controller import (
     MModeCalibrationKind,
@@ -298,15 +304,8 @@ _CONTOUR_MIN_POINT_SPACING_PX = 0.5
 _FREEZE_DIAG = os.environ.get("ECHO_FREEZE_DIAG", "0") == "1"
 _diag_log = logging.getLogger("echo_freeze_diag") if _FREEZE_DIAG else None
 
+
 #: Prefix of the generic distance caliper labels (Dist1, Dist2, …).
-_GENERIC_DIST_LABEL_PREFIX = "Dist"
-
-
-def _is_generic_dist_label(label: str) -> bool:
-    """True for the generic caliper (DistN), which adapts to the Doppler ROI."""
-    return label.startswith(_GENERIC_DIST_LABEL_PREFIX)
-
-
 class ViewerWidget(QWidget):
     """Display a frame with playback controls and window/level sliders."""
 
@@ -4903,30 +4902,7 @@ class ViewerWidget(QWidget):
         start: tuple[float, float],
         end: tuple[float, float],
     ) -> tuple[float, float] | None:
-        if label in self._vertical_caliper_labels:
-            return None
-        state = self._current_state
-        if state is not None and state.instance is not None and state.instance.calibrations:
-            # A line crossing a region boundary has no single physical scale.
-            bbox = (min(start[0], end[0]), min(start[1], end[1]), max(start[0], end[0]), max(start[1], end[1]))
-            selected = state.calibration_for_geometry(bbox).context
-            return selected.spacing if selected is not None else None
-        panels = self._resolve_frame_panels()
-        mid_x = (start[0] + end[0]) / 2.0
-        mid_y = (start[1] + end[1]) / 2.0
-        # Never take B-mode geometry inside a spectral zone: that region carries
-        # ms / cm·s⁻¹ axes, not millimetres per pixel.
-        b_panel = panels.b_mode_panel_at(mid_x, mid_y) if panels is not None else None
-        if b_panel is not None:
-            row = b_panel.vertical_mm_per_pixel
-            col = b_panel.horizontal_mm_per_pixel
-            if row is not None and col is not None:
-                return (row, col)
-            if row is not None:
-                return (row, row)
-        if self._current_state is not None:
-            return self._current_state.effective_pixel_spacing
-        return None
+        return pixel_spacing_for_linear_label(self, label, start, end)
 
     def start_atrial_area_length_contour(
         self,
@@ -5034,45 +5010,7 @@ class ViewerWidget(QWidget):
         *,
         spatial_only: bool | None = None,
     ) -> LinearMeasurement:
-        if not (self._vessel_measurement_mode if spatial_only is None else spatial_only):
-            doppler_measurement = self.doppler.caliper_measurement(start, end, label)
-            if doppler_measurement is not None:
-                return doppler_measurement
-        dx = end[0] - start[0]
-        dy = end[1] - start[1]
-        pixel_length = math.hypot(dx, dy)
-        angle_degrees = math.degrees(math.atan2(dy, dx))
-        millimeter_length: float | None = None
-        time_ms: float | None = None
-        if (
-            label in self._vertical_caliper_labels
-            and self.mmode.calibration_state is not None
-            and self.mmode.calibration_state.vertical_mm_per_pixel is not None
-        ):
-            millimeter_length = abs(dy) * self.mmode.calibration_state.vertical_mm_per_pixel
-        elif (
-            label in self._horizontal_time_caliper_labels
-            and self.mmode.calibration_state is not None
-            and self.mmode.calibration_state.horizontal_ms_per_pixel is not None
-        ):
-            time_ms = abs(dx) * self.mmode.calibration_state.horizontal_ms_per_pixel
-        else:
-            pixel_spacing = self._pixel_spacing_for_linear_label(label, start, end)
-            millimeter_length = (
-                pixel_to_mm_length(pixel_length, angle_degrees, pixel_spacing) if pixel_spacing is not None else None
-            )
-        instance_uid = self.current_instance_uid() or ""
-        return LinearMeasurement(
-            label=label,
-            pixel_length=pixel_length,
-            millimeter_length=millimeter_length,
-            frame_index=self._contour_frame_index(),
-            start=start,
-            end=end,
-            sop_instance_uid=instance_uid,
-            time_ms=time_ms,
-            submillimeter=self._vessel_measurement_mode or self._tenth_mm_precision,
-        )
+        return linear_measurement_from_endpoints(self, start, end, label, spatial_only=spatial_only)
 
     def _update_linear_caliper_label_preview(
         self,
@@ -5101,51 +5039,7 @@ class ViewerWidget(QWidget):
         start: tuple[float, float],
         end: tuple[float, float],
     ) -> None:
-        measurement = self._linear_measurement_from_endpoints(
-            start,
-            end,
-            self._current_caliper_label(),
-        )
-        committed_key = self._linear_measurement_key(measurement)
-        was_free_caliper = (
-            _is_generic_dist_label(measurement.label)
-            and not self._caliper_sequence
-            and self._caliper_sequence_size <= 1
-        )
-        self._stored_linear_measurements[committed_key] = measurement
-        self._measurement_label.setText(measurement.display_text(length_unit=self._length_display_unit))
-        self._emit_stored_linear_measurements()
-        self._render_persistent_linear_calipers()
-        self._refresh_frame_overlays()
-        self._linear_caliper_start = None
-        self._clear_linear_caliper_graphics()
-        if self._caliper_sequence:
-            next_label = self._caliper_sequence.pop(0)
-            # Chain: next segment starts where this one ended
-            self._linear_caliper_start = end
-            self._set_caliper_label(next_label)
-            self._linear_caliper_active = True
-            self._update_linear_caliper_preview(end, end)
-            self._measurement_label.setText(tr("viewer.linear_caliper_click_end", label=next_label))
-        elif self._caliper_sequence_size > 1:
-            self._linear_caliper_active = False
-            self._caliper_sequence_size = 0
-            if not self._syncing_state:
-                self.linear_caliper_sequence_completed.emit()
-        elif self._caliper_repeat_mode:
-            # Scanner-like behavior: the caliper stays armed, so the next two
-            # clicks start a fresh measurement with the next Dist label.
-            next_label = f"Dist{self._dist_serial}"
-            self._dist_serial += 1
-            self._set_caliper_label(next_label)
-            self._linear_caliper_active = True
-            self._linear_caliper_start = None
-            self._update_linear_caliper_label_preview_from_state()
-        else:
-            self._linear_caliper_active = False
-        self._sync_persistent_loupe()
-        if was_free_caliper:
-            self._open_label_picker_for_caliper(committed_key, measurement)
+        commit_linear_measurement_from_endpoints(self, start, end)
 
     # ── Label picker after free measurement (TP-4, spec §4.4) ──────
 
