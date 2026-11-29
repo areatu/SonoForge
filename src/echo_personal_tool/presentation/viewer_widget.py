@@ -978,25 +978,17 @@ class ViewerWidget(QWidget):
 
         return MagnifierLens(self)
 
-    def _magnifier_display(self):
-        """Already-masked display buffer the loupe crops from."""
-        try:
-            return self._image_item.image
-        except (AttributeError, RuntimeError):
-            return None
-
     def _update_magnifier_loupe(self, scene_pos) -> None:  # type: ignore[no-untyped-def]  # mypy does not check this file (outside tool.mypy.files)
         """Event → controller translation; geometry and the lens live in the owner."""
+        try:
+            display = self._image_item.image
+        except (AttributeError, RuntimeError):
+            display = None
         self._magnifier_controller.update_loupe(
             scene_pos,
-            display=self._magnifier_display(),
+            display=display,
             view_mapping=self._view.mapSceneToView,
         )
-
-    def _hide_magnifier_on_point(self) -> None:
-        # Point placed (click): the hold drops unless the persistent (second
-        # point in a linear caliper) mode is armed — owned by the controller.
-        self._magnifier_controller.notify_point_placed()
 
     def _scene_pos_under_cursor(self):  # type: ignore[no-untyped-def]  # mypy does not check this file (outside tool.mypy.files)
         """Scene position when the cursor is over the viewer, else None."""
@@ -5443,7 +5435,9 @@ class ViewerWidget(QWidget):
         if ev.button() != Qt.MouseButton.LeftButton:
             return False
 
-        self._hide_magnifier_on_point()
+        # Point placed (click): the hold drops unless the persistent (second
+        # point in a linear caliper) mode is armed — owned by the controller.
+        self._magnifier_controller.notify_point_placed()
         ev.accept()
         qt_double = bool(ev.double())
         screen_point = self._event_screen_point(ev)
@@ -5770,7 +5764,9 @@ class ViewerWidget(QWidget):
             return False
         if self._calibration_active:
             return False
-        self._hide_magnifier_on_point()
+        # Point placed (click): the hold drops unless the persistent (second
+        # point in a linear caliper) mode is armed — owned by the controller.
+        self._magnifier_controller.notify_point_placed()
 
         click: tuple[float, float] | None = None
         if hasattr(ev, "scenePos"):
