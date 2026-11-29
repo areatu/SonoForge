@@ -142,7 +142,10 @@ from echo_personal_tool.presentation.viewer.compare_tools import (
     resolve_frame_panels,
     start_hint,
 )
-from echo_personal_tool.presentation.viewer.context import ViewerContext, ViewerPaneIdentity, ViewTransform
+from echo_personal_tool.presentation.viewer.context import (
+    ViewerContext,
+    sync_viewer_context,
+)
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
 from echo_personal_tool.presentation.viewer.debug_overlay import DebugOverlayController
 from echo_personal_tool.presentation.viewer.dicom_window_menu import add_dicom_window_actions
@@ -1104,81 +1107,8 @@ class ViewerWidget(QWidget):
         return ViewerContext()
 
     def _sync_viewer_context(self, *, bump_generation: bool = False) -> ViewerContext:
-        """Rebuild ViewerContext from current state; bump generation on source change."""
-        instance = self._current_state.instance if self._current_state is not None else None
-        if instance is not None:
-            identity = ViewerPaneIdentity(
-                study_uid=getattr(instance, "study_uid", "") or "",
-                sop_instance_uid=getattr(instance, "sop_instance_uid", "") or "",
-                series_uid=getattr(instance, "series_uid", "") or "",
-            )
-        else:
-            identity = ViewerPaneIdentity()
-        # Generation bumps on source change (§5.2 dependency map, S-05)
-        prev_uid = self._viewer_context.identity.sop_instance_uid if hasattr(self, "_viewer_context") else ""
-        new_uid = identity.sop_instance_uid
-        if bump_generation or (prev_uid and new_uid and prev_uid != new_uid):
-            self._generation = getattr(self, "_generation", 0) + 1
-        elif not hasattr(self, "_generation"):
-            self._generation = 0
-        # View transform (image size + view range) for hit-testing.
-        # S2-02: narrow catches; a degraded snapshot is an explicit, logged
-        # decision rather than a silent broad swallow.
-        try:
-            x_range, y_range = self._view.viewRange() if hasattr(self, "_view") else (None, None)
-            view_range = (
-                (float(x_range[0]), float(x_range[1]), float(y_range[0]), float(y_range[1]))
-                if x_range and y_range
-                else None
-            )
-        except (ArithmeticError, AttributeError, IndexError, RuntimeError, TypeError, ValueError) as exc:
-            log_boundary_failure(logger, "viewer.context_sync", exc, code="invalid", level=logging.DEBUG)
-            view_range = None
-        try:
-            vp_size = (
-                (float(self._graphics.viewport().width()), float(self._graphics.viewport().height()))
-                if hasattr(self, "_graphics")
-                else None
-            )
-        except (ArithmeticError, AttributeError, IndexError, RuntimeError, TypeError, ValueError) as exc:
-            log_boundary_failure(logger, "viewer.context_sync", exc, code="invalid", level=logging.DEBUG)
-            vp_size = None
-        try:
-            img_size = tuple(self._current_frame.shape[1::-1]) if self._current_frame is not None else None  # (w,h)
-        except (ArithmeticError, AttributeError, IndexError, RuntimeError, TypeError, ValueError) as exc:
-            log_boundary_failure(logger, "viewer.context_sync", exc, code="invalid", level=logging.DEBUG)
-            img_size = None
-        vt = ViewTransform(
-            view_range=view_range,
-            viewport_size=vp_size,
-            device_pixel_ratio=float(self._graphics.devicePixelRatioF()) if hasattr(self, "_graphics") else 1.0,
-            image_size=img_size,
-        )
-        spacing = getattr(self._current_state, "effective_pixel_spacing", None) if self._current_state else None
-        if callable(spacing):
-            spacing = spacing()
-        ctx = ViewerContext(
-            identity=identity,
-            frame_index=self._current_state.current_frame_index if self._current_state else 0,
-            total_frames=self._current_state.total_frames if self._current_state else 0,
-            generation=self._generation,
-            pixel_spacing=spacing,
-            view_transform=vt,
-        )
-        self._viewer_context = ctx
-        # Propagate to all controllers (S-02 isolation)
-        for c in getattr(self, "_all_qh3_controllers", ()):
-            if hasattr(c, "set_context"):
-                try:
-                    c.set_context(ctx)
-                except Exception as exc:  # noqa: BLE001, S110
-                    log_boundary_failure(logger, "viewer.context_propagate", exc, code="ui", level=logging.DEBUG)
-            else:
-                try:
-                    c.context = ctx
-                except Exception as exc:  # noqa: BLE001, S110
-                    log_boundary_failure(logger, "viewer.context_propagate", exc, code="ui", level=logging.DEBUG)
-        return ctx
+        """Rebuild ViewerContext from current state; the builder lives in viewer.context."""
+        return sync_viewer_context(self, bump_generation=bump_generation)
 
     def dispose_viewer_resources(self) -> None:
         """Owner-scoped teardown: idempotent, breaks QObject cycles (§7.3)."""

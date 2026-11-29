@@ -154,3 +154,101 @@ class ViewerContext:
 
 
 __all__ = ["ViewerContext", "ViewerPaneIdentity", "ViewTransform"]
+
+
+def sync_viewer_context(viewer: Any, *, bump_generation: bool = False) -> ViewerContext:
+    """Rebuild :class:`ViewerContext` from the widget's current state.
+
+    Extracted from ``ViewerWidget._sync_viewer_context`` (seam of the
+    decomposition): the widget keeps only the one-line delegate.  *viewer*
+    is the widget (or a test double) exposing the state the snapshot reads —
+    current state, pixel pool frame, view/graphics and the QH-3 controller
+    inventory the context propagates to.  A degraded snapshot (no view, no
+    viewport, dead frame) is an explicit, logged decision rather than a
+    silent swallow.
+    """
+    import logging
+
+    from echo_personal_tool.application.diagnostics import log_boundary_failure
+
+    logger = logging.getLogger(__name__)
+
+    state = viewer._current_state
+    instance = state.instance if state is not None else None
+    if instance is not None:
+        identity = ViewerPaneIdentity(
+            study_uid=getattr(instance, "study_uid", "") or "",
+            sop_instance_uid=getattr(instance, "sop_instance_uid", "") or "",
+            series_uid=getattr(instance, "series_uid", "") or "",
+        )
+    else:
+        identity = ViewerPaneIdentity()
+    # Generation bumps on source change (see the proposal's dependency map)
+    prev_context = getattr(viewer, "_viewer_context", None)
+    prev_uid = prev_context.identity.sop_instance_uid if prev_context is not None else ""
+    new_uid = identity.sop_instance_uid
+    generation = getattr(viewer, "_generation", None)
+    if bump_generation or (prev_uid and new_uid and prev_uid != new_uid):
+        generation = (generation or 0) + 1
+    elif generation is None:
+        generation = 0
+    viewer._generation = generation
+    # View transform (image size + view range) for hit-testing.
+    # S2-02: narrow catches; a degraded snapshot is an explicit, logged
+    # decision rather than a silent broad swallow.
+    try:
+        x_range, y_range = viewer._view.viewRange() if hasattr(viewer, "_view") else (None, None)
+        view_range = (
+            (float(x_range[0]), float(x_range[1]), float(y_range[0]), float(y_range[1]))
+            if x_range and y_range
+            else None
+        )
+    except (ArithmeticError, AttributeError, IndexError, RuntimeError, TypeError, ValueError) as exc:
+        log_boundary_failure(logger, "viewer.context_sync", exc, code="invalid", level=logging.DEBUG)
+        view_range = None
+    try:
+        vp_size = (
+            (float(viewer._graphics.viewport().width()), float(viewer._graphics.viewport().height()))
+            if hasattr(viewer, "_graphics")
+            else None
+        )
+    except (ArithmeticError, AttributeError, IndexError, RuntimeError, TypeError, ValueError) as exc:
+        log_boundary_failure(logger, "viewer.context_sync", exc, code="invalid", level=logging.DEBUG)
+        vp_size = None
+    frame = getattr(viewer, "_current_frame", None)
+    try:
+        img_size = tuple(frame.shape[1::-1]) if frame is not None else None  # (w,h)
+    except (ArithmeticError, AttributeError, IndexError, RuntimeError, TypeError, ValueError) as exc:
+        log_boundary_failure(logger, "viewer.context_sync", exc, code="invalid", level=logging.DEBUG)
+        img_size = None
+    vt = ViewTransform(
+        view_range=view_range,
+        viewport_size=vp_size,
+        device_pixel_ratio=float(viewer._graphics.devicePixelRatioF()) if hasattr(viewer, "_graphics") else 1.0,
+        image_size=img_size,
+    )
+    spacing = getattr(state, "effective_pixel_spacing", None) if state is not None else None
+    if callable(spacing):
+        spacing = spacing()
+    ctx = ViewerContext(
+        identity=identity,
+        frame_index=state.current_frame_index if state is not None else 0,
+        total_frames=state.total_frames if state is not None else 0,
+        generation=generation,
+        pixel_spacing=spacing,
+        view_transform=vt,
+    )
+    viewer._viewer_context = ctx
+    # Propagate to all controllers (isolation: each sees one context)
+    for controller in getattr(viewer, "_all_qh3_controllers", ()):
+        if hasattr(controller, "set_context"):
+            try:
+                controller.set_context(ctx)
+            except Exception as exc:  # noqa: BLE001, S110
+                log_boundary_failure(logger, "viewer.context_propagate", exc, code="ui", level=logging.DEBUG)
+        else:
+            try:
+                controller.context = ctx
+            except Exception as exc:  # noqa: BLE001, S110
+                log_boundary_failure(logger, "viewer.context_propagate", exc, code="ui", level=logging.DEBUG)
+    return ctx
