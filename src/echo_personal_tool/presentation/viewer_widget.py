@@ -115,6 +115,15 @@ from echo_personal_tool.presentation.ecg_strip_widget import EcgStripWidget
 from echo_personal_tool.presentation.loop_controls import LoopControls, attach_loop_controls
 from echo_personal_tool.presentation.magnifier_cursor import magnifier_cursor
 from echo_personal_tool.presentation.viewer.armed_next import ArmedNextChain
+from echo_personal_tool.presentation.viewer.armed_next_actions import (
+    arm_next_caliper,
+    arm_next_contour,
+    armed_next,
+    armed_next_waits_for_another_frame,
+    clear_armed_next,
+    hint_armed_next_needs_another_frame,
+    start_armed_next,
+)
 from echo_personal_tool.presentation.viewer.calibration_press import CalibrationPressController
 from echo_personal_tool.presentation.viewer.caliper_drag import (
     apply_caliper_node_drag,
@@ -3038,17 +3047,8 @@ class ViewerWidget(QWidget):
         return True
 
     def arm_next_caliper(self, label: str) -> None:
-        """Make the next click on the image start the caliper *label*.
-
-        Used by the paired diastole/systole tools: after «МЖП · КДР ЛЖ · ЗСЛЖ»
-        the operator scrolls to the systolic frame, and that first click is
-        already the first point of LVESD — no button press in between (ТЗ п. 2).
-        """
-        self._armed_next_chain.arm(
-            ("caliper", str(label)),
-            current_frame=self._current_frame_index(),
-            current_uid=self.current_instance_uid(),
-        )
+        """Make the next click on the image start the caliper *label*."""
+        arm_next_caliper(self, label)
 
     def arm_next_contour(
         self,
@@ -3059,64 +3059,27 @@ class ViewerWidget(QWidget):
         model: bool = False,
     ) -> None:
         """Make the next click on the image start this contour (ES after ED)."""
-        self._armed_next_chain.arm(
-            (
-                "contour",
-                str(chamber).upper(),
-                str(view).upper(),
-                str(phase).upper(),
-                bool(model),
-            ),
-            current_frame=self._current_frame_index(),
-            current_uid=self.current_instance_uid(),
-        )
+        arm_next_contour(self, chamber=chamber, view=view, phase=phase, model=model)
 
     def clear_armed_next(self) -> None:
         """Forget the chained step (Esc, tool switch, another clip)."""
-        self._armed_next_chain.clear()
+        clear_armed_next(self)
 
     def armed_next(self) -> tuple | None:
         """What the next click would start, for tests and the status line."""
-        return self._armed_next_chain.pending()
+        return armed_next(self)
 
     def armed_next_waits_for_another_frame(self) -> bool:
-        """Whether the chain is armed but the operator is still on that frame.
-
-        ``True`` while the armed step must not start: the click belongs to the
-        contour that was just drawn.  A missing frame index (a still image, so
-        no systole to scroll to) never blocks: there is no other frame to wait
-        for, and the click keeps its old meaning.
-        """
-        return self._armed_next_chain.waits_for_another_frame(
-            current_frame=self._current_frame_index(),
-            current_uid=self.current_instance_uid(),
-        )
+        """Whether the chain is armed but the operator is still on that frame."""
+        return armed_next_waits_for_another_frame(self)
 
     def hint_armed_next_needs_another_frame(self) -> None:
         """Tell the operator why the click did nothing (item 13, no silent no-op)."""
-        phase = self._armed_next_chain.hint_phase()
-        self.set_hint(tr("viewer.armed_next_scroll", phase=phase) if phase else tr("viewer.armed_next_scroll_generic"))
+        hint_armed_next_needs_another_frame(self)
 
     def start_armed_next(self, *, force: bool = False) -> bool:
-        """Start the armed step now.  ``False`` when nothing is armed/frame-less.
-
-        ``force=True`` skips the «scroll to another frame first» gate: the panel
-        button and the protocol step are explicit requests for the tool, while a
-        click on the image is an ambiguous one (see
-        :meth:`armed_next_waits_for_another_frame`).
-        """
-        pending = self._armed_next_chain.pending()
-        if pending is None:
-            return False
-        if not force and self.armed_next_waits_for_another_frame():
-            return False
-        self._armed_next_chain.clear()
-        if pending[0] == "caliper":
-            return self.start_linear_caliper_for(pending[1])
-        _kind, chamber, view, phase, model = pending
-        if model:
-            return self.start_model_contour(chamber=chamber, phase=phase, view=view)
-        return self.start_contour(chamber=chamber, phase=phase, view=view)
+        """Start the armed step now.  ``False`` when nothing is armed/frame-less."""
+        return start_armed_next(self, force=force)
 
     def cancel_active_tool(self) -> None:
         # A tool switch must not leave the previous tool's prompt in the strip
