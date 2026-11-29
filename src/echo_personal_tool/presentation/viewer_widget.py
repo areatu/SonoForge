@@ -205,6 +205,7 @@ from echo_personal_tool.presentation.viewer.overlay_controller import (
 )
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
+from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
 from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
@@ -3712,60 +3713,10 @@ class ViewerWidget(QWidget):
         return line_item, ma_item, node_items
 
     def _append_simpson_lines(self, contour: Contour) -> None:
-        """Add central axis + transverse disk lines for Simpson visualization."""
-        from echo_personal_tool.domain.calculations.lvef_simpson import (
-            compute_simpson_lines,
-        )
-
-        lines = compute_simpson_lines(contour)
-        if lines is None:
-            return
-
-        # Central axis line (MV midpoint → apex)
-        base, tip = lines.central_line
-        central_item = pg.PlotDataItem(pen=self._contour_pen_simpson)
-        central_item.setZValue(15)
-        central_item.setData([base[0], tip[0]], [base[1], tip[1]])
-        self._view.addItem(central_item)
-        self._contour_simpson_items.append(central_item)
-
-        # Transverse disk lines
-        for left, right in lines.disk_lines:
-            disk_item = pg.PlotDataItem(pen=self._contour_pen_simpson)
-            disk_item.setZValue(15)
-            disk_item.setData([left[0], right[0]], [left[1], right[1]])
-            self._view.addItem(disk_item)
-            self._contour_simpson_items.append(disk_item)
+        append_simpson_lines(self, contour)
 
     def _update_simpson_lines(self, contour_index: int, contour: Contour) -> None:
-        """Remove old Simpson lines and re-render from updated contour."""
-        from echo_personal_tool.domain.calculations.lvef_simpson import (
-            compute_simpson_lines,
-        )
-
-        # Remove all existing Simpson lines
-        for item in self._contour_simpson_items:
-            self._view.removeItem(item)
-        self._contour_simpson_items.clear()
-
-        # Compute and render new lines
-        lines = compute_simpson_lines(contour)
-        if lines is None:
-            return
-
-        base, tip = lines.central_line
-        central_item = pg.PlotDataItem(pen=self._contour_pen_simpson)
-        central_item.setZValue(15)
-        central_item.setData([base[0], tip[0]], [base[1], tip[1]])
-        self._view.addItem(central_item)
-        self._contour_simpson_items.append(central_item)
-
-        for left, right in lines.disk_lines:
-            disk_item = pg.PlotDataItem(pen=self._contour_pen_simpson)
-            disk_item.setZValue(15)
-            disk_item.setData([left[0], right[0]], [left[1], right[1]])
-            self._view.addItem(disk_item)
-            self._contour_simpson_items.append(disk_item)
+        update_simpson_lines(self, contour_index, contour)
 
     def _reindex_contour_nodes(self) -> None:
         for contour_index, node_items in enumerate(self._contour_nodes):
