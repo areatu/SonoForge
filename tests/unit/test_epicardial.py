@@ -87,7 +87,6 @@ def test_the_epi_source_is_the_ste_auto_marker(owner: FakeViewer) -> None:
 def test_expansion_grows_points_outward_by_the_thickness(owner: FakeViewer) -> None:
     created = ensure_lv_epicardial_contours(owner)
     endo_cx = float(np.mean([p[0] for p in EDO_POINTS]))
-    epi_cx = float(np.mean([p[0] for p in created[0].points[:1]]))
     assert created[0].points[0][0] < endo_cx  # left node pushed further left
     assert len(created[0].points) >= len(EDO_POINTS)
 
