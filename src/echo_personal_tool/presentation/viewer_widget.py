@@ -125,6 +125,13 @@ from echo_personal_tool.presentation.ecg_strip_widget import EcgStripWidget
 from echo_personal_tool.presentation.loop_controls import LoopControls, attach_loop_controls
 from echo_personal_tool.presentation.magnifier_cursor import magnifier_cursor
 from echo_personal_tool.presentation.viewer.armed_next import ArmedNextChain
+from echo_personal_tool.presentation.viewer.compare_recalc import (
+    recalculate_area_pair,
+    recalculate_percent_d,
+    recalculate_stenosis_diameter,
+    stenosis_area_pct,
+    stenosis_diameter_pct,
+)
 from echo_personal_tool.presentation.viewer.compare_tools import (
     AREA_HINTS,
     DIAMETER_HINTS,
@@ -134,7 +141,6 @@ from echo_personal_tool.presentation.viewer.compare_tools import (
     percent_s,
     resolve_frame_panels,
     start_hint,
-    stored_widths,
 )
 from echo_personal_tool.presentation.viewer.context import ViewerContext, ViewerPaneIdentity, ViewTransform
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
@@ -2195,7 +2201,7 @@ class ViewerWidget(QWidget):
             return
         state.contour2_points = points
         state.contour2_area_cm2 = area_cm2
-        pct_s = self._compute_percent_s()
+        pct_s = percent_s(state.kind, state.contour1_area_cm2, state.contour2_area_cm2)
         s2_key = (second_label, frame if frame is not None else -1)
         self._stored_linear_measurements[s2_key] = LinearMeasurement(
             label=second_label,
@@ -2233,12 +2239,6 @@ class ViewerWidget(QWidget):
             )
         )
 
-    def _compute_percent_s(self) -> float:
-        state = self._comparison_state
-        # Contour 1 is the jet and contour 2 the LVOT in the AR workflow, so the
-        # ratio keeps that direction (see ``compare_tools.percent_s``).
-        return percent_s(state.kind, state.contour1_area_cm2, state.contour2_area_cm2)
-
     def _build_comparison_s_overlay(self) -> str:
         state = self._comparison_state
         if state.kind not in {"area", "ar_jet_area"} or not state.first_contour_done or state.contour2_area_cm2 is None:
@@ -2247,7 +2247,7 @@ class ViewerWidget(QWidget):
         a2 = state.contour2_area_cm2 if state.contour2_area_cm2 is not None else 0.0
         if a1 == 0 and a2 == 0:
             return ""
-        pct_s = self._compute_percent_s()
+        pct_s = percent_s(state.kind, state.contour1_area_cm2, state.contour2_area_cm2)
         return tr(
             AREA_HINTS[state.kind][1],
             area1=_fmt("planimeter.area", a1, "cm²"),
@@ -2284,23 +2284,6 @@ class ViewerWidget(QWidget):
         self._measurement_label.setText(tr("viewer.stenosis_a_click_start"))
         return True
 
-    @staticmethod
-    def _compute_stenosis_diameter(d1: float | None, d2: float | None) -> float | None:
-        if d1 is None or d2 is None:
-            return None
-        bigger = max(d1, d2)
-        if bigger == 0:
-            return None
-        return (1.0 - min(d1, d2) / bigger) * 100.0
-
-    @staticmethod
-    def _compute_stenosis_area(s_total: float | None, s_lumen: float | None) -> float | None:
-        if s_total is None or s_lumen is None:
-            return None
-        if s_total <= 0:
-            return None
-        return (s_total - s_lumen) / s_total * 100.0
-
     def _build_stenosis_diameter_overlay(self) -> str:
         state = self._comparison_state
         if state.kind != "stenosis_diameter" or not state.first_segment_done or state.segment2_mm is None:
@@ -2309,7 +2292,7 @@ class ViewerWidget(QWidget):
         d2 = state.segment2_mm if state.segment2_mm is not None else 0.0
         if d1 == 0 and d2 == 0:
             return ""
-        stenosis = self._compute_stenosis_diameter(d1, d2)
+        stenosis = stenosis_diameter_pct(d1, d2)
         unit = self._length_display_unit
         m1 = LinearMeasurement(
             label="D1",
@@ -2338,7 +2321,7 @@ class ViewerWidget(QWidget):
         s_lumen = state.contour2_area_cm2 if state.contour2_area_cm2 is not None else 0.0
         if s_total == 0 and s_lumen == 0:
             return ""
-        stenosis = self._compute_stenosis_area(s_total, s_lumen)
+        stenosis = stenosis_area_pct(s_total, s_lumen)
         return tr(
             "viewer.stenosis_a_result",
             area_total=_fmt("planimeter.area", s_total, "cm²"),
@@ -2389,7 +2372,7 @@ class ViewerWidget(QWidget):
             return
         state.contour2_points = points
         state.contour2_area_cm2 = area_cm2
-        stenosis = self._compute_stenosis_area(state.contour1_area_cm2, area_cm2)
+        stenosis = stenosis_area_pct(state.contour1_area_cm2, area_cm2)
         s2_key = ("S2", frame if frame is not None else -1)
         self._stored_linear_measurements[s2_key] = LinearMeasurement(
             label="S2",
@@ -5206,8 +5189,15 @@ class ViewerWidget(QWidget):
         if contour.is_open_arc and contour.frame_index == current_frame:
             self._refresh_frame_overlays()
         elif is_planimeter_polygon(contour) and contour.frame_index == current_frame:
-            self._recalculate_percent_s()
-            self._recalculate_stenosis_area()
+            state = self._comparison_state
+            state.contour1_area_cm2, state.contour2_area_cm2 = recalculate_area_pair(
+                state.kind,
+                self._stored_linear_measurements,
+                self.contour_state.stored,
+                self._current_state,
+                state.frame_index,
+                self.current_instance_uid() or "",
+            )
             self._emit_stored_linear_measurements()
             self._refresh_frame_overlays()
 
@@ -5912,7 +5902,7 @@ class ViewerWidget(QWidget):
             submillimeter=self._vessel_measurement_mode or self._tenth_mm_precision,
         )
         if is_stenosis:
-            stenosis_pct = self._compute_stenosis_diameter(state.segment1_mm, state.segment2_mm)
+            stenosis_pct = stenosis_diameter_pct(state.segment1_mm, state.segment2_mm)
             if stenosis_pct is not None:
                 pct_key = ("%D", frame if frame is not None else -1)
                 self._stored_linear_measurements[pct_key] = LinearMeasurement(
@@ -5962,173 +5952,6 @@ class ViewerWidget(QWidget):
         if pixel_spacing is not None:
             return pixel_to_mm_length(pixel_length, angle_degrees, pixel_spacing)
         return pixel_length
-
-    def _recalculate_percent_d(self) -> None:
-        kind = self._comparison_state.kind
-        if kind not in {"diameter", "ar_jet_diameter"}:
-            return
-        first_label, second_label, pct_label = compare_labels(kind)
-        d1_mm, d2_mm, frame, instance_uid = stored_widths(self._stored_linear_measurements, first_label, second_label)
-        pct_d = percent_d(kind, d1_mm, d2_mm)
-        pct_key = (pct_label, frame if frame is not None else -1)
-        if pct_d is not None:
-            self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                label=pct_label,
-                pixel_length=0.0,
-                millimeter_length=pct_d,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-        elif pct_key in self._stored_linear_measurements:
-            del self._stored_linear_measurements[pct_key]
-
-    def _recalculate_percent_s(self) -> None:
-        state = self._comparison_state
-        if state.kind not in {"area", "ar_jet_area"}:
-            return
-        frame = state.frame_index
-        instance_uid = self.current_instance_uid() or ""
-        from echo_personal_tool.domain.calculations.planimeter import closed_polygon_area_cm2
-
-        # Recompute areas from the *actual* stored contours, not from the
-        # cached values in ``_comparison_state``.  The cached areas go stale
-        # as soon as the user drags/corrects a contour node — then %S would
-        # stop updating (the reported bug).  Reading from ``_stored_contours``
-        # mirrors what _recalculate_stenosis_area already does.
-        first_label, second_label, pct_label = compare_labels(state.kind)
-        area1: float | None = None
-        area2: float | None = None
-        for c in self.contour_state.stored:
-            if c.chamber.upper() not in {GENERIC_AREA_CHAMBER, GENERIC_VOLUME_CHAMBER}:
-                continue
-            if c.frame_index != frame:
-                continue
-            contour_spacing, contour_calibrated = spacing_for_points(self._current_state, c.points)
-            if contour_spacing is None or not contour_calibrated:
-                continue
-            a = closed_polygon_area_cm2(c, contour_spacing)
-            if a is None or a <= 0:
-                continue
-            if area1 is None:
-                area1 = a
-                s1_key = (first_label, frame if frame is not None else -1)
-                self._stored_linear_measurements[s1_key] = LinearMeasurement(
-                    label=first_label,
-                    pixel_length=0.0,
-                    millimeter_length=a,
-                    frame_index=frame,
-                    sop_instance_uid=instance_uid,
-                )
-            elif area2 is None:
-                area2 = a
-                s2_key = (second_label, frame if frame is not None else -1)
-                self._stored_linear_measurements[s2_key] = LinearMeasurement(
-                    label=second_label,
-                    pixel_length=0.0,
-                    millimeter_length=a,
-                    frame_index=frame,
-                    sop_instance_uid=instance_uid,
-                )
-        state.contour1_area_cm2 = area1
-        state.contour2_area_cm2 = area2
-        pct_s = self._compute_percent_s()
-        pct_key = (pct_label, frame if frame is not None else -1)
-        if pct_s is not None:
-            self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                label=pct_label,
-                pixel_length=0.0,
-                millimeter_length=pct_s,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-        elif pct_key in self._stored_linear_measurements:
-            del self._stored_linear_measurements[pct_key]
-
-    def _recalculate_stenosis_diameter(self) -> None:
-        if self._comparison_state.kind != "stenosis_diameter":
-            return
-        d1_mm: float | None = None
-        d2_mm: float | None = None
-        frame: int | None = None
-        instance_uid = ""
-        for key, m in self._stored_linear_measurements.items():
-            if isinstance(key, tuple) and key[0] in ("D1", "D2"):
-                if m.label == "D1":
-                    d1_mm = m.millimeter_length
-                    frame = m.frame_index
-                    instance_uid = m.sop_instance_uid
-                elif m.label == "D2":
-                    d2_mm = m.millimeter_length
-                    frame = m.frame_index
-                    instance_uid = m.sop_instance_uid
-        stenosis = self._compute_stenosis_diameter(d1_mm, d2_mm)
-        pct_key = ("%D", frame if frame is not None else -1)
-        if stenosis is not None:
-            self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                label="%D",
-                pixel_length=0.0,
-                millimeter_length=stenosis,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-        elif pct_key in self._stored_linear_measurements:
-            del self._stored_linear_measurements[pct_key]
-
-    def _recalculate_stenosis_area(self) -> None:
-        state = self._comparison_state
-        if state.kind != "stenosis_area":
-            return
-        frame = state.frame_index
-        instance_uid = self.current_instance_uid() or ""
-        from echo_personal_tool.domain.calculations.planimeter import closed_polygon_area_cm2
-
-        area1: float | None = None
-        area2: float | None = None
-        for c in self.contour_state.stored:
-            if c.chamber.upper() not in {GENERIC_AREA_CHAMBER, GENERIC_VOLUME_CHAMBER}:
-                continue
-            if c.frame_index != frame:
-                continue
-            contour_spacing, contour_calibrated = spacing_for_points(self._current_state, c.points)
-            if contour_spacing is None or not contour_calibrated:
-                continue
-            a = closed_polygon_area_cm2(c, contour_spacing)
-            if a is None or a <= 0:
-                continue
-            if area1 is None:
-                area1 = a
-                s1_key = ("S1", frame if frame is not None else -1)
-                self._stored_linear_measurements[s1_key] = LinearMeasurement(
-                    label="S1",
-                    pixel_length=0.0,
-                    millimeter_length=a,
-                    frame_index=frame,
-                    sop_instance_uid=instance_uid,
-                )
-            elif area2 is None:
-                area2 = a
-                s2_key = ("S2", frame if frame is not None else -1)
-                self._stored_linear_measurements[s2_key] = LinearMeasurement(
-                    label="S2",
-                    pixel_length=0.0,
-                    millimeter_length=a,
-                    frame_index=frame,
-                    sop_instance_uid=instance_uid,
-                )
-        state.contour1_area_cm2 = area1
-        state.contour2_area_cm2 = area2
-        stenosis = self._compute_stenosis_area(area1, area2)
-        pct_key = ("%S", frame if frame is not None else -1)
-        if stenosis is not None:
-            self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                label="%S",
-                pixel_length=0.0,
-                millimeter_length=stenosis,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-        elif pct_key in self._stored_linear_measurements:
-            del self._stored_linear_measurements[pct_key]
 
     def _constrain_linear_endpoint(
         self,
@@ -6858,8 +6681,8 @@ class ViewerWidget(QWidget):
             measurement=updated,
         )
         self._measurement_label.setText(updated.display_text(length_unit=self._length_display_unit))
-        self._recalculate_percent_d()
-        self._recalculate_stenosis_diameter()
+        recalculate_percent_d(self._comparison_state.kind, self._stored_linear_measurements)
+        recalculate_stenosis_diameter(self._comparison_state.kind, self._stored_linear_measurements)
         self._update_results_overlay_for_caliper_drag(updated)
 
     def _finish_caliper_node_drag(self, *, cancel: bool = False) -> None:
