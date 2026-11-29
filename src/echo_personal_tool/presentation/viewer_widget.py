@@ -2017,6 +2017,35 @@ class ViewerWidget(QWidget):
     def _build_comparison_s_overlay(self) -> str:
         return build_comparison_s_overlay(self._comparison_state)
 
+    # ── Vessel stenosis tools ───────────────────────────────────────
+
+    def start_vessel_stenosis_diameter(self) -> bool:
+        if self._current_frame is None or not self._vessel_spatial_calibration_ready():
+            return False
+        self._clear_calibration_caliper()
+        self._clear_linear_caliper_graphics()
+        self._linear_caliper_active = True
+        self._linear_caliper_start = None
+        self._comparison_state = _ComparisonState(
+            kind="stenosis_diameter",
+            frame_index=self._contour_frame_index(),
+        )
+        self._measurement_label.setText(tr("viewer.stenosis_d_click_start"))
+        return True
+
+    def start_vessel_stenosis_area(self) -> bool:
+        if self._current_frame is None or not self._vessel_spatial_calibration_ready():
+            return False
+        self.cancel_active_tool()
+        if not self.start_generic_area_contour():
+            return False
+        self._comparison_state = _ComparisonState(
+            kind="stenosis_area",
+            frame_index=self._contour_frame_index(),
+        )
+        self._measurement_label.setText(tr("viewer.stenosis_a_click_start"))
+        return True
+
     def _build_stenosis_diameter_overlay(self) -> str:
         return build_stenosis_diameter_overlay(
             self._comparison_state,
