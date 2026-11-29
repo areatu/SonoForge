@@ -183,6 +183,7 @@ from echo_personal_tool.presentation.viewer.point_label_menu import (
 )
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
+from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
 from echo_personal_tool.presentation.viewer_measurement_helpers import (
@@ -2173,244 +2174,45 @@ class ViewerWidget(QWidget):
         self._vessel_measurement_mode = False
 
     def set_vessel_measurement_mode(self, enabled: bool) -> None:
-        """Explicit spatial override: Samsung acquisition tags remain untouched."""
-        enabled = bool(enabled)
-        if enabled == self._vessel_measurement_mode:
-            return
-        self.cancel_active_tool()
-        self._vessel_measurement_mode = enabled
-        self.doppler.sync_manual_calibration_hint()
+        self._vessel_tools_controller.set_measurement_mode(enabled)
 
     def _vessel_spatial_calibration_ready(self) -> bool:
-        if not self._vessel_measurement_mode or self._effective_pixel_spacing()[1]:
-            return True
-        prompt = tr("viewer.vessel_spatial_calibration_required")
-        self._measurement_label.setText(prompt)
-        self.set_hint(prompt)
-        return False
+        return self._vessel_tools_controller.spatial_calibration_ready()
 
     def is_vessel_available(self) -> bool:
-        if self._current_frame is None:
-            return False
-        if not self.doppler.is_velocity_calibrated():
-            return False
-        state = self.doppler.get_calibration_state()
-        if state is None or state.baseline_y_px is None:
-            return False
-        return True
+        return self._vessel_tools_controller.is_available()
 
     def start_vessel_psv(self, site_label: str = "") -> bool:
-        if not self.is_vessel_available():
-            return False
-        self.cancel_active_tool()
-        self._vessel_site_label = site_label
-        self.doppler.overlay.set_vessel_mode()
-        self._measurement_label.setText(tr("viewer.vessel_psv_prompt"))
-        self._measurement_label.show()
-        return True
+        return self._vessel_tools_controller.start_psv(site_label)
 
     def start_vessel_auto_trace(self, preset: str = "normal", direction: str | None = None) -> bool:
-        """Run the auto-trace envelope over the current Doppler frame.
-
-        When *direction* is ``"up"`` or ``"down"`` the envelope is forced
-        to the corresponding side of the baseline; ``None`` picks the
-        side with the strongest signal automatically.  If the initial
-        preset yields no envelope, retries with the ``"low"`` preset to
-        handle weak AK/MK signals.
-        """
-        if not self.is_vessel_available():
-            return False
-        if self._current_frame is None:
-            return False
-        state = self.doppler.get_calibration_state()
-        if state is None or state.roi is None or state.baseline_y_px is None:
-            return False
-        self.cancel_active_tool()
-        from echo_personal_tool.domain.services.doppler_envelope import (
-            extract_doppler_envelope,
-        )
-
-        envelope = extract_doppler_envelope(
-            self._current_frame,
-            state.roi,
-            state.baseline_y_px,
-            preset=preset,
-            force_direction=direction,
-        )
-        used_preset = preset
-        # Retry with lower sensitivity if the initial preset found nothing
-        if not envelope and preset != "low":
-            envelope = extract_doppler_envelope(
-                self._current_frame,
-                state.roi,
-                state.baseline_y_px,
-                preset="low",
-                force_direction=direction,
-            )
-            used_preset = "low"
-        if not envelope:
-            self._measurement_label.setText(tr("viewer.vessel_auto_trace_failed"))
-            self._measurement_label.show()
-            return False
-        cycles = self.doppler.cardiac_cycles(envelope)
-        result = self.doppler.overlay.apply_auto_trace(envelope, cycles=cycles)
-        if result is None:
-            self._measurement_label.setText(tr("viewer.vessel_auto_trace_failed"))
-            self._measurement_label.show()
-            return False
-        psv, edv = result
-        self._measurement_label.setText(tr("viewer.vessel_auto_trace_done", psv=psv, edv=edv))
-        self._measurement_label.show()
-        self._vessel_direction = direction
-        self._vessel_current_preset = used_preset
-        self._vessel_sensitivity.set_preset(used_preset)
-        self._show_vessel_sensitivity_overlay()
-        return True
+        """Run the auto-trace envelope over the current Doppler frame."""
+        return self._vessel_tools_controller.start_auto_trace(preset, direction)
 
     def _show_vessel_sensitivity_overlay(self) -> None:
-        self._vessel_sensitivity.show()
-        self._position_vessel_sensitivity_overlay()
+        self._vessel_tools_controller.show_sensitivity_overlay()
 
     def _position_vessel_sensitivity_overlay(self) -> None:
-        # A top-level Qt.Tool overlay takes global coordinates; clamp it to the
-        # screen of the host so fullscreen presenter mode cannot push it to the
-        # second display.
-        geo = self._graphics.geometry()
-        vw = self._vessel_sensitivity.width()
-        vh = self._vessel_sensitivity.height()
-        x = geo.x() + geo.width() - vw - 5 + 235
-        y = geo.y() + (geo.height() - vh) // 2 + 310
-        screen = self._graphics.screen()
-        if screen is not None:
-            avail = screen.availableGeometry()
-            x = max(avail.x(), min(x, avail.x() + avail.width() - vw))
-            y = max(avail.y(), min(y, avail.y() + avail.height() - vh))
-        self._vessel_sensitivity.move(x, y)
+        self._vessel_tools_controller.position_sensitivity_overlay()
 
     def _on_vessel_preset_changed(self, preset: str) -> None:
-        if not self.is_vessel_available():
-            return
-        if self._current_frame is None:
-            return
-        state = self.doppler.get_calibration_state()
-        if state is None or state.roi is None or state.baseline_y_px is None:
-            return
-        self._vessel_current_preset = preset
-        from echo_personal_tool.domain.services.doppler_envelope import (
-            extract_doppler_envelope,
-        )
-
-        envelope = extract_doppler_envelope(
-            self._current_frame,
-            state.roi,
-            state.baseline_y_px,
-            preset=preset,
-            force_direction=self._vessel_direction,
-        )
-        if not envelope:
-            return
-        cycles = self.doppler.cardiac_cycles(envelope)
-        result = self.doppler.overlay.apply_auto_trace(envelope, cycles=cycles)
-        if result is None:
-            return
-        psv, edv = result
-        self._measurement_label.setText(tr("viewer.vessel_auto_trace_done", psv=psv, edv=edv))
+        self._vessel_tools_controller.on_preset_changed(preset)
 
     def average_vessel_cycles(self) -> bool:
         """Average PSV/EDV over up to 3 ECG cycles."""
-        if not self.is_vessel_available():
-            return False
-        if self._current_frame is None:
-            return False
-        envelope = self.doppler.extract_envelope()
-        if not envelope or len(envelope) < 2:
-            self._measurement_label.setText(tr("viewer.vessel_auto_trace_failed"))
-            self._measurement_label.show()
-            return False
-        cycles = self.doppler.cardiac_cycles(envelope)
-        result = self.doppler.overlay.apply_averaged_vessel(envelope, cycles=cycles)
-        if result is None:
-            self._measurement_label.setText(tr("viewer.vessel_average_failed"))
-            self._measurement_label.show()
-            return False
-        psv, edv = result
-        count = self.doppler.overlay.vessel_averaged_cycles()
-        self._measurement_label.setText(tr_plural("viewer.vessel_average_done", count, psv=psv, edv=edv))
-        self._measurement_label.show()
-        if self.doppler.overlay.vessel_cycle_selection_active():
-            self._update_vessel_cycle_selection_label()
-        return True
+        return self._vessel_tools_controller.average_cycles()
 
     def _update_vessel_cycle_selection_label(self) -> None:
-        candidate = self.doppler.overlay.vessel_cycle_candidate()
-        index = self.doppler.overlay.vessel_cycle_index()
-        count = self.doppler.overlay.vessel_cycle_count()
-        if candidate is None:
-            return
-        self._measurement_label.setText(
-            tr(
-                "viewer.vessel_cycle_candidate",
-                value=candidate,
-                index=index + 1,
-                count=count,
-                left_key=shortcut_label("vessel_previous_cycle"),
-                right_key=shortcut_label("vessel_next_cycle"),
-                accept_key=shortcut_label("finish_tool"),
-                cancel_key=shortcut_label("cancel_tool"),
-            )
-        )
-        self._measurement_label.show()
+        self._vessel_tools_controller.update_cycle_selection_label()
 
     def _restore_vessel_average_label(self) -> None:
-        values = self.doppler.overlay.get_vessel_values()
-        if values is None:
-            self._measurement_label.hide()
-            return
-        psv, edv = values
-        count = self.doppler.overlay.vessel_averaged_cycles()
-        self._measurement_label.setText(tr_plural("viewer.vessel_average_done", count, psv=psv, edv=edv))
-        self._measurement_label.show()
+        self._vessel_tools_controller.restore_average_label()
 
     def accept_vessel_measurement(self) -> bool:
-        if not self.is_vessel_available():
-            return False
-        metrics = self.doppler.overlay.get_vessel_metrics()
-        if metrics is None:
-            return False
-        values = self.doppler.overlay.get_vessel_values()
-        if values is None:
-            return False
-        psv, edv = values
-        instance_uid = self.current_instance_uid()
-        if instance_uid is None:
-            return False
-        from echo_personal_tool.domain.models.vessel_measurement import VesselMeasurement
-
-        measurement = VesselMeasurement(
-            psv_cm_s=psv,
-            edv_cm_s=edv,
-            ri=metrics.ri,
-            sd=metrics.sd,
-            mv_approx=metrics.mv_approx,
-            sop_instance_uid=instance_uid,
-            frame_index=self._current_frame_index() or 0,
-            cycle_source=self.doppler.overlay.vessel_cycle_source() or "manual",
-            averaged_cycles=self.doppler.overlay.vessel_averaged_cycles(),
-            label=self._vessel_site_label,
-        )
-        self.vessel_accept_requested.emit(measurement)
-        self.doppler.overlay.clear_vessel()
-        self._measurement_label.hide()
-        return True
+        return self._vessel_tools_controller.accept_measurement()
 
     def clear_vessel_measurement(self) -> bool:
-        had = self.doppler.overlay.vessel_status() != "none"
-        self.doppler.overlay.clear_vessel()
-        self._vessel_site_label = ""
-        self._measurement_label.hide()
-        self._vessel_sensitivity.hide()
-        self._vessel_direction = None
-        return had
+        return self._vessel_tools_controller.clear_measurement()
 
     def show_ecg_strip(self) -> None:
         ecg_strip_loader.show_ecg_strip(self)
@@ -5781,6 +5583,7 @@ class ViewerWidget(QWidget):
         self._keyboard_dispatcher = KeyboardDispatcher(self)
         #: Two-step comparison-tool workflows (``viewer.compare_press``).
         self._compare_press_controller = ComparisonPressController(self)
+        self._vessel_tools_controller = VesselToolsController(self)
 
     def set_last_segment_roi_provider(
         self,
