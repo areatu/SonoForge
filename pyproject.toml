@@ -306,6 +306,7 @@ files = [
     "src/echo_personal_tool/presentation/viewer/debug_overlay.py",
     "src/echo_personal_tool/presentation/viewer/dicom_window_menu.py",
     "src/echo_personal_tool/presentation/viewer/display.py",
+    "src/echo_personal_tool/presentation/viewer/dispose.py",
     "src/echo_personal_tool/presentation/viewer/doppler_controller.py",
     "src/echo_personal_tool/presentation/viewer/doppler_interval_guide.py",
     "src/echo_personal_tool/presentation/viewer/epicardial.py",
