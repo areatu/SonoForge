@@ -1,0 +1,173 @@
+"""Image export and the viewer context menu for ``ViewerWidget``.
+
+Seam of the ViewerWidget decomposition: the right-click context menu
+with its save/gold-export/calibration actions and the frame image
+export pipeline (``QWidget.grab()`` crop, the pyqtgraph scene repaint
+that survives a QOpenGLWidget viewport, the child-widget overlay
+compositing) live here (:class:`ExportController`); the path normaliser
+is a pure helper (:func:`_force_png_suffix`).
+
+The controller owns no state: the menu binds the viewer's own
+delegates (``v._save_viewer_image`` / ``v._add_gold_export_actions``)
+and every step calls back into the viewer, so ``patch.object(viewer,
+...)`` seams keep intercepting.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QPoint, QRect
+from PySide6.QtGui import QCursor, QPainter, QPixmap
+from PySide6.QtWidgets import QMenu, QMessageBox, QWidget
+
+from echo_personal_tool.application.localization import tr
+from echo_personal_tool.presentation.viewer.dicom_window_menu import add_dicom_window_actions
+
+_JPEG_SUFFIXES = frozenset({".jpg", ".jpeg", ".jpe", ".jfif"})
+
+
+def _force_png_suffix(path: str) -> str:
+    """Normalise a frame-export path to a single ``.png`` suffix.
+
+    The save dialog only offers PNG, but the typed name may still carry an
+    image extension from habit (``frame.jpg``); appending would produce
+    ``frame.jpg.png``.
+    """
+    suffix = Path(path).suffix.lower()
+    if suffix in _JPEG_SUFFIXES:
+        return f"{path[: -len(suffix)]}.png"
+    if suffix == ".png":
+        return path
+    return f"{path}.png"
+
+
+class ExportController:
+    """Builds the viewer context menu and drives the frame export."""
+
+    def __init__(self, viewer: Any) -> None:
+        self._viewer = viewer
+
+    def show_save_context_menu(self, ev: Any) -> None:
+        v = self._viewer
+        from echo_personal_tool.presentation.system_bar import _load_icon
+
+        menu = QMenu(v)
+        menu.addAction(tr("viewer.context_save_as"), v._save_viewer_image)
+        v._add_gold_export_actions(menu)
+        add_dicom_window_actions(menu, v.display)
+        menu.addSeparator()
+        menu.addAction(
+            _load_icon("tune"),
+            tr("system_bar.calibration_bmode"),
+            v.context_calibration_bmode_requested.emit,
+        )
+        menu.addAction(
+            _load_icon("show_chart"),
+            tr("system_bar.calibration_doppler"),
+            v.context_doppler_calibration_requested.emit,
+        )
+        menu.addAction(tr("tool_panel.properties"), v.context_properties_requested.emit)
+        menu.addSeparator()
+        menu.addAction(
+            _load_icon("refresh"),
+            tr("system_bar.reset"),
+            v.context_reset_requested.emit,
+        )
+        menu.exec(QCursor.pos())
+
+    def add_gold_export_actions(self, menu: QMenu) -> None:
+        """Add gold export menu items when conditions are met."""
+        v = self._viewer
+        import os
+
+        from echo_personal_tool.application.user_preferences import gold_annotation_enabled
+
+        gold_enabled = gold_annotation_enabled()
+        if not gold_enabled and os.environ.get("ECHO_GOLD_EXPORT", "") != "1":
+            return
+        if v._current_state is None or v._current_state.instance is None:
+            return
+        if v._current_state.instance.media_format != "dicom":
+            return
+
+        frame_index = v._current_state.current_frame_index
+        for contour in v.contour_state.stored:
+            if (
+                contour.chamber in ("LV", "LA")
+                and contour.view == "A4C"
+                and not contour.review_pending
+                and (contour.frame_index is None or contour.frame_index == frame_index)
+            ):
+                phase = contour.phase
+                if phase in ("ED", "ES"):
+                    chamber = contour.chamber
+                    label = tr(
+                        "viewer.context_save_gold",
+                        phase=phase,
+                        frame=frame_index,
+                    )
+
+                    def _slot(p: str = phase, fi: int = frame_index, ch: str = chamber) -> None:
+                        v.gold_export_requested.emit(p, fi, ch)
+
+                    menu.addAction(label, _slot)
+
+    def save_image(self) -> None:
+        v = self._viewer
+        if v._current_frame is None:
+            return
+        from echo_personal_tool.presentation.styled_dialogs import styled_save_file
+
+        path, _ = styled_save_file(
+            v,
+            tr("viewer.context_save_frame"),
+            "",
+            "PNG (*.png)",
+        )
+        if not path:
+            return
+        path = _force_png_suffix(path)
+        full = v.grab()
+        if full.isNull():
+            QMessageBox.warning(v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.grab"))
+            return
+        geo = v._graphics.geometry()
+        cropped = full.copy(geo.x(), geo.y(), geo.width(), geo.height())
+        if cropped.isNull():
+            QMessageBox.warning(v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path))
+            return
+        v.composite_frame_export(cropped, geo)
+        if not cropped.save(path):
+            QMessageBox.warning(v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path))
+
+    def composite_frame_export(self, capture: QPixmap, geo: QRect) -> None:
+        """Paint the pyqtgraph scene and the Qt overlay labels into *capture*.
+
+        ``QWidget.grab()`` cannot read back a QOpenGLWidget viewport: the GL
+        scene is drawn into its own framebuffer and is never part of the
+        ancestor's paint, so on GPU-backed machines (``useOpenGL=True``) the raw
+        capture is a blank sheet showing only the Qt-drawn overlay labels.
+        ``QGraphicsView.render()`` draws the scene with a plain QPainter, which
+        works for both the GL and the raster viewport; the overlay labels are
+        re-drawn on top of it afterwards.
+        """
+        v = self._viewer
+        painter = QPainter(capture)
+        try:
+            viewport = v._graphics.viewport()
+            source = viewport.rect() if viewport is not None else v._graphics.rect()
+            v._graphics.render(painter, QRect(QPoint(0, 0), capture.size()), source)
+            for child in v.children():
+                if not isinstance(child, QWidget) or child is v._graphics:
+                    continue
+                child_geo = child.geometry()
+                if not child.isVisible() or not child_geo.intersects(geo):
+                    continue
+                painter.save()
+                painter.translate(child_geo.x() - geo.x(), child_geo.y() - geo.y())
+                child.render(painter, QPoint(0, 0))
+                painter.restore()
+        finally:
+            painter.end()

@@ -15,13 +15,15 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QKeyEvent, QPainter, QPixmap
+
+# Kept importable for the save-image test surface (patch.object(QMessageBox, ...)).
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsView,
     QInputDialog,
     QLabel,
     QMenu,
-    QMessageBox,
+    QMessageBox,  # noqa: F401  # ISSSONO-keep
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -148,7 +150,6 @@ from echo_personal_tool.presentation.viewer.context import (
 )
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
 from echo_personal_tool.presentation.viewer.debug_overlay import DebugOverlayController
-from echo_personal_tool.presentation.viewer.dicom_window_menu import add_dicom_window_actions
 from echo_personal_tool.presentation.viewer.display import ViewerDisplay
 from echo_personal_tool.presentation.viewer.doppler_controller import (
     DopplerController,
@@ -164,7 +165,13 @@ from echo_personal_tool.presentation.viewer.graphics_items import (
     _ContourNodeItem,
     _LoupeKeyRelay,
 )
+from echo_personal_tool.presentation.viewer.image_export import ExportController
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
+from echo_personal_tool.presentation.viewer.label_apply import (
+    _contour_picker_reference,
+    apply_contour_label,
+    apply_picked_label,
+)
 from echo_personal_tool.presentation.viewer.label_picker_owner import ViewerLabelPicker
 from echo_personal_tool.presentation.viewer.magnifier_controller import MagnifierController
 from echo_personal_tool.presentation.viewer.mmode_controller import (
@@ -183,6 +190,7 @@ from echo_personal_tool.presentation.viewer.point_label_menu import (
 )
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
+from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
 from echo_personal_tool.presentation.viewer_measurement_helpers import (
@@ -289,48 +297,9 @@ _diag_log = logging.getLogger("echo_freeze_diag") if _FREEZE_DIAG else None
 _GENERIC_DIST_LABEL_PREFIX = "Dist"
 
 
-def _contour_picker_reference(contour: Contour) -> str:
-    """Identity of a contour for the label picker (item 10 of the 2026-11-06 list).
-
-    A stored ``measurement_id`` is the stable name; older documents have none,
-    and then the clip/frame/chamber triple identifies the polygon well enough
-    for the picker that was just opened for it.
-    """
-    if contour.measurement_id:
-        return f"id:{contour.measurement_id}"
-    return ":".join(
-        (
-            "legacy",
-            contour.sop_instance_uid or "",
-            str(contour.frame_index if contour.frame_index is not None else ""),
-            contour.chamber.upper(),
-            contour.view.upper(),
-            contour.phase.upper(),
-        )
-    )
-
-
 def _is_generic_dist_label(label: str) -> bool:
     """True for the generic caliper (DistN), which adapts to the Doppler ROI."""
     return label.startswith(_GENERIC_DIST_LABEL_PREFIX)
-
-
-_JPEG_SUFFIXES = frozenset({".jpg", ".jpeg", ".jpe", ".jfif"})
-
-
-def _force_png_suffix(path: str) -> str:
-    """Normalise a frame-export path to a single ``.png`` suffix.
-
-    The save dialog only offers PNG, but the typed name may still carry an
-    image extension from habit (``frame.jpg``); appending would produce
-    ``frame.jpg.png``.
-    """
-    suffix = Path(path).suffix.lower()
-    if suffix in _JPEG_SUFFIXES:
-        return f"{path[: -len(suffix)]}.png"
-    if suffix == ".png":
-        return path
-    return f"{path}.png"
 
 
 class ViewerWidget(QWidget):
@@ -691,7 +660,6 @@ class ViewerWidget(QWidget):
         self._graphics.setViewportUpdateMode(
             QGraphicsView.ViewportUpdateMode.SmartViewportUpdate,
         )
-        from PySide6.QtGui import QPainter
 
         self._graphics.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         self._graphics.installEventFilter(self)
@@ -1414,127 +1382,18 @@ class ViewerWidget(QWidget):
     def _position_overlay_label(self) -> None:
         self._position_overlay_labels()
 
-    def _show_save_context_menu(self, ev) -> None:
-        from echo_personal_tool.presentation.system_bar import _load_icon
-
-        menu = QMenu(self)
-        menu.addAction(tr("viewer.context_save_as"), self._save_viewer_image)
-        self._add_gold_export_actions(menu)
-        add_dicom_window_actions(menu, self.display)
-        menu.addSeparator()
-        menu.addAction(
-            _load_icon("tune"),
-            tr("system_bar.calibration_bmode"),
-            self.context_calibration_bmode_requested.emit,
-        )
-        menu.addAction(
-            _load_icon("show_chart"),
-            tr("system_bar.calibration_doppler"),
-            self.context_doppler_calibration_requested.emit,
-        )
-        menu.addAction(tr("tool_panel.properties"), self.context_properties_requested.emit)
-        menu.addSeparator()
-        menu.addAction(
-            _load_icon("refresh"),
-            tr("system_bar.reset"),
-            self.context_reset_requested.emit,
-        )
-        menu.exec(QCursor.pos())
+    def _show_save_context_menu(self, ev: Any) -> None:
+        self._export_controller.show_save_context_menu(ev)
 
     def _add_gold_export_actions(self, menu: QMenu) -> None:
-        """Add gold export menu items when conditions are met."""
-        import os
-
-        from echo_personal_tool.application.user_preferences import gold_annotation_enabled
-
-        gold_enabled = gold_annotation_enabled()
-        if not gold_enabled and os.environ.get("ECHO_GOLD_EXPORT", "") != "1":
-            return
-        if self._current_state is None or self._current_state.instance is None:
-            return
-        if self._current_state.instance.media_format != "dicom":
-            return
-
-        frame_index = self._current_state.current_frame_index
-        for contour in self.contour_state.stored:
-            if (
-                contour.chamber in ("LV", "LA")
-                and contour.view == "A4C"
-                and not contour.review_pending
-                and (contour.frame_index is None or contour.frame_index == frame_index)
-            ):
-                phase = contour.phase
-                if phase in ("ED", "ES"):
-                    chamber = contour.chamber
-                    label = tr(
-                        "viewer.context_save_gold",
-                        phase=phase,
-                        frame=frame_index,
-                    )
-                    menu.addAction(
-                        label,
-                        lambda p=phase, fi=frame_index, ch=chamber: self.gold_export_requested.emit(p, fi, ch),
-                    )
+        self._export_controller.add_gold_export_actions(menu)
 
     def _save_viewer_image(self) -> None:
-        if self._current_frame is None:
-            return
-        from echo_personal_tool.presentation.styled_dialogs import styled_save_file
-
-        path, _ = styled_save_file(
-            self,
-            tr("viewer.context_save_frame"),
-            "",
-            "PNG (*.png)",
-        )
-        if not path:
-            return
-        path = _force_png_suffix(path)
-        full = self.grab()
-        if full.isNull():
-            QMessageBox.warning(self, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.grab"))
-            return
-        geo = self._graphics.geometry()
-        cropped = full.copy(geo.x(), geo.y(), geo.width(), geo.height())
-        if cropped.isNull():
-            QMessageBox.warning(
-                self, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path)
-            )
-            return
-        self.composite_frame_export(cropped, geo)
-        if not cropped.save(path):
-            QMessageBox.warning(
-                self, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path)
-            )
+        self._export_controller.save_image()
 
     def composite_frame_export(self, capture: QPixmap, geo: QRect) -> None:
-        """Paint the pyqtgraph scene and the Qt overlay labels into *capture*.
-
-        ``QWidget.grab()`` cannot read back a QOpenGLWidget viewport: the GL
-        scene is drawn into its own framebuffer and is never part of the
-        ancestor's paint, so on GPU-backed machines (``useOpenGL=True``) the raw
-        capture is a blank sheet showing only the Qt-drawn overlay labels.
-        ``QGraphicsView.render()`` draws the scene with a plain QPainter, which
-        works for both the GL and the raster viewport; the overlay labels are
-        re-drawn on top of it afterwards.
-        """
-        painter = QPainter(capture)
-        try:
-            viewport = self._graphics.viewport()
-            source = viewport.rect() if viewport is not None else self._graphics.rect()
-            self._graphics.render(painter, QRect(QPoint(0, 0), capture.size()), source)
-            for child in self.children():
-                if not isinstance(child, QWidget) or child is self._graphics:
-                    continue
-                child_geo = child.geometry()
-                if not child.isVisible() or not child_geo.intersects(geo):
-                    continue
-                painter.save()
-                painter.translate(child_geo.x() - geo.x(), child_geo.y() - geo.y())
-                child.render(painter, QPoint(0, 0))
-                painter.restore()
-        finally:
-            painter.end()
+        """Paint the pyqtgraph scene and the Qt overlay labels into *capture*."""
+        self._export_controller.composite_frame_export(capture, geo)
 
     def _resolve_display_mode(
         self,
@@ -2173,244 +2032,45 @@ class ViewerWidget(QWidget):
         self._vessel_measurement_mode = False
 
     def set_vessel_measurement_mode(self, enabled: bool) -> None:
-        """Explicit spatial override: Samsung acquisition tags remain untouched."""
-        enabled = bool(enabled)
-        if enabled == self._vessel_measurement_mode:
-            return
-        self.cancel_active_tool()
-        self._vessel_measurement_mode = enabled
-        self.doppler.sync_manual_calibration_hint()
+        self._vessel_tools_controller.set_measurement_mode(enabled)
 
     def _vessel_spatial_calibration_ready(self) -> bool:
-        if not self._vessel_measurement_mode or self._effective_pixel_spacing()[1]:
-            return True
-        prompt = tr("viewer.vessel_spatial_calibration_required")
-        self._measurement_label.setText(prompt)
-        self.set_hint(prompt)
-        return False
+        return self._vessel_tools_controller.spatial_calibration_ready()
 
     def is_vessel_available(self) -> bool:
-        if self._current_frame is None:
-            return False
-        if not self.doppler.is_velocity_calibrated():
-            return False
-        state = self.doppler.get_calibration_state()
-        if state is None or state.baseline_y_px is None:
-            return False
-        return True
+        return self._vessel_tools_controller.is_available()
 
     def start_vessel_psv(self, site_label: str = "") -> bool:
-        if not self.is_vessel_available():
-            return False
-        self.cancel_active_tool()
-        self._vessel_site_label = site_label
-        self.doppler.overlay.set_vessel_mode()
-        self._measurement_label.setText(tr("viewer.vessel_psv_prompt"))
-        self._measurement_label.show()
-        return True
+        return self._vessel_tools_controller.start_psv(site_label)
 
     def start_vessel_auto_trace(self, preset: str = "normal", direction: str | None = None) -> bool:
-        """Run the auto-trace envelope over the current Doppler frame.
-
-        When *direction* is ``"up"`` or ``"down"`` the envelope is forced
-        to the corresponding side of the baseline; ``None`` picks the
-        side with the strongest signal automatically.  If the initial
-        preset yields no envelope, retries with the ``"low"`` preset to
-        handle weak AK/MK signals.
-        """
-        if not self.is_vessel_available():
-            return False
-        if self._current_frame is None:
-            return False
-        state = self.doppler.get_calibration_state()
-        if state is None or state.roi is None or state.baseline_y_px is None:
-            return False
-        self.cancel_active_tool()
-        from echo_personal_tool.domain.services.doppler_envelope import (
-            extract_doppler_envelope,
-        )
-
-        envelope = extract_doppler_envelope(
-            self._current_frame,
-            state.roi,
-            state.baseline_y_px,
-            preset=preset,
-            force_direction=direction,
-        )
-        used_preset = preset
-        # Retry with lower sensitivity if the initial preset found nothing
-        if not envelope and preset != "low":
-            envelope = extract_doppler_envelope(
-                self._current_frame,
-                state.roi,
-                state.baseline_y_px,
-                preset="low",
-                force_direction=direction,
-            )
-            used_preset = "low"
-        if not envelope:
-            self._measurement_label.setText(tr("viewer.vessel_auto_trace_failed"))
-            self._measurement_label.show()
-            return False
-        cycles = self.doppler.cardiac_cycles(envelope)
-        result = self.doppler.overlay.apply_auto_trace(envelope, cycles=cycles)
-        if result is None:
-            self._measurement_label.setText(tr("viewer.vessel_auto_trace_failed"))
-            self._measurement_label.show()
-            return False
-        psv, edv = result
-        self._measurement_label.setText(tr("viewer.vessel_auto_trace_done", psv=psv, edv=edv))
-        self._measurement_label.show()
-        self._vessel_direction = direction
-        self._vessel_current_preset = used_preset
-        self._vessel_sensitivity.set_preset(used_preset)
-        self._show_vessel_sensitivity_overlay()
-        return True
+        """Run the auto-trace envelope over the current Doppler frame."""
+        return self._vessel_tools_controller.start_auto_trace(preset, direction)
 
     def _show_vessel_sensitivity_overlay(self) -> None:
-        self._vessel_sensitivity.show()
-        self._position_vessel_sensitivity_overlay()
+        self._vessel_tools_controller.show_sensitivity_overlay()
 
     def _position_vessel_sensitivity_overlay(self) -> None:
-        # A top-level Qt.Tool overlay takes global coordinates; clamp it to the
-        # screen of the host so fullscreen presenter mode cannot push it to the
-        # second display.
-        geo = self._graphics.geometry()
-        vw = self._vessel_sensitivity.width()
-        vh = self._vessel_sensitivity.height()
-        x = geo.x() + geo.width() - vw - 5 + 235
-        y = geo.y() + (geo.height() - vh) // 2 + 310
-        screen = self._graphics.screen()
-        if screen is not None:
-            avail = screen.availableGeometry()
-            x = max(avail.x(), min(x, avail.x() + avail.width() - vw))
-            y = max(avail.y(), min(y, avail.y() + avail.height() - vh))
-        self._vessel_sensitivity.move(x, y)
+        self._vessel_tools_controller.position_sensitivity_overlay()
 
     def _on_vessel_preset_changed(self, preset: str) -> None:
-        if not self.is_vessel_available():
-            return
-        if self._current_frame is None:
-            return
-        state = self.doppler.get_calibration_state()
-        if state is None or state.roi is None or state.baseline_y_px is None:
-            return
-        self._vessel_current_preset = preset
-        from echo_personal_tool.domain.services.doppler_envelope import (
-            extract_doppler_envelope,
-        )
-
-        envelope = extract_doppler_envelope(
-            self._current_frame,
-            state.roi,
-            state.baseline_y_px,
-            preset=preset,
-            force_direction=self._vessel_direction,
-        )
-        if not envelope:
-            return
-        cycles = self.doppler.cardiac_cycles(envelope)
-        result = self.doppler.overlay.apply_auto_trace(envelope, cycles=cycles)
-        if result is None:
-            return
-        psv, edv = result
-        self._measurement_label.setText(tr("viewer.vessel_auto_trace_done", psv=psv, edv=edv))
+        self._vessel_tools_controller.on_preset_changed(preset)
 
     def average_vessel_cycles(self) -> bool:
         """Average PSV/EDV over up to 3 ECG cycles."""
-        if not self.is_vessel_available():
-            return False
-        if self._current_frame is None:
-            return False
-        envelope = self.doppler.extract_envelope()
-        if not envelope or len(envelope) < 2:
-            self._measurement_label.setText(tr("viewer.vessel_auto_trace_failed"))
-            self._measurement_label.show()
-            return False
-        cycles = self.doppler.cardiac_cycles(envelope)
-        result = self.doppler.overlay.apply_averaged_vessel(envelope, cycles=cycles)
-        if result is None:
-            self._measurement_label.setText(tr("viewer.vessel_average_failed"))
-            self._measurement_label.show()
-            return False
-        psv, edv = result
-        count = self.doppler.overlay.vessel_averaged_cycles()
-        self._measurement_label.setText(tr_plural("viewer.vessel_average_done", count, psv=psv, edv=edv))
-        self._measurement_label.show()
-        if self.doppler.overlay.vessel_cycle_selection_active():
-            self._update_vessel_cycle_selection_label()
-        return True
+        return self._vessel_tools_controller.average_cycles()
 
     def _update_vessel_cycle_selection_label(self) -> None:
-        candidate = self.doppler.overlay.vessel_cycle_candidate()
-        index = self.doppler.overlay.vessel_cycle_index()
-        count = self.doppler.overlay.vessel_cycle_count()
-        if candidate is None:
-            return
-        self._measurement_label.setText(
-            tr(
-                "viewer.vessel_cycle_candidate",
-                value=candidate,
-                index=index + 1,
-                count=count,
-                left_key=shortcut_label("vessel_previous_cycle"),
-                right_key=shortcut_label("vessel_next_cycle"),
-                accept_key=shortcut_label("finish_tool"),
-                cancel_key=shortcut_label("cancel_tool"),
-            )
-        )
-        self._measurement_label.show()
+        self._vessel_tools_controller.update_cycle_selection_label()
 
     def _restore_vessel_average_label(self) -> None:
-        values = self.doppler.overlay.get_vessel_values()
-        if values is None:
-            self._measurement_label.hide()
-            return
-        psv, edv = values
-        count = self.doppler.overlay.vessel_averaged_cycles()
-        self._measurement_label.setText(tr_plural("viewer.vessel_average_done", count, psv=psv, edv=edv))
-        self._measurement_label.show()
+        self._vessel_tools_controller.restore_average_label()
 
     def accept_vessel_measurement(self) -> bool:
-        if not self.is_vessel_available():
-            return False
-        metrics = self.doppler.overlay.get_vessel_metrics()
-        if metrics is None:
-            return False
-        values = self.doppler.overlay.get_vessel_values()
-        if values is None:
-            return False
-        psv, edv = values
-        instance_uid = self.current_instance_uid()
-        if instance_uid is None:
-            return False
-        from echo_personal_tool.domain.models.vessel_measurement import VesselMeasurement
-
-        measurement = VesselMeasurement(
-            psv_cm_s=psv,
-            edv_cm_s=edv,
-            ri=metrics.ri,
-            sd=metrics.sd,
-            mv_approx=metrics.mv_approx,
-            sop_instance_uid=instance_uid,
-            frame_index=self._current_frame_index() or 0,
-            cycle_source=self.doppler.overlay.vessel_cycle_source() or "manual",
-            averaged_cycles=self.doppler.overlay.vessel_averaged_cycles(),
-            label=self._vessel_site_label,
-        )
-        self.vessel_accept_requested.emit(measurement)
-        self.doppler.overlay.clear_vessel()
-        self._measurement_label.hide()
-        return True
+        return self._vessel_tools_controller.accept_measurement()
 
     def clear_vessel_measurement(self) -> bool:
-        had = self.doppler.overlay.vessel_status() != "none"
-        self.doppler.overlay.clear_vessel()
-        self._vessel_site_label = ""
-        self._measurement_label.hide()
-        self._vessel_sensitivity.hide()
-        self._vessel_direction = None
-        return had
+        return self._vessel_tools_controller.clear_measurement()
 
     def show_ecg_strip(self) -> None:
         ecg_strip_loader.show_ecg_strip(self)
@@ -5781,6 +5441,8 @@ class ViewerWidget(QWidget):
         self._keyboard_dispatcher = KeyboardDispatcher(self)
         #: Two-step comparison-tool workflows (``viewer.compare_press``).
         self._compare_press_controller = ComparisonPressController(self)
+        self._vessel_tools_controller = VesselToolsController(self)
+        self._export_controller = ExportController(self)
 
     def set_last_segment_roi_provider(
         self,
@@ -5935,23 +5597,7 @@ class ViewerWidget(QWidget):
         return self._apply_contour_label(f"id:{measurement_id}", label)
 
     def _apply_contour_label(self, reference: object, label: str) -> bool:
-        """Rename the traced polygon the picker was opened for (item 10)."""
-        if not label:
-            return False
-        target = str(reference or "")
-        for index, contour in enumerate(self.contour_state.stored):
-            if _contour_picker_reference(contour) != target:
-                continue
-            if contour.measurement_label == label:
-                return True
-            renamed = replace(contour, measurement_label=label, revision=contour.revision + 1)
-            self.contour_state.stored[index] = renamed
-            self._render_contours_for_current_frame()
-            self._refresh_frame_overlays()
-            if not self._syncing_state:
-                self.contours_changed.emit(self.contours())
-            return True
-        return False
+        return apply_contour_label(self, reference, label)
 
     def _open_label_picker_for_caliper(
         self,
@@ -6003,89 +5649,7 @@ class ViewerWidget(QWidget):
         return self.label_picker_owner.handle_key(event)
 
     def _apply_picked_label(self, option: object, target: tuple[str, Any] | None = None) -> None:
-        if target is None:
-            target = self.label_picker_owner.take_target()
-        if target is None:
-            return
-        target_kind, target_ref = target
-        target_label = str(getattr(option, "target_label", "") or "")
-        option_kind = str(getattr(option, "kind", "") or "")
-        if not target_label:
-            return
-
-        if target_kind == "contour":
-            # Item 10: the name of a traced polygon lives in the contour, so it
-            # reaches the overlay, the report, the JSON and the DICOM annotation
-            # through the one path a contour already travels.
-            self._apply_contour_label(target_ref, target_label)
-            return
-
-        if target_kind == "caliper" and isinstance(target_ref, tuple):
-            measurement = self._stored_linear_measurements.get(target_ref)
-            if measurement is None:
-                return
-            del self._stored_linear_measurements[target_ref]
-            if option_kind == "caliper" and measurement.doppler:
-                mm_length = measurement.millimeter_length
-                if mm_length is None:
-                    mm_length = self._calculate_mm_length(measurement.start, measurement.end, label=target_label)
-                updated = replace(
-                    measurement,
-                    label=target_label,
-                    millimeter_length=mm_length,
-                    doppler=False,
-                    time_ms=None,
-                    velocity_cm_s=None,
-                )
-            else:
-                updated = replace(measurement, label=target_label)
-            new_key = self._linear_measurement_key(updated)
-            self._stored_linear_measurements[new_key] = updated
-            if self._selected_caliper_key == target_ref:
-                self._selected_caliper_key = new_key
-
-            if measurement.doppler and self.doppler.overlay.axis_mapping().has_roi_calibration:
-                mapping = self.doppler.overlay.axis_mapping()
-                if option_kind == "peak":
-                    v_start = mapping.velocity_cm_s_from_y(measurement.start[1])
-                    v_end = mapping.velocity_cm_s_from_y(measurement.end[1])
-                    if abs(v_end) >= abs(v_start):
-                        peak_t = mapping.time_ms_from_x(measurement.end[0])
-                        peak_v = v_end
-                    else:
-                        peak_t = mapping.time_ms_from_x(measurement.start[0])
-                        peak_v = v_start
-                    self.doppler.overlay.record_labeled_peak(
-                        target_label,
-                        peak_t,
-                        peak_v,
-                        mode=measurement.doppler_mode or self.doppler.resolved_mode(),
-                    )
-                elif option_kind == "interval":
-                    t0 = mapping.time_ms_from_x(measurement.start[0])
-                    t1 = mapping.time_ms_from_x(measurement.end[0])
-                    self.doppler.overlay.record_labeled_interval(target_label, t0, t1)
-
-            self._measurement_label.setText(updated.display_text(length_unit=self._length_display_unit))
-            self._emit_stored_linear_measurements()
-            self._render_persistent_linear_calipers()
-            self._refresh_frame_overlays()
-            return
-
-        if target_kind == "trace":
-            from echo_personal_tool.domain.doppler_catalog import flow_site_from_peak_label
-
-            trace_label = target_label
-            if option_kind == "peak":
-                site = flow_site_from_peak_label(target_label)
-                if site is not None:
-                    trace_label = f"{site} VTI"
-            if self.doppler.overlay.relabel_last_trace(trace_label, measurement_id=str(target_ref or "")):
-                metrics = self.doppler.last_committed_metrics()
-                if metrics is not None:
-                    self._measurement_label.setText(
-                        self.doppler.trace_summary(metrics, self.doppler.overlay.last_committed_trace_label())
-                    )
+        apply_picked_label(self, option, target)
 
     def add_linear_measurements(self, measurements: Iterable[LinearMeasurement]) -> None:
         """Insert calipers measured outside the click-click flow (e.g. M-mode).
