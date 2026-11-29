@@ -308,6 +308,7 @@ files = [
     "src/echo_personal_tool/presentation/viewer/display.py",
     "src/echo_personal_tool/presentation/viewer/doppler_controller.py",
     "src/echo_personal_tool/presentation/viewer/doppler_interval_guide.py",
+    "src/echo_personal_tool/presentation/viewer/epicardial.py",
     "src/echo_personal_tool/presentation/viewer/event_dispatch.py",
     "src/echo_personal_tool/presentation/viewer/frame_overlay.py",
     "src/echo_personal_tool/presentation/viewer/history.py",
