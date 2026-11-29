@@ -273,16 +273,15 @@
       "misc": 3
     },
     "src/echo_personal_tool/presentation/viewer_widget.py": {
-      "arg-type": 11,
+      "arg-type": 12,
       "assignment": 6,
-      "attr-defined": 4,
-      "comparison-overlap": 1,
+      "attr-defined": 5,
       "has-type": 1,
       "index": 9,
       "misc": 3,
       "no-any-return": 6,
       "no-redef": 1,
-      "no-untyped-call": 5,
+      "no-untyped-call": 4,
       "no-untyped-def": 32
     },
     "src/echo_personal_tool/presentation/web_reference/web_reference_bridge.py": {

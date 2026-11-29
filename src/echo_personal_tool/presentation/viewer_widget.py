@@ -11,7 +11,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-import cv2
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt, QTimer, Signal
@@ -79,7 +78,6 @@ from echo_personal_tool.domain.services.cine_phase_timeline import (
 from echo_personal_tool.domain.services.contour_edge_snap import (
     EdgeMap,
     apply_soft_magnetic_snap,
-    build_edge_map,
     magnetic_edge_snap_config_for_source,
 )
 from echo_personal_tool.domain.services.contour_geometry import (
@@ -112,11 +110,10 @@ from echo_personal_tool.domain.services.planimeter_formatter import (
     planimeter_progress_text,
 )
 from echo_personal_tool.imaging.display import (
-    is_color_frame,
     to_display_rgb,
     to_grayscale_array,
 )
-from echo_personal_tool.keyboard_shortcuts import event_matches_shortcut, shortcut_label
+from echo_personal_tool.keyboard_shortcuts import shortcut_label
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
 from echo_personal_tool.presentation.calibration_snap import snap_y_to_nearest_tick
@@ -157,6 +154,7 @@ from echo_personal_tool.presentation.viewer.graphics_items import (
     _ContourNodeItem,
     _LoupeKeyRelay,
 )
+from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
 from echo_personal_tool.presentation.viewer.label_picker_owner import ViewerLabelPicker
 from echo_personal_tool.presentation.viewer.magnifier_controller import MagnifierController
 from echo_personal_tool.presentation.viewer.mmode_controller import (
@@ -169,10 +167,12 @@ from echo_personal_tool.presentation.viewer.overlay_controller import (
     TagsOverlayController,
 )
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
+from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
 from echo_personal_tool.presentation.viewer.point_label_menu import (
     offer_caliper,
     offer_point,
 )
+from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
@@ -257,8 +257,6 @@ _DEFAULT_OVERLAY_STYLE = (
 _MAGNETIC_SNAP_WEIGHT_THRESHOLD = 0.15
 _MAGNETIC_RELEASE_STRENGTH = 0.9
 _MAGNETIC_RELEASE_MAX_RADIAL_PX = 15.0
-#: How many colour clips the viewer remembers as colour (sticky per instance).
-_COLOR_INSTANCE_MEMORY = 64
 # ── Contour point placement / "finish" gesture ───────────────────────
 # Qt flags a double-click by time alone, ignoring distance; a fast second point
 # used to close the contour. The gesture is recognised here with its own spatial
@@ -418,6 +416,12 @@ class ViewerWidget(QWidget):
         self._speckle_overlay = SpeckleOverlay(self._view, self)
         self._speckle_overlay.hide()
         self._speckle_result = None
+        #: STE overlay decisions and re-smoothing math (``viewer.ste_overlay``).
+        self._ste_overlay_controller = SteOverlayController(
+            sink=self._speckle_overlay,
+            frame_provider=self._current_frame_index,
+            tr_func=tr,
+        )
 
         from echo_personal_tool.presentation.ste_sensitivity_overlay import SteSensitivityOverlay
 
@@ -450,7 +454,8 @@ class ViewerWidget(QWidget):
         self._last_view_cursor_xy: tuple[float, float] | None = None
         self._vertical_caliper_labels: set[str] = {"TAPSE", "M-mode", "IVC-EXP", "IVC-INSP"}
         self._horizontal_time_caliper_labels = frozenset({"Time"})
-        self._current_frame: np.ndarray | None = None
+        #: On-screen pixels and display-mode memory (``viewer.pixel_pool``).
+        self._pixel_pool = PixelPool()
         self._current_state: ViewerState | None = None
         self._linear_caliper_active = False
         self._linear_caliper_start: tuple[float, float] | None = None
@@ -541,11 +546,6 @@ class ViewerWidget(QWidget):
             refresh_cursor=self._apply_viewport_cursor,
         )
         self._is_color_frame = False
-        #: Instances (clips) that showed colour at least once.  A colour Doppler
-        #: clip keeps its colour even when a particular frame carries a tiny jet
-        #: or none at all — re-detecting per frame made it flicker or stay gray.
-        self._color_instances: set[object] = set()
-        self._color_source_rgb: np.ndarray | None = None
         self._window_level_enabled = True
         self._drag_session: tuple[int, float, float, int, int] | None = None
         self._hover_contour_index: int | None = None
@@ -573,8 +573,6 @@ class ViewerWidget(QWidget):
         # Burned-in PHI (name/ID/date) is masked before anything else sees the
         # frame, so calibration, M-mode and export all work on masked pixels.
         self._phi_filter = AnonymizationFilter(enabled=True)
-        self._edge_map_cache: EdgeMap | None = None
-        self._edge_map_cache_key: tuple[int, tuple[float, float] | None] | None = None
         self._overlay_label = QLabel(self)
         self._overlay_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._overlay_label.setStyleSheet(_DEFAULT_OVERLAY_STYLE)
@@ -884,26 +882,7 @@ class ViewerWidget(QWidget):
             shiboken_delete(relay)
 
     def _loupe_key_from_app(self, watched, event) -> bool:  # type: ignore[no-untyped-def]  # mypy does not check this file (outside tool.mypy.files)
-        if not hasattr(self, "_graphics") or self._graphics is None or not self.isVisible():
-            return False
-        if event.type() not in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
-            return False
-        if (
-            not event_matches_shortcut(event, "magnifier_hold", exact_modifiers=False, forbidden_modifiers=("Ctrl",))
-            or event.isAutoRepeat()
-        ):
-            return False
-        if self._text_input_has_focus():
-            return False
-        if watched is self._graphics or watched is self._graphics.viewport():
-            return False
-        if event.type() == QEvent.Type.KeyPress and self._scene_pos_under_cursor() is not None:
-            self.keyPressEvent(event)
-            return True
-        if event.type() == QEvent.Type.KeyRelease and self.magnifier_controller.held:
-            self.keyReleaseEvent(event)
-            return True
-        return False
+        return self._keyboard_dispatcher.app_key_event(watched, event)
 
     def eventFilter(self, watched, event) -> bool:
         badge = getattr(self, "_view_badge", None)
@@ -1009,25 +988,17 @@ class ViewerWidget(QWidget):
 
         return MagnifierLens(self)
 
-    def _magnifier_display(self):
-        """Already-masked display buffer the loupe crops from."""
-        try:
-            return self._image_item.image
-        except (AttributeError, RuntimeError):
-            return None
-
     def _update_magnifier_loupe(self, scene_pos) -> None:  # type: ignore[no-untyped-def]  # mypy does not check this file (outside tool.mypy.files)
         """Event → controller translation; geometry and the lens live in the owner."""
+        try:
+            display = self._image_item.image
+        except (AttributeError, RuntimeError):
+            display = None
         self._magnifier_controller.update_loupe(
             scene_pos,
-            display=self._magnifier_display(),
+            display=display,
             view_mapping=self._view.mapSceneToView,
         )
-
-    def _hide_magnifier_on_point(self) -> None:
-        # Point placed (click): the hold drops unless the persistent (second
-        # point in a linear caliper) mode is armed — owned by the controller.
-        self._magnifier_controller.notify_point_placed()
 
     def _scene_pos_under_cursor(self):  # type: ignore[no-untyped-def]  # mypy does not check this file (outside tool.mypy.files)
         """Scene position when the cursor is over the viewer, else None."""
@@ -1709,41 +1680,9 @@ class ViewerWidget(QWidget):
         frame: np.ndarray,
         media_format: str | None,
     ) -> tuple[bool, bool]:
-        """Return (color_display, window_level_enabled).
-
-        Colour is decided by :func:`~echo_personal_tool.imaging.display.is_color_frame`
-        alone, for DICOM and video alike.  The former «effectively grayscale at
-        tolerance 24» gate was evaluated *before* the colour test, so a frame
-        whose colour box is small — a spectral Doppler screen with a 2D colour
-        reference, the usual echo layout — was declared grayscale and its ЦДК
-        disappeared (UI acceptance 2026-10-23, item 6).  A packed B-mode frame
-        still answers «no colour»: its channels are equal, so the coloured share
-        is zero.  Window/level belongs to monochrome frames only.
-        """
-        if frame.ndim == 3 and frame.shape[2] >= 3 and is_color_frame(frame):
-            return True, False
-        return False, True
-
-    def _frame_confirms_color(self, instance_key: object, frame: np.ndarray, media_format: str | None) -> bool:
-        """Whether this frame (or an earlier one of the same clip) carries colour.
-
-        Colour is sticky per instance: once a clip showed a colour Doppler jet,
-        every frame of it is drawn in colour — a frame with a small or absent jet
-        must not fall back to gray and make the display flicker.  Returning True
-        also updates the cached display mode, so the caller renders the RGB frame
-        instead of the grayscale copy.
-        """
-        del media_format  # channel order is handled by the caller
-        if instance_key in self._color_instances:
-            return True
-        if frame.ndim != 3 or frame.shape[2] < 3 or not is_color_frame(frame):
-            return False
-        if len(self._color_instances) >= _COLOR_INSTANCE_MEMORY:
-            # A long playlist must not grow the memory without a bound; the
-            # oldest clip simply re-detects its colour on the next frame.
-            self._color_instances.pop()
-        self._color_instances.add(instance_key)
-        return True
+        """Route to the pixel pool; ``media_format`` never took part in the decision."""
+        del media_format
+        return self._pixel_pool.resolve_display_mode(frame)
 
     @property
     def _color_display_active(self) -> bool:
@@ -1809,6 +1748,24 @@ class ViewerWidget(QWidget):
         """False for colour frames and display modes where window/level does not apply."""
         return self._window_level_enabled
 
+    @property
+    def _current_frame(self) -> np.ndarray | None:
+        """Grayscale frame on screen; stored in the pixel pool."""
+        return self._pixel_pool.gray
+
+    @_current_frame.setter
+    def _current_frame(self, frame: np.ndarray | None) -> None:
+        self._pixel_pool.gray = frame
+
+    @property
+    def _color_source_rgb(self) -> np.ndarray | None:
+        """RGB copy of a colour frame; stored in the pixel pool."""
+        return self._pixel_pool.color_rgb
+
+    @_color_source_rgb.setter
+    def _color_source_rgb(self, rgb: np.ndarray | None) -> None:
+        self._pixel_pool.color_rgb = rgb
+
     @_prof
     def show_frame(self, pixels: np.ndarray) -> None:
         """Render a 2D grayscale (H, W) or color BGR (H, W, 3) array."""
@@ -1825,18 +1782,14 @@ class ViewerWidget(QWidget):
         if self._current_state is not None and self._current_state.instance is not None:
             instance_uid = self._current_state.instance.sop_instance_uid
         instance_key = instance_uid or id(frame)
-        if self._frame_confirms_color(instance_key, frame, media_format):
+        if self._pixel_pool.frame_confirms_color(instance_key, frame):
             self._is_color_frame, self._window_level_enabled = True, False
-            self._display_mode_cache_key = instance_key
-        elif not hasattr(self, "_display_mode_cache_key") or self._display_mode_cache_key != instance_key:
-            self._is_color_frame, self._window_level_enabled = self._resolve_display_mode(
-                frame,
-                media_format,
-            )
-            self._display_mode_cache_key = instance_key
+            self._pixel_pool.display_mode_key = instance_key
+        elif self._pixel_pool.display_mode_key != instance_key:
+            self._is_color_frame, self._window_level_enabled = self._pixel_pool.resolve_display_mode(frame)
+            self._pixel_pool.display_mode_key = instance_key
             # Invalidate cached levels when switching to a new file/instance
             self.display.invalidate_cached_levels()
-            self._display_mode_cache_key = instance_key
         channel_order = "rgb" if media_format == "dicom" else "bgr"
         self._current_frame = to_grayscale_array(frame)
         if self._despeckle_enabled:
@@ -1919,15 +1872,12 @@ class ViewerWidget(QWidget):
         if self._current_state is not None and self._current_state.instance is not None:
             instance_uid = self._current_state.instance.sop_instance_uid
         instance_key = instance_uid or id(frame)
-        if self._frame_confirms_color(instance_key, frame, media_format):
+        if self._pixel_pool.frame_confirms_color(instance_key, frame):
             self._is_color_frame, self._window_level_enabled = True, False
-            self._display_mode_cache_key = instance_key
-        elif not hasattr(self, "_display_mode_cache_key") or self._display_mode_cache_key != instance_key:
-            self._is_color_frame, self._window_level_enabled = self._resolve_display_mode(
-                frame,
-                media_format,
-            )
-            self._display_mode_cache_key = instance_key
+            self._pixel_pool.display_mode_key = instance_key
+        elif self._pixel_pool.display_mode_key != instance_key:
+            self._is_color_frame, self._window_level_enabled = self._pixel_pool.resolve_display_mode(frame)
+            self._pixel_pool.display_mode_key = instance_key
             # Invalidate cached levels when switching to a new file
             self.display.invalidate_cached_levels()
         channel_order = "rgb" if media_format == "dicom" else "bgr"
@@ -1946,18 +1896,7 @@ class ViewerWidget(QWidget):
                 self._image_item.setLevels((0, 255))
         else:
             self._color_source_rgb = None
-            # Skip float64 conversion — pyqtgraph displays uint8 directly
-            if frame.ndim == 2:
-                self._current_frame = frame
-            elif frame.ndim == 3 and frame.shape[2] >= 3:
-                # SIMD: cv2.cvtColor returns WRITABLE contiguous uint8
-                frame_c = np.ascontiguousarray(frame)  # Safety for cv2
-                if channel_order == "bgr":
-                    self._current_frame = cv2.cvtColor(frame_c[..., :3], cv2.COLOR_BGR2GRAY)
-                else:
-                    self._current_frame = cv2.cvtColor(frame_c[..., :3], cv2.COLOR_RGB2GRAY)
-            else:
-                self._current_frame = frame[..., 0] if frame.ndim == 3 else frame
+            self._current_frame = fast_grayscale(frame, channel_order)
             if self._despeckle_enabled:
                 from echo_personal_tool.imaging.display import despeckle_frame
 
@@ -4041,212 +3980,18 @@ class ViewerWidget(QWidget):
 
     def _on_ste_smoothness_changed(self, smoothness: float) -> None:
         """Re-smooth trajectories with new smoothness factor and refresh overlay."""
-        from echo_personal_tool.domain.models.speckle import StrainResult
-
-        result = self._speckle_result
-        if not isinstance(result, StrainResult):
-            return
-        if result.raw_tracked_positions is None:
-            return
-
-        from echo_personal_tool.domain.services.strain_computation import (
-            apply_drift_compensation,
-            compute_gls,
-            compute_weighted_longitudinal_strain_gl,
-            compute_weighted_radial_strain_gl,
+        new_result = self._ste_overlay_controller.resmooth(
+            self._speckle_result,
+            smoothness,
+            self._current_state.pixel_spacing if self._current_state else (1.0, 1.0),
         )
-        from echo_personal_tool.domain.services.tracking_smoothing import (
-            re_smooth_trajectories,
-        )
-
-        raw = result.raw_tracked_positions
-        ncc = result.ncc_all_frames
-        if raw is None or ncc is None:
-            return
-
-        # raw/ncc are full-cine arrays with NaN outside the tracked window;
-        # smoothing must run on the window slice only (splines and the
-        # Savitzky-Golay filter cannot handle NaN rows).  No motion model is
-        # applied here: it is gated off in the worker by default (issue #7,
-        # honest tracking) and would fabricate displacement on re-smooth.
-        ws = int(result.tracking_window_start)
-        we = int(result.tracking_window_end)
-        raw_win = raw[ws : we + 1]
-        ncc_win = ncc[ws : we + 1]
-        if raw_win.size == 0 or not np.all(np.isfinite(raw_win)):
-            return
-        smoothed = re_smooth_trajectories(raw_win, ncc_win, result.kernels, smoothness)
-
-        n_frames = raw.shape[0]
-        tracked = np.full_like(raw, np.nan)
-        tracked[ws : we + 1] = smoothed
-
-        ps = self._current_state.pixel_spacing if self._current_state else (1.0, 1.0)
-        endo_indices = [i for i, k in enumerate(result.kernels) if k.layer == "endo"]
-        epi_indices = [i for i, k in enumerate(result.kernels) if k.layer == "epi"]
-        local_ed = result.ed_index - result.tracking_window_start
-        local_es = result.es_index - result.tracking_window_start
-        ed_ncc = ncc_win[local_ed].copy() if local_ed < len(ncc_win) else np.ones(ncc.shape[1])
-
-        window_long = compute_weighted_longitudinal_strain_gl(smoothed, local_ed, ps, endo_indices, ed_ncc)
-        if result.drift_compensation_applied:
-            window_long = apply_drift_compensation(window_long, local_ed, local_es)
-        from echo_personal_tool.application.workers.speckle_worker import _embed_window_curve
-
-        longitudinal = _embed_window_curve(
-            window_long,
-            n_frames,
-            result.tracking_window_start,
-            result.tracking_window_end,
-        )
-
-        n_pairs = min(len(endo_indices), len(epi_indices))
-        if n_pairs > 0:
-            window_radial = compute_weighted_radial_strain_gl(
-                smoothed,
-                local_ed,
-                ps,
-                endo_indices[:n_pairs],
-                epi_indices[:n_pairs],
-                ed_ncc,
-            )
-            radial = _embed_window_curve(
-                window_radial,
-                n_frames,
-                result.tracking_window_start,
-                result.tracking_window_end,
-            )
-        else:
-            radial = np.full(n_frames, np.nan)
-
-        self._speckle_result = replace(
-            result,
-            longitudinal=longitudinal,
-            radial=radial,
-            gls=compute_gls(window_long, local_ed, local_es),
-            tracked_positions_all=tracked,
-            tracked_es_positions=smoothed[local_es].copy()
-            if local_es < smoothed.shape[0]
-            else result.tracked_es_positions,
-            tracked_ed_positions=smoothed[local_ed].copy()
-            if local_ed < smoothed.shape[0]
-            else result.tracked_ed_positions,
-        )
-
+        if new_result is not None:
+            self._speckle_result = new_result
         self._refresh_speckle_overlay_for_current_frame()
 
     def _refresh_speckle_overlay_for_current_frame(self) -> None:
-        """Update kernel markers for the currently displayed frame."""
-        from echo_personal_tool.domain.models.speckle import StrainResult
-
-        result = self._speckle_result
-        if not isinstance(result, StrainResult):
-            return
-
-        frame = self._current_frame_index()
-        if frame is None:
-            return
-
-        ed_index = result.ed_index
-        es_index = result.es_index
-        phase_lo = result.tracking_window_start
-        phase_hi = result.tracking_window_end
-        if phase_hi < phase_lo:
-            phase_lo = min(ed_index, es_index)
-            phase_hi = max(ed_index, es_index)
-        ncc_threshold = result.ncc_threshold
-
-        if result.tracked_positions_all is None or result.ncc_all_frames is None:
-            es_positions = result.tracked_es_positions
-            ed_positions = result.tracked_ed_positions
-            ncc = result.es_ncc_scores or result.last_ncc_scores
-            valid = result.es_valid_mask or result.last_valid_mask
-            if result.kernels and es_positions is not None:
-                self._speckle_overlay.show_kernels(result.kernels, valid, ncc, positions=es_positions)
-                # Segment names sit on the wall they measure (documentation §5.3 п.4).
-                self._speckle_overlay.show_segment_labels(result.kernels, es_positions)
-            if ed_positions is not None and es_positions is not None:
-                endo_mask = [i for i, k in enumerate(result.kernels) if k.layer == "endo"]
-                if endo_mask:
-                    self._speckle_overlay.show_ed_es_displacements(ed_positions[endo_mask], es_positions[endo_mask])
-            if result.kernels and result.per_kernel_longitudinal is not None and es_positions is not None:
-                self._speckle_overlay.show_strain_color_map(
-                    result.kernels, result.per_kernel_longitudinal, positions=es_positions
-                )
-            self._speckle_overlay.show_verification_marks(None, None, None)
-            self._speckle_overlay.show_phase_contours(result.ed_contour, result.es_contour)
-            return
-
-        has_tracked = 0 <= frame < result.tracked_positions_all.shape[0] and np.any(
-            np.isfinite(result.tracked_positions_all[frame, :, 0])
-        )
-        if not (phase_lo <= frame <= phase_hi) or not has_tracked:
-            self._speckle_overlay.show_kernels([], None, None)
-            self._speckle_overlay.show_segment_labels([], None)
-            self._speckle_overlay.show_ed_es_displacements(None, None)
-            self._speckle_overlay.show_strain_color_map([], np.array([]))
-            self._speckle_overlay.show_verification_marks(None, None, None)
-            self._speckle_overlay.show_phase_contours(result.ed_contour, result.es_contour)
-            return
-
-        positions = result.tracked_positions_all[frame]
-        ncc = result.ncc_all_frames[frame]
-        valid = np.isfinite(ncc) & (ncc >= ncc_threshold)
-
-        if result.kernels:
-            self._speckle_overlay.show_kernels(result.kernels, valid, ncc, positions=positions)
-            self._speckle_overlay.show_segment_labels(result.kernels, positions)
-
-        # Round-trip verdicts for the frame on screen (clinical review Q6): the
-        # reader sees where the drawn contour is not backed by the image, judged
-        # by the same gate the report counted with.
-        closure = result.closure_all_frames
-        gate_px = float(getattr(result, "closure_gate_px", 0.0) or 0.0)
-        if closure is not None and gate_px > 0.0 and 0 <= frame < closure.shape[0]:
-            row = np.asarray(closure[frame], dtype=np.float64)
-            rejected = np.isfinite(row) & (row > gate_px)
-            unverified = ~np.isfinite(row)
-            n_rejected, n_unverified = int(np.sum(rejected)), int(np.sum(unverified))
-            legend = (
-                tr(
-                    "strain.overlay_verification",
-                    rejected=n_rejected,
-                    unverified=n_unverified,
-                )
-                if (n_rejected or n_unverified)
-                else ""
-            )
-            self._speckle_overlay.show_verification_marks(positions, rejected, unverified, legend)
-        else:
-            self._speckle_overlay.show_verification_marks(None, None, None)
-
-        endo_indices = [i for i, k in enumerate(result.kernels) if k.layer == "endo"]
-        if endo_indices and frame != ed_index:
-            ed_positions = result.tracked_positions_all[ed_index]
-            self._speckle_overlay.show_ed_es_displacements(
-                ed_positions[endo_indices],
-                positions[endo_indices],
-            )
-        else:
-            self._speckle_overlay.show_ed_es_displacements(None, None)
-
-        if endo_indices:
-            sorted_endo = sorted(endo_indices, key=lambda i: result.kernels[i].node_index)
-            sorted_pts = positions[sorted_endo, :]
-            self._speckle_overlay.show_myocardial_zone_dynamic(sorted_pts)
-
-            ed_positions = result.tracked_positions_all[ed_index]
-            ed_sorted = ed_positions[sorted_endo, :]
-            self._speckle_overlay.show_phase_contours(ed_sorted, sorted_pts)
-
-        if result.kernels and result.per_kernel_longitudinal is not None:
-            self._speckle_overlay.show_strain_color_map(
-                result.kernels,
-                result.per_kernel_longitudinal,
-                positions=positions,
-            )
-        else:
-            self._speckle_overlay.show_strain_color_map([], np.array([]))
+        """Update the STE overlay for the frame on screen (the controller decides)."""
+        self._ste_overlay_controller.refresh(self._speckle_result)
 
     def clear_speckle_overlay(self) -> None:
         self._speckle_result = None
@@ -5732,7 +5477,9 @@ class ViewerWidget(QWidget):
         if ev.button() != Qt.MouseButton.LeftButton:
             return False
 
-        self._hide_magnifier_on_point()
+        # Point placed (click): the hold drops unless the persistent (second
+        # point in a linear caliper) mode is armed — owned by the controller.
+        self._magnifier_controller.notify_point_placed()
         ev.accept()
         qt_double = bool(ev.double())
         screen_point = self._event_screen_point(ev)
@@ -6059,7 +5806,9 @@ class ViewerWidget(QWidget):
             return False
         if self._calibration_active:
             return False
-        self._hide_magnifier_on_point()
+        # Point placed (click): the hold drops unless the persistent (second
+        # point in a linear caliper) mode is armed — owned by the controller.
+        self._magnifier_controller.notify_point_placed()
 
         click: tuple[float, float] | None = None
         if hasattr(ev, "scenePos"):
@@ -6689,6 +6438,10 @@ class ViewerWidget(QWidget):
         self._la_assist_request: Callable[..., None] | None = None
         self._la_assist_ready_signal: Any | None = None
         self._la_assist_connected = False
+        #: Key-event routing (shortcut matching and dispatch order) lives in
+        #: ``viewer.keyboard_dispatch.KeyboardDispatcher``; the widget keeps
+        #: only the Qt overrides as delegates.
+        self._keyboard_dispatcher = KeyboardDispatcher(self)
 
     def set_last_segment_roi_provider(
         self,
@@ -7186,106 +6939,12 @@ class ViewerWidget(QWidget):
 
     @_prof
     def keyPressEvent(self, event) -> None:
-        if self.is_label_picker_visible() and self.handle_label_picker_key(event):
-            return
-        if (
-            event_matches_shortcut(event, "magnifier_hold", exact_modifiers=False, forbidden_modifiers=("Ctrl",))
-            and not event.isAutoRepeat()
-        ):
-            magnifier = self.magnifier_controller
-            if magnifier.enabled:
-                # Ownership (#420): the controller raises the hold and asks the
-                # viewer for the cursor position through its own provider.
-                magnifier.set_held(True)
-                event.accept()
-                return
-        if event_matches_shortcut(event, "cancel_tool", exact_modifiers=False):
-            if self._caliper_drag_active:
-                self._finish_caliper_node_drag(cancel=True)
-                event.accept()
-                return
-        if (
-            event_matches_shortcut(event, "vessel_psv", exact_modifiers=False, forbidden_modifiers=("Ctrl",))
-            and self.is_vessel_available()
-        ):
-            self.start_vessel_psv()
-            event.accept()
-            return
-        if event_matches_shortcut(event, "finish_tool", exact_modifiers=False):
-            if self.doppler.overlay.vessel_cycle_selection_active() and self.doppler.overlay.assign_vessel_cycle_psv():
-                self.accept_vessel_measurement()
-                event.accept()
-                return
-            if self.doppler.overlay.vessel_status() == "done" and self.is_vessel_available():
-                self.accept_vessel_measurement()
-                event.accept()
-                return
-            if self.contour_state.freehand_recording and self.contour_state.mode_active:
-                if self._finish_active_freehand_contour():
-                    event.accept()
-                    return
-        if event_matches_shortcut(event, "cancel_tool", exact_modifiers=False):
-            if self.doppler.overlay.vessel_cycle_selection_active():
-                self.doppler.overlay.cancel_vessel_cycle_selection()
-                self._restore_vessel_average_label()
-                event.accept()
-                return
-            if self.doppler.overlay.vessel_status() != "none":
-                self.clear_vessel_measurement()
-                event.accept()
-                return
-        if event_matches_shortcut(event, "delete_selection", exact_modifiers=False):
-            if self.doppler.remove_measurement_at_cursor():
-                event.accept()
-                return
-            if self._delete_selected_caliper():
-                event.accept()
-                return
-        if event_matches_shortcut(event, "debug_overlay", exact_modifiers=False):
-            self.toggle_debug_overlay()
-            event.accept()
-            return
-        if event_matches_shortcut(event, "zoom_in", exact_modifiers=False, forbidden_modifiers=("Ctrl",)):
-            self.zoom.step_mode(1)
-            event.accept()
-            return
-        if event_matches_shortcut(event, "zoom_out", exact_modifiers=False, forbidden_modifiers=("Ctrl",)):
-            self.zoom.step_mode(-1)
-            event.accept()
-            return
-        if event_matches_shortcut(event, "zoom_fit", exact_modifiers=False, forbidden_modifiers=("Ctrl",)):
-            self.zoom.set_mode("fit")
-            event.accept()
-            return
-        if (
-            self.doppler.overlay.vessel_cycle_selection_active()
-            and event_matches_shortcut(
-                event, "vessel_previous_cycle", exact_modifiers=False, forbidden_modifiers=("Ctrl",)
-            )
-            and self.doppler.overlay.move_vessel_cycle(-1)
-        ):
-            self._update_vessel_cycle_selection_label()
-            event.accept()
-            return
-        if (
-            self.doppler.overlay.vessel_cycle_selection_active()
-            and event_matches_shortcut(event, "vessel_next_cycle", exact_modifiers=False, forbidden_modifiers=("Ctrl",))
-            and self.doppler.overlay.move_vessel_cycle(1)
-        ):
-            self._update_vessel_cycle_selection_label()
-            event.accept()
+        if self._keyboard_dispatcher.press(event):
             return
         super().keyPressEvent(event)
 
     def keyReleaseEvent(self, event) -> None:
-        if (
-            event_matches_shortcut(event, "magnifier_hold", exact_modifiers=False, forbidden_modifiers=("Ctrl",))
-            and not event.isAutoRepeat()
-        ):
-            # set_held(False) drops the hold and hides the lens unless the
-            # persistent (linear caliper) mode is armed — all in the owner.
-            self.magnifier_controller.set_held(False)
-            event.accept()
+        if self._keyboard_dispatcher.release(event):
             return
         super().keyReleaseEvent(event)
 
@@ -7346,23 +7005,10 @@ class ViewerWidget(QWidget):
         return self._despeckle_enabled
 
     def _invalidate_edge_map_cache(self) -> None:
-        self._edge_map_cache = None
-        self._edge_map_cache_key = None
+        self._pixel_pool.invalidate_edge_map()
 
     def get_edge_map(self) -> EdgeMap | None:
-        if self._current_frame is None:
-            return None
-        frame_id = id(self._current_frame)
-        levels = self.display.effective_levels()
-        cache_key = (frame_id, levels, self._is_color_frame)
-        if self._edge_map_cache is not None and self._edge_map_cache_key == cache_key:
-            return self._edge_map_cache
-        self._edge_map_cache = build_edge_map(
-            self._current_frame,
-            display_levels=levels,
-        )
-        self._edge_map_cache_key = cache_key
-        return self._edge_map_cache
+        return self._pixel_pool.edge_map(self._current_frame, self.display.effective_levels(), self._is_color_frame)
 
     def _is_unassisted_freehand_trace(self) -> bool:
         """True while a freehand LV/atrial trace or freehand area stroke is being finished."""
