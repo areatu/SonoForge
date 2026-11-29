@@ -15,13 +15,15 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QKeyEvent, QPainter, QPixmap
+
+# Kept importable for the save-image test surface (patch.object(QMessageBox, ...)).
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsView,
     QInputDialog,
     QLabel,
     QMenu,
-    QMessageBox,
+    QMessageBox,  # noqa: F401  # ISSSONO-keep
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -148,7 +150,6 @@ from echo_personal_tool.presentation.viewer.context import (
 )
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
 from echo_personal_tool.presentation.viewer.debug_overlay import DebugOverlayController
-from echo_personal_tool.presentation.viewer.dicom_window_menu import add_dicom_window_actions
 from echo_personal_tool.presentation.viewer.display import ViewerDisplay
 from echo_personal_tool.presentation.viewer.doppler_controller import (
     DopplerController,
@@ -164,6 +165,7 @@ from echo_personal_tool.presentation.viewer.graphics_items import (
     _ContourNodeItem,
     _LoupeKeyRelay,
 )
+from echo_personal_tool.presentation.viewer.image_export import ExportController
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
 from echo_personal_tool.presentation.viewer.label_picker_owner import ViewerLabelPicker
 from echo_personal_tool.presentation.viewer.magnifier_controller import MagnifierController
@@ -314,24 +316,6 @@ def _contour_picker_reference(contour: Contour) -> str:
 def _is_generic_dist_label(label: str) -> bool:
     """True for the generic caliper (DistN), which adapts to the Doppler ROI."""
     return label.startswith(_GENERIC_DIST_LABEL_PREFIX)
-
-
-_JPEG_SUFFIXES = frozenset({".jpg", ".jpeg", ".jpe", ".jfif"})
-
-
-def _force_png_suffix(path: str) -> str:
-    """Normalise a frame-export path to a single ``.png`` suffix.
-
-    The save dialog only offers PNG, but the typed name may still carry an
-    image extension from habit (``frame.jpg``); appending would produce
-    ``frame.jpg.png``.
-    """
-    suffix = Path(path).suffix.lower()
-    if suffix in _JPEG_SUFFIXES:
-        return f"{path[: -len(suffix)]}.png"
-    if suffix == ".png":
-        return path
-    return f"{path}.png"
 
 
 class ViewerWidget(QWidget):
@@ -692,7 +676,6 @@ class ViewerWidget(QWidget):
         self._graphics.setViewportUpdateMode(
             QGraphicsView.ViewportUpdateMode.SmartViewportUpdate,
         )
-        from PySide6.QtGui import QPainter
 
         self._graphics.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         self._graphics.installEventFilter(self)
@@ -1415,127 +1398,18 @@ class ViewerWidget(QWidget):
     def _position_overlay_label(self) -> None:
         self._position_overlay_labels()
 
-    def _show_save_context_menu(self, ev) -> None:
-        from echo_personal_tool.presentation.system_bar import _load_icon
-
-        menu = QMenu(self)
-        menu.addAction(tr("viewer.context_save_as"), self._save_viewer_image)
-        self._add_gold_export_actions(menu)
-        add_dicom_window_actions(menu, self.display)
-        menu.addSeparator()
-        menu.addAction(
-            _load_icon("tune"),
-            tr("system_bar.calibration_bmode"),
-            self.context_calibration_bmode_requested.emit,
-        )
-        menu.addAction(
-            _load_icon("show_chart"),
-            tr("system_bar.calibration_doppler"),
-            self.context_doppler_calibration_requested.emit,
-        )
-        menu.addAction(tr("tool_panel.properties"), self.context_properties_requested.emit)
-        menu.addSeparator()
-        menu.addAction(
-            _load_icon("refresh"),
-            tr("system_bar.reset"),
-            self.context_reset_requested.emit,
-        )
-        menu.exec(QCursor.pos())
+    def _show_save_context_menu(self, ev: Any) -> None:
+        self._export_controller.show_save_context_menu(ev)
 
     def _add_gold_export_actions(self, menu: QMenu) -> None:
-        """Add gold export menu items when conditions are met."""
-        import os
-
-        from echo_personal_tool.application.user_preferences import gold_annotation_enabled
-
-        gold_enabled = gold_annotation_enabled()
-        if not gold_enabled and os.environ.get("ECHO_GOLD_EXPORT", "") != "1":
-            return
-        if self._current_state is None or self._current_state.instance is None:
-            return
-        if self._current_state.instance.media_format != "dicom":
-            return
-
-        frame_index = self._current_state.current_frame_index
-        for contour in self.contour_state.stored:
-            if (
-                contour.chamber in ("LV", "LA")
-                and contour.view == "A4C"
-                and not contour.review_pending
-                and (contour.frame_index is None or contour.frame_index == frame_index)
-            ):
-                phase = contour.phase
-                if phase in ("ED", "ES"):
-                    chamber = contour.chamber
-                    label = tr(
-                        "viewer.context_save_gold",
-                        phase=phase,
-                        frame=frame_index,
-                    )
-                    menu.addAction(
-                        label,
-                        lambda p=phase, fi=frame_index, ch=chamber: self.gold_export_requested.emit(p, fi, ch),
-                    )
+        self._export_controller.add_gold_export_actions(menu)
 
     def _save_viewer_image(self) -> None:
-        if self._current_frame is None:
-            return
-        from echo_personal_tool.presentation.styled_dialogs import styled_save_file
-
-        path, _ = styled_save_file(
-            self,
-            tr("viewer.context_save_frame"),
-            "",
-            "PNG (*.png)",
-        )
-        if not path:
-            return
-        path = _force_png_suffix(path)
-        full = self.grab()
-        if full.isNull():
-            QMessageBox.warning(self, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.grab"))
-            return
-        geo = self._graphics.geometry()
-        cropped = full.copy(geo.x(), geo.y(), geo.width(), geo.height())
-        if cropped.isNull():
-            QMessageBox.warning(
-                self, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path)
-            )
-            return
-        self.composite_frame_export(cropped, geo)
-        if not cropped.save(path):
-            QMessageBox.warning(
-                self, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path)
-            )
+        self._export_controller.save_image()
 
     def composite_frame_export(self, capture: QPixmap, geo: QRect) -> None:
-        """Paint the pyqtgraph scene and the Qt overlay labels into *capture*.
-
-        ``QWidget.grab()`` cannot read back a QOpenGLWidget viewport: the GL
-        scene is drawn into its own framebuffer and is never part of the
-        ancestor's paint, so on GPU-backed machines (``useOpenGL=True``) the raw
-        capture is a blank sheet showing only the Qt-drawn overlay labels.
-        ``QGraphicsView.render()`` draws the scene with a plain QPainter, which
-        works for both the GL and the raster viewport; the overlay labels are
-        re-drawn on top of it afterwards.
-        """
-        painter = QPainter(capture)
-        try:
-            viewport = self._graphics.viewport()
-            source = viewport.rect() if viewport is not None else self._graphics.rect()
-            self._graphics.render(painter, QRect(QPoint(0, 0), capture.size()), source)
-            for child in self.children():
-                if not isinstance(child, QWidget) or child is self._graphics:
-                    continue
-                child_geo = child.geometry()
-                if not child.isVisible() or not child_geo.intersects(geo):
-                    continue
-                painter.save()
-                painter.translate(child_geo.x() - geo.x(), child_geo.y() - geo.y())
-                child.render(painter, QPoint(0, 0))
-                painter.restore()
-        finally:
-            painter.end()
+        """Paint the pyqtgraph scene and the Qt overlay labels into *capture*."""
+        self._export_controller.composite_frame_export(capture, geo)
 
     def _resolve_display_mode(
         self,
@@ -5584,6 +5458,7 @@ class ViewerWidget(QWidget):
         #: Two-step comparison-tool workflows (``viewer.compare_press``).
         self._compare_press_controller = ComparisonPressController(self)
         self._vessel_tools_controller = VesselToolsController(self)
+        self._export_controller = ExportController(self)
 
     def set_last_segment_roi_provider(
         self,
