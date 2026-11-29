@@ -46,7 +46,6 @@ from echo_personal_tool.application.user_preferences import (
     UserPreferences,
     resolve_wl_values,
 )
-from echo_personal_tool.domain.calculations.lvef_simpson import format_contour_overlay
 from echo_personal_tool.domain.calculations.planimeter import (
     GENERIC_AREA_CHAMBER,
     GENERIC_VOLUME_CHAMBER,
@@ -62,8 +61,6 @@ from echo_personal_tool.domain.models.doppler_roi import (
 )
 from echo_personal_tool.domain.models.frame_panels import FramePanelLayout
 from echo_personal_tool.domain.models.linear_measurement import (
-    AREA_LABELS,
-    PERCENT_LABELS,
     LinearMeasurement,
     pixel_to_mm_length,
 )
@@ -99,7 +96,6 @@ from echo_personal_tool.domain.services.mbs_lite_service import (
 )
 from echo_personal_tool.domain.services.mmode_extractor import extract_mmode_column
 from echo_personal_tool.domain.services.planimeter_formatter import (
-    format_planimeter_overlay_line,
     planimeter_progress_text,
 )
 from echo_personal_tool.imaging.display import (
@@ -164,6 +160,7 @@ from echo_personal_tool.presentation.viewer.doppler_controller import (
 from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardial_contours
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
+from echo_personal_tool.presentation.viewer.frame_overlays import refresh_frame_overlays
 from echo_personal_tool.presentation.viewer.graphics_items import (
     ContourViewBox,
     ResultsOverlayLabel,
@@ -252,10 +249,6 @@ if TYPE_CHECKING:
     from echo_personal_tool.domain.models.speckle import StrainResult
 
 logger = logging.getLogger(__name__)
-
-CALIBRATION_PROMPT_OVERLAY_KEY = "viewer.calibration.calibration_prompt"
-CALIBRATION_SUCCESS_OVERLAY_KEY = "viewer.calibration.auto_ok"
-
 
 #: Points removed per freehand rollback (Backspace / right-click).
 _FREEHAND_ROLLBACK_POINTS = 8
@@ -4109,63 +4102,7 @@ class ViewerWidget(QWidget):
         self._refresh_frame_overlays()
 
     def _refresh_frame_overlays(self, *, extra_lines: tuple[str, ...] = ()) -> None:
-        self.clear_frame_overlay()
-        if self._needs_calibration_prompt():
-            self.append_frame_overlay(tr(CALIBRATION_PROMPT_OVERLAY_KEY))
-        elif self._auto_calibration_ok():
-            self.append_frame_overlay(tr(CALIBRATION_SUCCESS_OVERLAY_KEY))
-        frame_index = self._contour_frame_index()
-        if frame_index is not None:
-            for contour in self.contour_state.stored:
-                if contour.frame_index != frame_index:
-                    continue
-                chamber = contour.chamber.upper()
-                if chamber in {GENERIC_AREA_CHAMBER, GENERIC_VOLUME_CHAMBER}:
-                    if self._comparison_state.kind in {"area", "ar_jet_area"}:
-                        continue
-                    contour_spacing, contour_calibrated = spacing_for_points(self._current_state, contour.points)
-                    line = format_planimeter_overlay_line(
-                        contour,
-                        contour_spacing,
-                        spacing_calibrated=contour_calibrated,
-                    )
-                    if line:
-                        self.append_frame_overlay(line)
-                    continue
-                if contour.is_open_arc:
-                    contour_spacing, contour_calibrated = spacing_for_points(self._current_state, contour.points)
-                    self.append_frame_overlay(
-                        format_contour_overlay(
-                            contour,
-                            contour_spacing,
-                            spacing_calibrated=contour_calibrated,
-                            finish_key=shortcut_label("finish_tool"),
-                        )
-                    )
-            for measurement in self._linear_measurements_for_frame(frame_index):
-                # Ratios and planimeter areas get their own comparison line
-                # below; listing them as calipers would print each number twice.
-                if measurement.label in PERCENT_LABELS or measurement.label in AREA_LABELS:
-                    continue
-                self.append_frame_overlay(measurement.display_text())
-        if self._comparison_state.kind in {"diameter", "ar_jet_diameter"} and self._comparison_state.first_segment_done:
-            cmp_line = self._build_comparison_d_overlay()
-            if cmp_line:
-                self.append_frame_overlay(cmp_line)
-        if self._comparison_state.kind in {"area", "ar_jet_area"} and self._comparison_state.first_contour_done:
-            cmp_line = self._build_comparison_s_overlay()
-            if cmp_line:
-                self.append_frame_overlay(cmp_line)
-        if self._comparison_state.kind == "stenosis_diameter" and self._comparison_state.first_segment_done:
-            cmp_line = self._build_stenosis_diameter_overlay()
-            if cmp_line:
-                self.append_frame_overlay(cmp_line)
-        if self._comparison_state.kind == "stenosis_area" and self._comparison_state.first_contour_done:
-            cmp_line = self._build_stenosis_area_overlay()
-            if cmp_line:
-                self.append_frame_overlay(cmp_line)
-        for line in extra_lines:
-            self.append_frame_overlay(line)
+        refresh_frame_overlays(self, extra_lines=extra_lines)
 
     def _build_comparison_d_overlay(self) -> str:
         return build_comparison_d_overlay(self._comparison_state, self._length_display_unit)
