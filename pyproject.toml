@@ -313,6 +313,7 @@ files = [
     "src/echo_personal_tool/presentation/viewer/label_apply.py",
     "src/echo_personal_tool/presentation/viewer/label_offer.py",
     "src/echo_personal_tool/presentation/viewer/label_picker_owner.py",
+    "src/echo_personal_tool/presentation/viewer/linear_caliper_press.py",
     "src/echo_personal_tool/presentation/viewer/linear_measure.py",
     "src/echo_personal_tool/presentation/viewer/magnifier_controller.py",
     "src/echo_personal_tool/presentation/viewer/mmode_controller.py",

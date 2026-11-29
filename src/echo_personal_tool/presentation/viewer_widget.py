@@ -187,6 +187,13 @@ from echo_personal_tool.presentation.viewer.linear_caliper_graphics import (
     update_linear_caliper_label_preview_from_state,
     update_linear_caliper_preview,
 )
+from echo_personal_tool.presentation.viewer.linear_caliper_press import (
+    begin_linear_caliper,
+    clear_linear_caliper,
+    constrain_linear_endpoint,
+    cycle_caliper_label,
+    handle_linear_caliper_mouse_press,
+)
 from echo_personal_tool.presentation.viewer.linear_measure import (
     _is_generic_dist_label,
     commit_linear_measurement_from_endpoints,
@@ -2338,29 +2345,10 @@ class ViewerWidget(QWidget):
         return self._last_caliper_sequence_labels
 
     def _begin_linear_caliper(self, label: str) -> bool:
-        if self._comparison_state.kind:
-            self._comparison_state.reset()
-        self._clear_linear_caliper_graphics()
-        self._clear_calibration_caliper()
-        if self._current_frame is None:
-            return False
-        self._set_caliper_label(label)
-        self._linear_caliper_active = True
-        self._linear_caliper_start = None
-        self._measurement_label.setText(tr("viewer.linear_caliper_click_start", label=label))
-        self._sync_persistent_loupe()
-        return True
+        return begin_linear_caliper(self, label)
 
     def cycle_caliper_label(self) -> None:
-        if self.label_picker_owner.cycle_visible_selection(emit_tab=False):
-            return
-        label = self.label_picker_owner.cycle_label()
-        if not self._linear_caliper_active:
-            self._measurement_label.setText(f"{label}: —")
-            return
-        self._linear_caliper_start = None
-        self._clear_linear_caliper_graphics()
-        self._measurement_label.setText(tr("viewer.linear_caliper_click_start", label=label))
+        cycle_caliper_label(self)
 
     def _trace_enabled_for(self, chamber: str) -> bool:
         key = chamber.upper()
@@ -3442,19 +3430,7 @@ class ViewerWidget(QWidget):
         self._position_overlay_label()
 
     def _clear_linear_caliper(self) -> None:
-        if self._comparison_state.kind:
-            self._comparison_state.reset()
-        self._linear_caliper_active = False
-        self._caliper_repeat_mode = False
-        self._linear_caliper_start = None
-        self._clear_linear_caliper_graphics()
-        self._caliper_sequence = []
-        self._caliper_sequence_size = 0
-        self.mmode.reset_session_vertical_labels()
-        self._measurement_label.setText(f"{self._current_caliper_label()}: —")
-        self._sync_persistent_loupe()
-        if not self._syncing_state:
-            self._emit_stored_linear_measurements()
+        clear_linear_caliper(self)
 
     def _clear_linear_caliper_graphics(self) -> None:
         clear_linear_caliper_graphics(self)
@@ -4707,50 +4683,7 @@ class ViewerWidget(QWidget):
         self._calibration_press_controller.prompt_distance(self, length_px)
 
     def _handle_linear_caliper_mouse_press(self, ev) -> bool:
-        if self.is_label_picker_visible():
-            self.dismiss_label_picker()
-        if not self._linear_caliper_active:
-            return False
-        if self._comparison_state.kind in {"diameter", "ar_jet_diameter"}:
-            return self._handle_diameter_compare_press(ev)
-        if self._comparison_state.kind == "stenosis_diameter":
-            return self._handle_diameter_compare_press(ev, stenosis=True)
-        if ev.button() != Qt.MouseButton.LeftButton:
-            return False
-        if self._calibration_active:
-            return False
-        # Point placed (click): the hold drops unless the persistent (second
-        # point in a linear caliper) mode is armed — owned by the controller.
-        self._magnifier_controller.notify_point_placed()
-
-        click: tuple[float, float] | None = None
-        if hasattr(ev, "scenePos"):
-            point = self._view.mapSceneToView(ev.scenePos())
-            if point is not None:
-                click = (float(point.x()), float(point.y()))
-        if click is None:
-            click = self._map_view_event(ev)
-        if click is None:
-            return False
-
-        if (
-            self._current_caliper_label() in self._vertical_caliper_labels
-            and self.mmode.calibration_state is not None
-            and not self.mmode.calibration_state.roi.contains(click[0], click[1])
-        ):
-            self._measurement_label.setText(tr("viewer.tapse_click_in_mmode"))
-            return True
-
-        if self._linear_caliper_start is None:
-            self._linear_caliper_start = click
-            self._update_linear_caliper_preview(click, click)
-            self._measurement_label.setText(tr("viewer.linear_caliper_click_end", label=self._current_caliper_label()))
-            return True
-
-        start = self._linear_caliper_start
-        end = self._constrain_linear_endpoint(start, click)
-        self._commit_linear_measurement_from_endpoints(start, end)
-        return True
+        return handle_linear_caliper_mouse_press(self, ev)
 
     def _handle_diameter_compare_press(self, ev, *, stenosis: bool = False) -> bool:
         return self._compare_press_controller.handle_diameter_press(ev, stenosis=stenosis)
@@ -4776,20 +4709,7 @@ class ViewerWidget(QWidget):
         end: tuple[float, float],
         label: str | None = None,
     ) -> tuple[float, float]:
-        effective_label = label or self._current_caliper_label()
-        if effective_label in self._vertical_caliper_labels:
-            end_y = end[1]
-            if self.mmode.calibration_state is not None:
-                roi = self.mmode.calibration_state.roi
-                end_y = max(roi.y0, min(end_y, roi.y1))
-            return (start[0], end_y)
-        if effective_label in self._horizontal_time_caliper_labels:
-            end_x = end[0]
-            if self.mmode.calibration_state is not None:
-                roi = self.mmode.calibration_state.roi
-                end_x = max(roi.x0, min(end_x, roi.x1))
-            return (end_x, start[1])
-        return end
+        return constrain_linear_endpoint(self, start, end, label)
 
     def _pixel_spacing_for_linear_label(
         self,
