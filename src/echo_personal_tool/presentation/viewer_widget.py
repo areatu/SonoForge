@@ -125,18 +125,27 @@ from echo_personal_tool.presentation.ecg_strip_widget import EcgStripWidget
 from echo_personal_tool.presentation.loop_controls import LoopControls, attach_loop_controls
 from echo_personal_tool.presentation.magnifier_cursor import magnifier_cursor
 from echo_personal_tool.presentation.viewer.armed_next import ArmedNextChain
+from echo_personal_tool.presentation.viewer.compare_press import (
+    ComparisonPressController,
+    build_comparison_d_overlay,
+    build_comparison_s_overlay,
+    build_stenosis_area_overlay,
+    build_stenosis_diameter_overlay,
+)
+from echo_personal_tool.presentation.viewer.compare_recalc import (
+    recalculate_area_pair,
+    recalculate_percent_d,
+    recalculate_stenosis_diameter,
+)
 from echo_personal_tool.presentation.viewer.compare_tools import (
-    AREA_HINTS,
-    DIAMETER_HINTS,
-    compare_labels,
     live_caliper_label,
-    percent_d,
-    percent_s,
     resolve_frame_panels,
     start_hint,
-    stored_widths,
 )
-from echo_personal_tool.presentation.viewer.context import ViewerContext, ViewerPaneIdentity, ViewTransform
+from echo_personal_tool.presentation.viewer.context import (
+    ViewerContext,
+    sync_viewer_context,
+)
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
 from echo_personal_tool.presentation.viewer.debug_overlay import DebugOverlayController
 from echo_personal_tool.presentation.viewer.dicom_window_menu import add_dicom_window_actions
@@ -145,6 +154,7 @@ from echo_personal_tool.presentation.viewer.doppler_controller import (
     DopplerController,
     DopplerViewerPort,
 )
+from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.graphics_items import (
     ContourViewBox,
@@ -170,7 +180,6 @@ from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotat
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
 from echo_personal_tool.presentation.viewer.point_label_menu import (
     offer_caliper,
-    offer_point,
 )
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
@@ -892,83 +901,8 @@ class ViewerWidget(QWidget):
         if not hasattr(self, "_graphics") or self._graphics is None:
             return super().eventFilter(watched, event)
         graphics_target = watched is self._graphics or watched is self._graphics.viewport()
-        if graphics_target:
-            if (
-                self.zoom.loupe_active
-                and event.type() == QEvent.Type.MouseButtonPress
-                and event.button() == Qt.MouseButton.LeftButton
-                and hasattr(event, "position")
-                and self.zoom.loupe_click(event)
-            ):
-                # The loupe owns the left click while it is armed: a zoom must not
-                # also drop a caliper point on the frame under the pointer.
-                return True
-            if event.type() == QEvent.Type.MouseButtonPress:
-                if event.button() == Qt.MouseButton.RightButton:
-                    # Freehand: right-click rolls back the last segment (B)
-                    # instead of opening the save menu while a stroke is drawn.
-                    if self.rollback_freehand_segment():
-                        return True
-                    # A right-click on a committed general-tools point names it
-                    # (item 1) instead of starting the radial gesture.
-                    if offer_point(self, event.globalPosition()):
-                        return True
-                    # an idle right-press starts the radial-menu gesture
-                    # (three controller entry points; the window owns it).
-                    if (
-                        self.radial_controller is not None
-                        and not self.contour_state.mode_active
-                        and not self.contour_state.freehand_recording
-                        and self.radial_controller.on_right_press(event.globalPosition())
-                    ):
-                        return True
-                    self._show_save_context_menu(event)
-                    return True
-            if event.type() == QEvent.Type.MouseMove:
-                if (
-                    self.radial_controller is not None
-                    and self.radial_controller.gesture_active
-                    and hasattr(event, "globalPosition")
-                    and self.radial_controller.on_pointer_move(event.globalPosition())
-                ):
-                    return True
-                if self._drag_session is None and hasattr(event, "globalPosition"):
-                    self._handle_contour_hover_at_global(event.globalPosition())
-                # Keep the loupe glued to the cursor while Z is held: some
-                # platforms do not deliver scene.sigMouseMoved reliably.
-                magnifier = self.magnifier_controller
-                if (
-                    magnifier.lens is not None
-                    and (magnifier.held or magnifier.persistent_active)
-                    and hasattr(event, "position")
-                ):
-                    self._update_magnifier_loupe(self._graphics.mapToScene(event.position().toPoint()))
-            if event.type() == QEvent.Type.Resize:
-                self._position_hint_bar()
-            if (
-                event.type() == QEvent.Type.MouseButtonRelease
-                and event.button() == Qt.MouseButton.LeftButton
-                and self._drag_session is not None
-                and hasattr(event, "globalPosition")
-            ):
-                self._handle_contour_drag_release_from_global(event.globalPosition())
-            if (
-                event.type() == QEvent.Type.MouseButtonRelease
-                and event.button() == Qt.MouseButton.RightButton
-                and self.radial_controller is not None
-                and hasattr(event, "globalPosition")
-                and self.radial_controller.on_right_release(event.globalPosition())
-            ):
-                return True
-            # Forward key events (Delete/Backspace/Escape) so they reach
-            # ViewerWidget.keyPressEvent — pyqtgraph.GraphicsView eats them
-            # by sending them to the scene, which ignores unhandled ones.
-            if event.type() == QEvent.Type.KeyPress:
-                self.keyPressEvent(event)
-                return event.isAccepted()
-            if event.type() == QEvent.Type.KeyRelease:
-                self.keyReleaseEvent(event)
-                return event.isAccepted()
+        if graphics_target and dispatch_graphics_event(self, watched, event):
+            return True
         return super().eventFilter(watched, event)
 
     # -- Magnifier loupe (variant B: offset, hold-Z) -------------------------
@@ -1098,81 +1032,8 @@ class ViewerWidget(QWidget):
         return ViewerContext()
 
     def _sync_viewer_context(self, *, bump_generation: bool = False) -> ViewerContext:
-        """Rebuild ViewerContext from current state; bump generation on source change."""
-        instance = self._current_state.instance if self._current_state is not None else None
-        if instance is not None:
-            identity = ViewerPaneIdentity(
-                study_uid=getattr(instance, "study_uid", "") or "",
-                sop_instance_uid=getattr(instance, "sop_instance_uid", "") or "",
-                series_uid=getattr(instance, "series_uid", "") or "",
-            )
-        else:
-            identity = ViewerPaneIdentity()
-        # Generation bumps on source change (§5.2 dependency map, S-05)
-        prev_uid = self._viewer_context.identity.sop_instance_uid if hasattr(self, "_viewer_context") else ""
-        new_uid = identity.sop_instance_uid
-        if bump_generation or (prev_uid and new_uid and prev_uid != new_uid):
-            self._generation = getattr(self, "_generation", 0) + 1
-        elif not hasattr(self, "_generation"):
-            self._generation = 0
-        # View transform (image size + view range) for hit-testing.
-        # S2-02: narrow catches; a degraded snapshot is an explicit, logged
-        # decision rather than a silent broad swallow.
-        try:
-            x_range, y_range = self._view.viewRange() if hasattr(self, "_view") else (None, None)
-            view_range = (
-                (float(x_range[0]), float(x_range[1]), float(y_range[0]), float(y_range[1]))
-                if x_range and y_range
-                else None
-            )
-        except (ArithmeticError, AttributeError, IndexError, RuntimeError, TypeError, ValueError) as exc:
-            log_boundary_failure(logger, "viewer.context_sync", exc, code="invalid", level=logging.DEBUG)
-            view_range = None
-        try:
-            vp_size = (
-                (float(self._graphics.viewport().width()), float(self._graphics.viewport().height()))
-                if hasattr(self, "_graphics")
-                else None
-            )
-        except (ArithmeticError, AttributeError, IndexError, RuntimeError, TypeError, ValueError) as exc:
-            log_boundary_failure(logger, "viewer.context_sync", exc, code="invalid", level=logging.DEBUG)
-            vp_size = None
-        try:
-            img_size = tuple(self._current_frame.shape[1::-1]) if self._current_frame is not None else None  # (w,h)
-        except (ArithmeticError, AttributeError, IndexError, RuntimeError, TypeError, ValueError) as exc:
-            log_boundary_failure(logger, "viewer.context_sync", exc, code="invalid", level=logging.DEBUG)
-            img_size = None
-        vt = ViewTransform(
-            view_range=view_range,
-            viewport_size=vp_size,
-            device_pixel_ratio=float(self._graphics.devicePixelRatioF()) if hasattr(self, "_graphics") else 1.0,
-            image_size=img_size,
-        )
-        spacing = getattr(self._current_state, "effective_pixel_spacing", None) if self._current_state else None
-        if callable(spacing):
-            spacing = spacing()
-        ctx = ViewerContext(
-            identity=identity,
-            frame_index=self._current_state.current_frame_index if self._current_state else 0,
-            total_frames=self._current_state.total_frames if self._current_state else 0,
-            generation=self._generation,
-            pixel_spacing=spacing,
-            view_transform=vt,
-        )
-        self._viewer_context = ctx
-        # Propagate to all controllers (S-02 isolation)
-        for c in getattr(self, "_all_qh3_controllers", ()):
-            if hasattr(c, "set_context"):
-                try:
-                    c.set_context(ctx)
-                except Exception as exc:  # noqa: BLE001, S110
-                    log_boundary_failure(logger, "viewer.context_propagate", exc, code="ui", level=logging.DEBUG)
-            else:
-                try:
-                    c.context = ctx
-                except Exception as exc:  # noqa: BLE001, S110
-                    log_boundary_failure(logger, "viewer.context_propagate", exc, code="ui", level=logging.DEBUG)
-        return ctx
+        """Rebuild ViewerContext from current state; the builder lives in viewer.context."""
+        return sync_viewer_context(self, bump_generation=bump_generation)
 
     def dispose_viewer_resources(self) -> None:
         """Owner-scoped teardown: idempotent, breaks QObject cycles (§7.3)."""
@@ -2151,109 +2012,10 @@ class ViewerWidget(QWidget):
         return True
 
     def _handle_area_compare_contour(self, contour: Contour) -> None:
-        state = self._comparison_state
-        if state.kind not in {"area", "ar_jet_area"}:
-            return
-        spacing, calibrated = spacing_for_points(self._current_state, contour.points)
-        if spacing is None or not calibrated or len(contour.points) < 3:
-            self._measurement_label.setText(tr("viewer.acmp_need_calibration"))
-            return
-        from echo_personal_tool.domain.calculations.planimeter import closed_polygon_area_cm2
-
-        area_cm2 = closed_polygon_area_cm2(contour, spacing)
-        if area_cm2 is None or area_cm2 <= 0:
-            self._measurement_label.setText(tr("viewer.acmp_invalid_contour"))
-            return
-        frame = state.frame_index
-        instance_uid = self.current_instance_uid() or ""
-        points = list(contour.points)
-        first_label, second_label, pct_label = compare_labels(state.kind)
-        second_start_hint, result_hint = AREA_HINTS[state.kind]
-        if not state.first_contour_done:
-            state.contour1_points = points
-            state.contour1_area_cm2 = area_cm2
-            s_key = (first_label, frame if (frame := state.frame_index) is not None else -1)
-            self._stored_linear_measurements[s_key] = LinearMeasurement(
-                label=first_label,
-                pixel_length=0.0,
-                millimeter_length=area_cm2,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-            self._measurement_label.setText(tr(second_start_hint))
-            self._render_persistent_linear_calipers()
-            self._emit_stored_linear_measurements()
-            self._refresh_frame_overlays()
-            saved = _ComparisonState(
-                kind=state.kind,
-                frame_index=state.frame_index,
-                contour1_points=state.contour1_points,
-                contour1_area_cm2=state.contour1_area_cm2,
-            )
-            self.start_generic_area_contour()
-            self._comparison_state = saved
-            return
-        state.contour2_points = points
-        state.contour2_area_cm2 = area_cm2
-        pct_s = self._compute_percent_s()
-        s2_key = (second_label, frame if frame is not None else -1)
-        self._stored_linear_measurements[s2_key] = LinearMeasurement(
-            label=second_label,
-            pixel_length=0.0,
-            millimeter_length=area_cm2,
-            frame_index=frame,
-            sop_instance_uid=instance_uid,
-        )
-        if pct_s is not None:
-            pct_key = (pct_label, frame if frame is not None else -1)
-            self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                label=pct_label,
-                pixel_length=0.0,
-                millimeter_length=pct_s,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-        self._comparison_state = _ComparisonState(
-            kind=state.kind,
-            frame_index=state.frame_index,
-            contour1_points=state.contour1_points,
-            contour1_area_cm2=state.contour1_area_cm2,
-            contour2_points=state.contour2_points,
-            contour2_area_cm2=state.contour2_area_cm2,
-        )
-        self._render_persistent_linear_calipers()
-        self._refresh_frame_overlays()
-        self._emit_stored_linear_measurements()
-        self._measurement_label.setText(
-            tr(
-                result_hint,
-                area1=_fmt("planimeter.area", state.contour1_area_cm2 or 0.0, "cm²"),
-                area2=_fmt("planimeter.area", area_cm2, "cm²"),
-                percent_s=_fmt("vessel.stenosis_area", pct_s, "%"),
-            )
-        )
-
-    def _compute_percent_s(self) -> float:
-        state = self._comparison_state
-        # Contour 1 is the jet and contour 2 the LVOT in the AR workflow, so the
-        # ratio keeps that direction (see ``compare_tools.percent_s``).
-        return percent_s(state.kind, state.contour1_area_cm2, state.contour2_area_cm2)
+        self._compare_press_controller.handle_area_contour(contour)
 
     def _build_comparison_s_overlay(self) -> str:
-        state = self._comparison_state
-        if state.kind not in {"area", "ar_jet_area"} or not state.first_contour_done or state.contour2_area_cm2 is None:
-            return ""
-        a1 = state.contour1_area_cm2 if state.contour1_area_cm2 is not None else 0.0
-        a2 = state.contour2_area_cm2 if state.contour2_area_cm2 is not None else 0.0
-        if a1 == 0 and a2 == 0:
-            return ""
-        pct_s = self._compute_percent_s()
-        return tr(
-            AREA_HINTS[state.kind][1],
-            area1=_fmt("planimeter.area", a1, "cm²"),
-            area2=_fmt("planimeter.area", a2, "cm²"),
-            percent_s=_fmt("vessel.stenosis_area", pct_s, "%"),
-        )
+        return build_comparison_s_overlay(self._comparison_state)
 
     # ── Vessel stenosis tools ───────────────────────────────────────
 
@@ -2284,148 +2046,18 @@ class ViewerWidget(QWidget):
         self._measurement_label.setText(tr("viewer.stenosis_a_click_start"))
         return True
 
-    @staticmethod
-    def _compute_stenosis_diameter(d1: float | None, d2: float | None) -> float | None:
-        if d1 is None or d2 is None:
-            return None
-        bigger = max(d1, d2)
-        if bigger == 0:
-            return None
-        return (1.0 - min(d1, d2) / bigger) * 100.0
-
-    @staticmethod
-    def _compute_stenosis_area(s_total: float | None, s_lumen: float | None) -> float | None:
-        if s_total is None or s_lumen is None:
-            return None
-        if s_total <= 0:
-            return None
-        return (s_total - s_lumen) / s_total * 100.0
-
     def _build_stenosis_diameter_overlay(self) -> str:
-        state = self._comparison_state
-        if state.kind != "stenosis_diameter" or not state.first_segment_done or state.segment2_mm is None:
-            return ""
-        d1 = state.segment1_mm if state.segment1_mm is not None else 0.0
-        d2 = state.segment2_mm if state.segment2_mm is not None else 0.0
-        if d1 == 0 and d2 == 0:
-            return ""
-        stenosis = self._compute_stenosis_diameter(d1, d2)
-        unit = self._length_display_unit
-        m1 = LinearMeasurement(
-            label="D1",
-            pixel_length=0,
-            millimeter_length=d1,
-            submillimeter=self._vessel_measurement_mode or self._tenth_mm_precision,
-        )
-        m2 = LinearMeasurement(
-            label="D2",
-            pixel_length=0,
-            millimeter_length=d2,
-            submillimeter=self._vessel_measurement_mode or self._tenth_mm_precision,
-        )
-        return tr(
-            "viewer.stenosis_d_result",
-            length1=inline_caliper_text(m1, length_unit=unit),
-            length2=inline_caliper_text(m2, length_unit=unit),
-            percent=f"{_fmt('vessel.stenosis_d', stenosis, '%')}%" if stenosis is not None else "—",
+        return build_stenosis_diameter_overlay(
+            self._comparison_state,
+            self._length_display_unit,
+            self._vessel_measurement_mode or self._tenth_mm_precision,
         )
 
     def _build_stenosis_area_overlay(self) -> str:
-        state = self._comparison_state
-        if state.kind != "stenosis_area" or not state.first_contour_done or state.contour2_area_cm2 is None:
-            return ""
-        s_total = state.contour1_area_cm2 if state.contour1_area_cm2 is not None else 0.0
-        s_lumen = state.contour2_area_cm2 if state.contour2_area_cm2 is not None else 0.0
-        if s_total == 0 and s_lumen == 0:
-            return ""
-        stenosis = self._compute_stenosis_area(s_total, s_lumen)
-        return tr(
-            "viewer.stenosis_a_result",
-            area_total=_fmt("planimeter.area", s_total, "cm²"),
-            area_lumen=_fmt("planimeter.area", s_lumen, "cm²"),
-            percent=f"{_fmt('vessel.stenosis_area', stenosis, '%')}%" if stenosis is not None else "—",
-        )
+        return build_stenosis_area_overlay(self._comparison_state)
 
     def _handle_stenosis_area_contour(self, contour: Contour) -> None:
-        state = self._comparison_state
-        if state.kind != "stenosis_area":
-            return
-        spacing, _ = self._effective_pixel_spacing()
-        if spacing is None or len(contour.points) < 3:
-            self._measurement_label.setText(tr("viewer.stenosis_a_need_calibration"))
-            return
-        from echo_personal_tool.domain.calculations.planimeter import closed_polygon_area_cm2
-
-        area_cm2 = closed_polygon_area_cm2(contour, spacing)
-        if area_cm2 is None or area_cm2 <= 0:
-            self._measurement_label.setText(tr("viewer.stenosis_a_invalid_contour"))
-            return
-        frame = state.frame_index
-        instance_uid = self.current_instance_uid() or ""
-        points = list(contour.points)
-        if not state.first_contour_done:
-            state.contour1_points = points
-            state.contour1_area_cm2 = area_cm2
-            s_key = ("S1", frame if (frame := state.frame_index) is not None else -1)
-            self._stored_linear_measurements[s_key] = LinearMeasurement(
-                label="S1",
-                pixel_length=0.0,
-                millimeter_length=area_cm2,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-            self._measurement_label.setText(tr("viewer.stenosis_a_second_start"))
-            self._render_persistent_linear_calipers()
-            self._emit_stored_linear_measurements()
-            self._refresh_frame_overlays()
-            saved = _ComparisonState(
-                kind=state.kind,
-                frame_index=state.frame_index,
-                contour1_points=state.contour1_points,
-                contour1_area_cm2=state.contour1_area_cm2,
-            )
-            self.start_generic_area_contour()
-            self._comparison_state = saved
-            return
-        state.contour2_points = points
-        state.contour2_area_cm2 = area_cm2
-        stenosis = self._compute_stenosis_area(state.contour1_area_cm2, area_cm2)
-        s2_key = ("S2", frame if frame is not None else -1)
-        self._stored_linear_measurements[s2_key] = LinearMeasurement(
-            label="S2",
-            pixel_length=0.0,
-            millimeter_length=area_cm2,
-            frame_index=frame,
-            sop_instance_uid=instance_uid,
-        )
-        if stenosis is not None:
-            pct_key = ("%S", frame if frame is not None else -1)
-            self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                label="%S",
-                pixel_length=0.0,
-                millimeter_length=stenosis,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-        self._comparison_state = _ComparisonState(
-            kind=state.kind,
-            frame_index=state.frame_index,
-            contour1_points=state.contour1_points,
-            contour1_area_cm2=state.contour1_area_cm2,
-            contour2_points=state.contour2_points,
-            contour2_area_cm2=state.contour2_area_cm2,
-        )
-        self._render_persistent_linear_calipers()
-        self._refresh_frame_overlays()
-        self._emit_stored_linear_measurements()
-        self._measurement_label.setText(
-            tr(
-                "viewer.stenosis_a_result",
-                area_total=_fmt("planimeter.area", state.contour1_area_cm2 or 0.0, "cm²"),
-                area_lumen=_fmt("planimeter.area", area_cm2, "cm²"),
-                percent=f"{_fmt('vessel.stenosis_area', stenosis, '%')}%" if stenosis is not None else "—",
-            )
-        )
+        self._compare_press_controller.handle_stenosis_area_contour(contour)
 
     def activate_generic_dist_caliper(self) -> str | None:
         """Start click-click caliper with the next DistN label; return label or None.
@@ -5206,8 +4838,15 @@ class ViewerWidget(QWidget):
         if contour.is_open_arc and contour.frame_index == current_frame:
             self._refresh_frame_overlays()
         elif is_planimeter_polygon(contour) and contour.frame_index == current_frame:
-            self._recalculate_percent_s()
-            self._recalculate_stenosis_area()
+            state = self._comparison_state
+            state.contour1_area_cm2, state.contour2_area_cm2 = recalculate_area_pair(
+                state.kind,
+                self._stored_linear_measurements,
+                self.contour_state.stored,
+                self._current_state,
+                state.frame_index,
+                self.current_instance_uid() or "",
+            )
             self._emit_stored_linear_measurements()
             self._refresh_frame_overlays()
 
@@ -5344,36 +4983,7 @@ class ViewerWidget(QWidget):
             self.append_frame_overlay(line)
 
     def _build_comparison_d_overlay(self) -> str:
-        state = self._comparison_state
-        if (
-            state.kind not in {"diameter", "ar_jet_diameter"}
-            or not state.first_segment_done
-            or state.segment2_mm is None
-        ):
-            return ""
-        l1 = state.segment1_mm if state.segment1_mm is not None else 0.0
-        l2 = state.segment2_mm if state.segment2_mm is not None else 0.0
-        if l1 == 0 and l2 == 0:
-            return ""
-        if state.kind == "ar_jet_diameter":
-            pct = (l1 / l2 * 100.0) if l2 > 0 else 0.0
-            label1, label2 = "AR Jet D1", "LVOTd"
-        else:
-            bigger = max(l1, l2)
-            smaller = min(l1, l2)
-            pct = (smaller / bigger * 100.0) if bigger > 0 else 0.0
-            label1, label2 = "D1", "D2"
-        unit = self._length_display_unit
-        m1 = LinearMeasurement(label=label1, pixel_length=0, millimeter_length=l1)
-        m2 = LinearMeasurement(label=label2, pixel_length=0, millimeter_length=l2)
-        return tr(
-            "viewer.ar_jet_dcmp_result" if state.kind == "ar_jet_diameter" else "viewer.dcmp_result",
-            label1=label1,
-            length1=inline_caliper_text(m1, length_unit=unit),
-            label2=label2,
-            length2=inline_caliper_text(m2, length_unit=unit),
-            percent_d=f"{_fmt('vessel.stenosis_d', pct, '%')}%",
-        )
+        return build_comparison_d_overlay(self._comparison_state, self._length_display_unit)
 
     def _refresh_lv_frame_overlay(self, *, extra_lines: tuple[str, ...] = ()) -> None:
         self._refresh_frame_overlays(extra_lines=extra_lines)
@@ -5840,113 +5450,7 @@ class ViewerWidget(QWidget):
         return True
 
     def _handle_diameter_compare_press(self, ev, *, stenosis: bool = False) -> bool:
-        if ev.button() != Qt.MouseButton.LeftButton:
-            return False
-        click: tuple[float, float] | None = None
-        if hasattr(ev, "scenePos"):
-            point = self._view.mapSceneToView(ev.scenePos())
-            if point is not None:
-                click = (float(point.x()), float(point.y()))
-        if click is None:
-            click = self._map_view_event(ev)
-        if click is None:
-            return False
-
-        state = self._comparison_state
-        frame = state.frame_index
-        is_stenosis = stenosis or state.kind == "stenosis_diameter"
-        is_ar_jet = state.kind == "ar_jet_diameter"
-        label1, label2, pct_label = compare_labels("ar_jet_diameter" if is_ar_jet else "diameter")
-        mode = "ar_jet" if is_ar_jet else "stenosis" if is_stenosis else "diameter"
-        click_end_key, second_start_key, second_end_key = DIAMETER_HINTS[mode]
-
-        if state.segment1_start is None:
-            state.segment1_start = click
-            self._update_linear_caliper_preview(click, click)
-            self._measurement_label.setText(tr(click_end_key))
-            return True
-
-        if state.segment1_end is None:
-            state.segment1_end = click
-            state.segment1_mm = self._compare_mm_length(label1, state.segment1_start, click)
-            key = (label1, frame if frame is not None else -1)
-            instance_uid = self.current_instance_uid() or ""
-            self._stored_linear_measurements[key] = LinearMeasurement(
-                label=label1,
-                pixel_length=math.hypot(click[0] - state.segment1_start[0], click[1] - state.segment1_start[1]),
-                millimeter_length=state.segment1_mm,
-                frame_index=frame,
-                start=state.segment1_start,
-                end=click,
-                sop_instance_uid=instance_uid,
-                submillimeter=self._vessel_measurement_mode or self._tenth_mm_precision,
-            )
-            self._render_persistent_linear_calipers()
-            self._refresh_frame_overlays()
-            self._emit_stored_linear_measurements()
-            self._linear_caliper_start = None
-            self._clear_linear_caliper_graphics()
-            self._linear_caliper_active = True
-            self._measurement_label.setText(tr(second_start_key))
-            return True
-
-        if state.segment2_start is None:
-            state.segment2_start = click
-            self._linear_caliper_start = click
-            self._update_linear_caliper_preview(click, click)
-            self._measurement_label.setText(tr(second_end_key))
-            return True
-
-        state.segment2_end = click
-        state.segment2_mm = self._compare_mm_length(label2, state.segment2_start, click)
-        key = (label2, frame if frame is not None else -1)
-        instance_uid = self.current_instance_uid() or ""
-        self._stored_linear_measurements[key] = LinearMeasurement(
-            label=label2,
-            pixel_length=math.hypot(click[0] - state.segment2_start[0], click[1] - state.segment2_start[1]),
-            millimeter_length=state.segment2_mm,
-            frame_index=frame,
-            start=state.segment2_start,
-            end=click,
-            sop_instance_uid=instance_uid,
-            submillimeter=self._vessel_measurement_mode or self._tenth_mm_precision,
-        )
-        if is_stenosis:
-            stenosis_pct = self._compute_stenosis_diameter(state.segment1_mm, state.segment2_mm)
-            if stenosis_pct is not None:
-                pct_key = ("%D", frame if frame is not None else -1)
-                self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                    label="%D",
-                    pixel_length=0.0,
-                    millimeter_length=stenosis_pct,
-                    frame_index=frame,
-                    sop_instance_uid=instance_uid,
-                )
-        else:
-            # The AR tool keeps jet / LVOT, the generic one smaller / larger.
-            pct_d = percent_d(state.kind, state.segment1_mm, state.segment2_mm)
-            if pct_d is not None:
-                pct_key = (pct_label, frame if frame is not None else -1)
-                self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                    label=pct_label,
-                    pixel_length=0.0,
-                    millimeter_length=pct_d,
-                    frame_index=frame,
-                    sop_instance_uid=instance_uid,
-                )
-        self._linear_caliper_start = None
-        self._clear_linear_caliper_graphics()
-        self._render_persistent_linear_calipers()
-        self._refresh_frame_overlays()
-        self._linear_caliper_active = False
-        self._emit_stored_linear_measurements()
-        if is_stenosis:
-            result_text = self._build_stenosis_diameter_overlay()
-        else:
-            result_text = self._build_comparison_d_overlay()
-        if result_text:
-            self._measurement_label.setText(result_text)
-        return True
+        return self._compare_press_controller.handle_diameter_press(ev, stenosis=stenosis)
 
     def _compare_mm_length(
         self,
@@ -5962,173 +5466,6 @@ class ViewerWidget(QWidget):
         if pixel_spacing is not None:
             return pixel_to_mm_length(pixel_length, angle_degrees, pixel_spacing)
         return pixel_length
-
-    def _recalculate_percent_d(self) -> None:
-        kind = self._comparison_state.kind
-        if kind not in {"diameter", "ar_jet_diameter"}:
-            return
-        first_label, second_label, pct_label = compare_labels(kind)
-        d1_mm, d2_mm, frame, instance_uid = stored_widths(self._stored_linear_measurements, first_label, second_label)
-        pct_d = percent_d(kind, d1_mm, d2_mm)
-        pct_key = (pct_label, frame if frame is not None else -1)
-        if pct_d is not None:
-            self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                label=pct_label,
-                pixel_length=0.0,
-                millimeter_length=pct_d,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-        elif pct_key in self._stored_linear_measurements:
-            del self._stored_linear_measurements[pct_key]
-
-    def _recalculate_percent_s(self) -> None:
-        state = self._comparison_state
-        if state.kind not in {"area", "ar_jet_area"}:
-            return
-        frame = state.frame_index
-        instance_uid = self.current_instance_uid() or ""
-        from echo_personal_tool.domain.calculations.planimeter import closed_polygon_area_cm2
-
-        # Recompute areas from the *actual* stored contours, not from the
-        # cached values in ``_comparison_state``.  The cached areas go stale
-        # as soon as the user drags/corrects a contour node — then %S would
-        # stop updating (the reported bug).  Reading from ``_stored_contours``
-        # mirrors what _recalculate_stenosis_area already does.
-        first_label, second_label, pct_label = compare_labels(state.kind)
-        area1: float | None = None
-        area2: float | None = None
-        for c in self.contour_state.stored:
-            if c.chamber.upper() not in {GENERIC_AREA_CHAMBER, GENERIC_VOLUME_CHAMBER}:
-                continue
-            if c.frame_index != frame:
-                continue
-            contour_spacing, contour_calibrated = spacing_for_points(self._current_state, c.points)
-            if contour_spacing is None or not contour_calibrated:
-                continue
-            a = closed_polygon_area_cm2(c, contour_spacing)
-            if a is None or a <= 0:
-                continue
-            if area1 is None:
-                area1 = a
-                s1_key = (first_label, frame if frame is not None else -1)
-                self._stored_linear_measurements[s1_key] = LinearMeasurement(
-                    label=first_label,
-                    pixel_length=0.0,
-                    millimeter_length=a,
-                    frame_index=frame,
-                    sop_instance_uid=instance_uid,
-                )
-            elif area2 is None:
-                area2 = a
-                s2_key = (second_label, frame if frame is not None else -1)
-                self._stored_linear_measurements[s2_key] = LinearMeasurement(
-                    label=second_label,
-                    pixel_length=0.0,
-                    millimeter_length=a,
-                    frame_index=frame,
-                    sop_instance_uid=instance_uid,
-                )
-        state.contour1_area_cm2 = area1
-        state.contour2_area_cm2 = area2
-        pct_s = self._compute_percent_s()
-        pct_key = (pct_label, frame if frame is not None else -1)
-        if pct_s is not None:
-            self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                label=pct_label,
-                pixel_length=0.0,
-                millimeter_length=pct_s,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-        elif pct_key in self._stored_linear_measurements:
-            del self._stored_linear_measurements[pct_key]
-
-    def _recalculate_stenosis_diameter(self) -> None:
-        if self._comparison_state.kind != "stenosis_diameter":
-            return
-        d1_mm: float | None = None
-        d2_mm: float | None = None
-        frame: int | None = None
-        instance_uid = ""
-        for key, m in self._stored_linear_measurements.items():
-            if isinstance(key, tuple) and key[0] in ("D1", "D2"):
-                if m.label == "D1":
-                    d1_mm = m.millimeter_length
-                    frame = m.frame_index
-                    instance_uid = m.sop_instance_uid
-                elif m.label == "D2":
-                    d2_mm = m.millimeter_length
-                    frame = m.frame_index
-                    instance_uid = m.sop_instance_uid
-        stenosis = self._compute_stenosis_diameter(d1_mm, d2_mm)
-        pct_key = ("%D", frame if frame is not None else -1)
-        if stenosis is not None:
-            self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                label="%D",
-                pixel_length=0.0,
-                millimeter_length=stenosis,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-        elif pct_key in self._stored_linear_measurements:
-            del self._stored_linear_measurements[pct_key]
-
-    def _recalculate_stenosis_area(self) -> None:
-        state = self._comparison_state
-        if state.kind != "stenosis_area":
-            return
-        frame = state.frame_index
-        instance_uid = self.current_instance_uid() or ""
-        from echo_personal_tool.domain.calculations.planimeter import closed_polygon_area_cm2
-
-        area1: float | None = None
-        area2: float | None = None
-        for c in self.contour_state.stored:
-            if c.chamber.upper() not in {GENERIC_AREA_CHAMBER, GENERIC_VOLUME_CHAMBER}:
-                continue
-            if c.frame_index != frame:
-                continue
-            contour_spacing, contour_calibrated = spacing_for_points(self._current_state, c.points)
-            if contour_spacing is None or not contour_calibrated:
-                continue
-            a = closed_polygon_area_cm2(c, contour_spacing)
-            if a is None or a <= 0:
-                continue
-            if area1 is None:
-                area1 = a
-                s1_key = ("S1", frame if frame is not None else -1)
-                self._stored_linear_measurements[s1_key] = LinearMeasurement(
-                    label="S1",
-                    pixel_length=0.0,
-                    millimeter_length=a,
-                    frame_index=frame,
-                    sop_instance_uid=instance_uid,
-                )
-            elif area2 is None:
-                area2 = a
-                s2_key = ("S2", frame if frame is not None else -1)
-                self._stored_linear_measurements[s2_key] = LinearMeasurement(
-                    label="S2",
-                    pixel_length=0.0,
-                    millimeter_length=a,
-                    frame_index=frame,
-                    sop_instance_uid=instance_uid,
-                )
-        state.contour1_area_cm2 = area1
-        state.contour2_area_cm2 = area2
-        stenosis = self._compute_stenosis_area(area1, area2)
-        pct_key = ("%S", frame if frame is not None else -1)
-        if stenosis is not None:
-            self._stored_linear_measurements[pct_key] = LinearMeasurement(
-                label="%S",
-                pixel_length=0.0,
-                millimeter_length=stenosis,
-                frame_index=frame,
-                sop_instance_uid=instance_uid,
-            )
-        elif pct_key in self._stored_linear_measurements:
-            del self._stored_linear_measurements[pct_key]
 
     def _constrain_linear_endpoint(
         self,
@@ -6442,6 +5779,8 @@ class ViewerWidget(QWidget):
         #: ``viewer.keyboard_dispatch.KeyboardDispatcher``; the widget keeps
         #: only the Qt overrides as delegates.
         self._keyboard_dispatcher = KeyboardDispatcher(self)
+        #: Two-step comparison-tool workflows (``viewer.compare_press``).
+        self._compare_press_controller = ComparisonPressController(self)
 
     def set_last_segment_roi_provider(
         self,
@@ -6858,8 +6197,8 @@ class ViewerWidget(QWidget):
             measurement=updated,
         )
         self._measurement_label.setText(updated.display_text(length_unit=self._length_display_unit))
-        self._recalculate_percent_d()
-        self._recalculate_stenosis_diameter()
+        recalculate_percent_d(self._comparison_state.kind, self._stored_linear_measurements)
+        recalculate_stenosis_diameter(self._comparison_state.kind, self._stored_linear_measurements)
         self._update_results_overlay_for_caliper_drag(updated)
 
     def _finish_caliper_node_drag(self, *, cancel: bool = False) -> None:
