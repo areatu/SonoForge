@@ -231,6 +231,7 @@ from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotat
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
+from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool, clear_crosshair
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
 from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
 from echo_personal_tool.presentation.viewer.wheel_navigation import handle_wheel
@@ -2295,10 +2296,7 @@ class ViewerWidget(QWidget):
             self._view.addItem(self._crosshair_v_item)
 
     def _clear_crosshair(self) -> None:
-        if self._crosshair_h_item is not None:
-            self._crosshair_h_item.setData([], [])
-        if self._crosshair_v_item is not None:
-            self._crosshair_v_item.setData([], [])
+        clear_crosshair(self)
 
     def _update_measurement_crosshair(self, x: float, y: float) -> None:
         self._last_view_cursor_xy = (float(x), float(y))
@@ -3083,37 +3081,7 @@ class ViewerWidget(QWidget):
         return start_armed_next(self, force=force)
 
     def cancel_active_tool(self) -> None:
-        # A tool switch must not leave the previous tool's prompt in the strip
-        # (e.g. the Doppler "AV VTI" hint sticking after selecting a contour).
-        if self.zoom.loupe_active:
-            self.set_zoom_loupe_active(False)
-        self._armed_next_chain.clear()
-        self.dismiss_label_picker()
-        self.set_hint("")
-        if self._caliper_drag_active:
-            self._finish_caliper_node_drag(cancel=True)
-            return
-        if self.mmode.cancel_roi_step():
-            self._clear_crosshair()
-            return
-        if self.doppler.cancel_calibration_step():
-            return
-        if self.doppler.cancel_active_tool():
-            return
-        if self._active_contour_item is not None or self.contour_state.mode_active:
-            # A contour mode armed but *not yet drawn* (no node placed) used to
-            # survive Esc: the drawing item was None, so every branch fell
-            # through and the mode stayed on, leaving the «Контур» button lit
-            # forever (item 3 of the 2026-10-23 list).
-            self._clear_active_contour_drawing()
-            return
-        if self._calibration_active:
-            self._clear_calibration_caliper()
-            self._clear_crosshair()
-            return
-        self._clear_linear_caliper()
-        self._clear_crosshair()
-        self._comparison_state = _ComparisonState()
+        cancel_active_tool(self)
 
     def contours(self) -> list[Contour]:
         return list(self.contour_state.stored)
