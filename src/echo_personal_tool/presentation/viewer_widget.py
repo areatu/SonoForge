@@ -233,6 +233,7 @@ from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
 from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
+from echo_personal_tool.presentation.viewer.wheel_navigation import handle_wheel
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
 from echo_personal_tool.presentation.viewer_measurement_helpers import (
@@ -3316,42 +3317,7 @@ class ViewerWidget(QWidget):
         self.transport.set_scroll_debounce_ms(ms)
 
     def _handle_wheel(self, ev) -> bool:
-        _wt0 = time.perf_counter() if _FREEZE_DIAG else 0
-        if self._current_state is None:
-            return False
-        if hasattr(ev, "angleDelta"):
-            delta_y = ev.angleDelta().y()
-        elif hasattr(ev, "delta"):
-            delta_y = ev.delta()
-        else:
-            return False
-        if delta_y == 0:
-            return False
-
-        # Ctrl+Scroll → zoom
-        modifiers = ev.modifiers() if hasattr(ev, "modifiers") else Qt.KeyboardModifier.NoModifier
-        if modifiers & Qt.KeyboardModifier.ControlModifier:
-            return self.zoom.handle_ctrl_wheel(ev, delta_y)
-
-        # Plain scroll → frame navigation
-        if self._current_state.total_frames <= 1:
-            return False
-        step = -1 if delta_y > 0 else 1
-        pending = self.transport.pending_scroll_index
-        current = pending if pending is not None else self._current_state.current_frame_index
-        total = self._current_state.total_frames
-        new_index = (current + step) % total
-        if new_index == current:
-            return False
-        ev.accept()
-        if _FREEZE_DIAG and _diag_log:
-            _diag_log.warning(
-                "[wheel] new_idx=%d elapsed=%.3fms",
-                new_index,
-                (time.perf_counter() - _wt0) * 1000,
-            )
-        self.transport.queue_scroll(new_index)
-        return True
+        return handle_wheel(self, ev)
 
     def zoom_around(self, mx: float, my: float, factor: float) -> bool:
         """Show the frame at *factor*, keeping the scene point under (mx, my) fixed."""

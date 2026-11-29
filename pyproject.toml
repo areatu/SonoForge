@@ -328,6 +328,7 @@ files = [
     "src/echo_personal_tool/presentation/viewer/target_boundary.py",
     "src/echo_personal_tool/presentation/viewer/transport.py",
     "src/echo_personal_tool/presentation/viewer/vessel_tools.py",
+    "src/echo_personal_tool/presentation/viewer/wheel_navigation.py",
     "src/echo_personal_tool/presentation/viewer/zoom.py",
     "src/echo_personal_tool/presentation/viewer_clip_context.py",
     "src/echo_personal_tool/presentation/viewer_column.py",

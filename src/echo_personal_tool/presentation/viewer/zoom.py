@@ -5,8 +5,8 @@
 state.  It receives the live frame, the graphics view and the ViewBox through a
 narrow port; it never stores a ``ViewerState`` and emits no signals.
 
-Frame-wheel navigation deliberately stays in ``ViewerWidget._handle_wheel``:
-that is document navigation, not a viewport concern.
+Frame-wheel navigation is document navigation, not a viewport concern: it
+lives in :mod:`~echo_personal_tool.presentation.viewer.wheel_navigation`.
 """
 
 from __future__ import annotations
