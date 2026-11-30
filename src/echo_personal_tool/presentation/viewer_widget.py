@@ -191,6 +191,10 @@ from echo_personal_tool.presentation.viewer.drag_overlay import (
     cancel_contour_drag,
     end_drag_overlay,
 )
+from echo_personal_tool.presentation.viewer.drag_paint import (
+    drag_contour_point,
+    flush_drag_paint,
+)
 from echo_personal_tool.presentation.viewer.drag_session import (
     clear_drag_session,
     locked_drag_weights,
@@ -2596,21 +2600,7 @@ class ViewerWidget(QWidget):
         cancel_contour_drag(self)
 
     def _flush_drag_paint(self) -> None:
-        scene = self._view.scene()
-        if scene is not None:
-            scene.update()
-        if self._drag_overlay_contour_index is not None:
-            contour_index = self._drag_overlay_contour_index
-            if 0 <= contour_index < len(self._contour_items):
-                self._contour_items[contour_index].update()
-            if 0 <= contour_index < len(self._contour_nodes):
-                for node in self._contour_nodes[contour_index]:
-                    node.update()
-        self._view.update()
-        self._graphics.update()
-        viewport = self._graphics.viewport()
-        if viewport is not None:
-            viewport.update()
+        flush_drag_paint(self)
 
     def _drag_contour_point(
         self,
@@ -2619,15 +2609,7 @@ class ViewerWidget(QWidget):
         x: float,
         y: float,
     ) -> None:
-        """Programmatic drag step (used by unit tests)."""
-        if self._drag_session is None or self._drag_session[0] != contour_index:
-            self._begin_contour_node_drag(contour_index, point_index, x, y)
-        self._apply_rbf_drag_step(
-            contour_index,
-            x,
-            y,
-            grab_index=point_index,
-        )
+        drag_contour_point(self, contour_index, point_index, x, y)
 
     def _finalize_contour_point_drag(
         self,
