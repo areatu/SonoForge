@@ -183,6 +183,7 @@ from echo_personal_tool.presentation.viewer.drawing_preview import (
 )
 from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardial_contours
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
+from echo_personal_tool.presentation.viewer.frame_display import show_frame
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.frame_overlays import refresh_frame_overlays
 from echo_personal_tool.presentation.viewer.ghost_overlay import render_ghost_overlay
@@ -1393,77 +1394,7 @@ class ViewerWidget(QWidget):
     @_prof
     def show_frame(self, pixels: np.ndarray) -> None:
         """Render a 2D grayscale (H, W) or color BGR (H, W, 3) array."""
-        self._vessel_sensitivity.hide()
-        frame = np.asarray(pixels)
-        frame = self._phi_filter.apply(frame, self._phi_mask_source_path())
-        media_format = (
-            self._current_state.instance.media_format
-            if self._current_state is not None and self._current_state.instance is not None
-            else None
-        )
-        # Cache display mode per INSTANCE (file), not per frame.
-        instance_uid = None
-        if self._current_state is not None and self._current_state.instance is not None:
-            instance_uid = self._current_state.instance.sop_instance_uid
-        instance_key = instance_uid or id(frame)
-        if self._pixel_pool.frame_confirms_color(instance_key, frame):
-            self._is_color_frame, self._window_level_enabled = True, False
-            self._pixel_pool.display_mode_key = instance_key
-        elif self._pixel_pool.display_mode_key != instance_key:
-            self._is_color_frame, self._window_level_enabled = self._pixel_pool.resolve_display_mode(frame)
-            self._pixel_pool.display_mode_key = instance_key
-            # Invalidate cached levels when switching to a new file/instance
-            self.display.invalidate_cached_levels()
-        channel_order = "rgb" if media_format == "dicom" else "bgr"
-        self._current_frame = to_grayscale_array(frame)
-        if self._despeckle_enabled:
-            from echo_personal_tool.imaging.display import despeckle_frame
-
-            self._current_frame = despeckle_frame(self._current_frame)
-
-        if self._color_display_active:
-            self._color_source_rgb = to_display_rgb(frame, channel_order=channel_order)
-            self._image_item.setImage(self._color_source_rgb, autoLevels=False)
-            if self._window_level_enabled:
-                self.display.update_levels()
-            else:
-                self._image_item.setLevels((0, 255))
-        else:
-            self._color_source_rgb = None
-            gray = self._current_frame
-            self._image_item.setImage(gray, autoLevels=False)
-            if self._window_level_enabled:
-                self.display.update_levels()
-            else:
-                vmin = float(gray.min()) if gray.size else 0.0
-                vmax = float(gray.max()) if gray.size else 255.0
-                if vmin == vmax:
-                    vmax = vmin + 1.0
-                self._image_item.setLevels((vmin, vmax))
-            new_path = (
-                Path(self._current_state.instance.path)
-                if self._current_state and self._current_state.instance and self._current_state.instance.path
-                else None
-            )
-            self.display.set_current_path(new_path)
-        self.display.set_enabled(self._window_level_enabled)
-        if self._current_frame is not None:
-            height, width = self._current_frame.shape[:2]
-            self._view.setRange(xRange=(0, width), yRange=(0, height), padding=0)
-            self._refresh_frame_panel_layout()
-            self.doppler.configure_axis_for_frame()
-            self._invalidate_edge_map_cache()
-            if self.mmode.line_item is not None and self.mmode.line_item.is_complete:
-                start, end = self.mmode.line_item.get_endpoints()
-                # Convert view coords (invertY=True) to image coords (Y=0 at top)
-                h = self._current_frame.shape[0]
-                start_img = (start[0], h - start[1])
-                end_img = (end[0], h - end[1])
-                col = extract_mmode_column(self._current_frame, start_img, end_img, num_samples=256)
-                frame_idx = self._current_state.current_frame_index if self._current_state else 0
-                self.mmode_column_ready.emit(col, frame_idx)
-        self._update_debug_overlay()
-        self.zoom.apply_mode()
+        show_frame(self, pixels)
 
     def cycle_zoom_mode(self) -> None:
         self.zoom.cycle_mode()
