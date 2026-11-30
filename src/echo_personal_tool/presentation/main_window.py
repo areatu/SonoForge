@@ -3107,7 +3107,12 @@ class MainWindow(QMainWindow):
             self._applying_preferences = False
 
     def _apply_user_preferences_inner(self, preferences: UserPreferences) -> None:
-        apply_user_preferences_inner(self, preferences)
+        apply_user_preferences_inner(
+            self,
+            preferences,
+            save_user_preferences=save_user_preferences,
+            apply_clinical_theme=apply_clinical_theme,
+        )
 
     def _apply_tool_button_gates(self, preferences: UserPreferences) -> None:
         """Hide the experimental buttons the settings keep off (item 5).

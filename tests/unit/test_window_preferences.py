@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from echo_personal_tool.presentation import main_window
 from echo_personal_tool.presentation.window import preferences
 
 pytestmark = pytest.mark.gui
@@ -178,7 +179,12 @@ def test_the_effective_preferences_object_is_what_gets_stored() -> None:
     w = FakeWindow()
     effective = _prefs(language="en")
     w._presenter.intercept_preferences = lambda _p: effective
-    preferences.apply_user_preferences_inner(w, _prefs())
+    preferences.apply_user_preferences_inner(
+        w,
+        _prefs(),
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert w._user_preferences is effective
 
 
@@ -191,7 +197,12 @@ def test_a_refused_single_tab_mode_restores_tabs_and_persists(monkeypatch) -> No
         _recorder(saved, "save_user_preferences"),
     )
     prefs = _prefs(tabs_enabled=False)
-    preferences.apply_user_preferences_inner(w, prefs)
+    preferences.apply_user_preferences_inner(
+        w,
+        prefs,
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert prefs.tabs_enabled is True
     assert len(saved) == 1
     assert w._user_preferences.tabs_enabled is True
@@ -204,13 +215,23 @@ def test_a_successful_single_tab_switch_does_not_persist(monkeypatch) -> None:
         "echo_personal_tool.presentation.main_window.save_user_preferences",
         _recorder(saved, "save_user_preferences"),
     )
-    preferences.apply_user_preferences_inner(w, _prefs(tabs_enabled=False))
+    preferences.apply_user_preferences_inner(
+        w,
+        _prefs(tabs_enabled=False),
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert saved == []
 
 
 def test_overlay_positions_reset_without_the_custom_position() -> None:
     w = FakeWindow()
-    preferences.apply_user_preferences_inner(w, _prefs(results_overlay_custom_position=False))
+    preferences.apply_user_preferences_inner(
+        w,
+        _prefs(results_overlay_custom_position=False),
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert w._instance_overlay_positions == {}
     assert w._study_overlay_positions == {}
     assert w._last_overlay_position is None
@@ -219,7 +240,12 @@ def test_overlay_positions_reset_without_the_custom_position() -> None:
 
 def test_overlay_positions_survive_with_the_custom_position() -> None:
     w = FakeWindow()
-    preferences.apply_user_preferences_inner(w, _prefs(results_overlay_custom_position=True))
+    preferences.apply_user_preferences_inner(
+        w,
+        _prefs(results_overlay_custom_position=True),
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert w._instance_overlay_positions == {"uid-1": (5, 5)}
     assert w._last_overlay_position == (5, 5)
 
@@ -231,7 +257,12 @@ def test_the_language_is_switched_before_the_ui_rebuild(monkeypatch) -> None:
         _recorder(languages, "set_language"),
     )
     w = FakeWindow()
-    preferences.apply_user_preferences_inner(w, _prefs(language="en"))
+    preferences.apply_user_preferences_inner(
+        w,
+        _prefs(language="en"),
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert languages == [("set_language", ("en",), {})]
     strip = [entry[0] for entry in w.log]
     assert strip.index("refresh_strip") > 0
@@ -245,17 +276,37 @@ def test_the_theme_pass_runs_once_and_is_cached(monkeypatch) -> None:
     )
     w = FakeWindow()
     prefs = _prefs(ui_font_size=15, theme_mode="light", accent_palette="amber")
-    preferences.apply_user_preferences_inner(w, prefs)
+    preferences.apply_user_preferences_inner(
+        w,
+        prefs,
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert len(themes) == 1
-    preferences.apply_user_preferences_inner(w, prefs)
+    preferences.apply_user_preferences_inner(
+        w,
+        prefs,
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert len(themes) == 1  # same theme key → skipped
-    preferences.apply_user_preferences_inner(w, _prefs(ui_font_size=17))
+    preferences.apply_user_preferences_inner(
+        w,
+        _prefs(ui_font_size=17),
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert len(themes) == 2
 
 
 def test_a_changed_native_frame_flag_reapplies_the_window_mode() -> None:
     w = FakeWindow()
-    preferences.apply_user_preferences_inner(w, _prefs(native_window_frame=True))
+    preferences.apply_user_preferences_inner(
+        w,
+        _prefs(native_window_frame=True),
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert ("apply_window_frame_mode", (True,), {}) in w.log
     assert w._last_native_frame_applied is True
 
@@ -263,14 +314,24 @@ def test_a_changed_native_frame_flag_reapplies_the_window_mode() -> None:
 def test_an_unchanged_native_frame_flag_is_skipped() -> None:
     w = FakeWindow()
     w._last_native_frame_applied = False
-    preferences.apply_user_preferences_inner(w, _prefs(native_window_frame=False))
+    preferences.apply_user_preferences_inner(
+        w,
+        _prefs(native_window_frame=False),
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert ("apply_window_frame_mode", (False,), {}) not in w.log
 
 
 def test_a_non_native_frame_installs_the_win32_chrome() -> None:
     w = FakeWindow()
     w.is_native_window_frame = lambda: False
-    preferences.apply_user_preferences_inner(w, _prefs())
+    preferences.apply_user_preferences_inner(
+        w,
+        _prefs(),
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert ("install_win32_chrome", (), {}) in w.log
 
 
@@ -282,7 +343,12 @@ def test_the_viewer_setters_follow_the_preferences() -> None:
         lv_contour_input="apex",
         atrial_contour_input="septal",
     )
-    preferences.apply_user_preferences_inner(w, prefs)
+    preferences.apply_user_preferences_inner(
+        w,
+        prefs,
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert ("viewer_magnetic", (False,), {}) in w.log
     assert ("viewer_area_mode", ("trace",), {}) in w.log
     assert ("viewer_lv_input", ("apex",), {}) in w.log
@@ -295,7 +361,12 @@ def test_the_final_pass_syncs_overlays_persistence_and_recents() -> None:
     stored = _prefs()
     effective = _prefs()
     w._presenter.intercept_preferences = lambda _p: effective
-    preferences.apply_user_preferences_inner(w, stored)
+    preferences.apply_user_preferences_inner(
+        w,
+        stored,
+        save_user_preferences=main_window.save_user_preferences,
+        apply_clinical_theme=main_window.apply_clinical_theme,
+    )
     assert ("sync_results_overlay", ("SNAPSHOT",), {}) in w.log
     assert ("sync_persistence", (stored, effective), {}) in w.log
     assert ("refresh_recents", (), {}) in w.log

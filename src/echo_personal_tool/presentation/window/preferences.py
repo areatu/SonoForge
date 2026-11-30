@@ -5,9 +5,10 @@ presenter may overlay the projector preset, the profile constraints are
 enforced, single-tab mode can force tabs back on (persisting the
 fallback), the layout, shortcuts, start page, language, fonts, theme,
 chrome, icon tinting, tool-panel rebuild and the viewer setters all
-follow.  ``apply_clinical_theme`` and ``save_user_preferences`` stay
-module-level names of ``presentation.main_window`` and are resolved at
-call time so the historical patch points keep working.
+follow.  ``apply_clinical_theme`` and ``save_user_preferences`` are injected by
+the delegate from the ``presentation.main_window`` module namespace at
+call time, so the historical patch points keep working without a static
+back-reference to the shell module.
 """
 
 from __future__ import annotations
@@ -22,7 +23,13 @@ from echo_personal_tool.keyboard_shortcuts import configure_shortcuts
 from echo_personal_tool.resources.bundled_fonts import ui_font
 
 
-def apply_user_preferences_inner(w: Any, preferences: UserPreferences) -> None:
+def apply_user_preferences_inner(
+    w: Any,
+    preferences: UserPreferences,
+    *,
+    save_user_preferences,
+    apply_clinical_theme,
+) -> None:
     # Presenter mode may overlay the projector preset: the caller's
     # object is kept as the base, the effective copy is applied.
     stored = preferences  # the object the settings dialog already persisted
@@ -32,9 +39,7 @@ def apply_user_preferences_inner(w: Any, preferences: UserPreferences) -> None:
         # The dialog persists before on_apply. Cancel/failure must restore
         # both the runtime flag and QSettings, without undoing other settings.
         stored.tabs_enabled = preferences.tabs_enabled = True
-        from echo_personal_tool.presentation import main_window as _mw
-
-        _mw.save_user_preferences(stored)
+        save_user_preferences(stored)
     w._user_preferences = preferences
     configure_shortcuts(preferences.shortcut_overrides_json)
     w._apply_layout_preferences(preferences)
@@ -74,9 +79,7 @@ def apply_user_preferences_inner(w: Any, preferences: UserPreferences) -> None:
     theme_key = (preferences.ui_font_size, preferences.theme_mode, preferences.accent_palette)
     if theme_key != getattr(w, "_applied_theme_key", None):
         w._applied_theme_key = theme_key
-        from echo_personal_tool.presentation import main_window as _mw
-
-        _mw.apply_clinical_theme(
+        apply_clinical_theme(
             font_size=preferences.ui_font_size,
             theme=preferences.theme_mode,
             accent_palette=preferences.accent_palette,
