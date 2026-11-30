@@ -76,7 +76,6 @@ from echo_personal_tool.domain.services.mbs_lite_service import (  # noqa: F401 
 )
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
-from echo_personal_tool.presentation.calibration_snap import snap_y_to_nearest_tick
 from echo_personal_tool.presentation.ecg_strip_widget import EcgStripWidget
 from echo_personal_tool.presentation.loop_controls import LoopControls, attach_loop_controls
 from echo_personal_tool.presentation.magnifier_cursor import magnifier_cursor
@@ -289,6 +288,7 @@ from echo_personal_tool.presentation.viewer.overlay_labels import (
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool
 from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
+from echo_personal_tool.presentation.viewer.scene_mouse import handle_scene_mouse_moved
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController, show_speckle_result
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
@@ -777,89 +777,7 @@ class ViewerWidget(QWidget):
         self._selected_caliper_key: tuple[str, int] | None = None
 
     def _on_scene_mouse_moved(self, scene_pos) -> None:
-        mapped = self._view.mapSceneToView(scene_pos)
-        if mapped is not None:
-            self._update_measurement_crosshair(float(mapped.x()), float(mapped.y()))
-        self._update_magnifier_loupe(scene_pos)
-        if mapped is not None:
-            self.doppler.update_interval_preview(float(mapped.x()))
-        if self._calibration_active:
-            if mapped is not None and self._current_frame is not None:
-                if self._calibration_kind == "mmode_time":
-                    width = self._current_frame.shape[1]
-                    current_x = max(0.0, min(float(mapped.x()), float(width - 1)))
-                    if self.mmode.time_start_x is None:
-                        y = max(0.0, min(float(mapped.y()), float(self._current_frame.shape[0] - 1)))
-                        self._update_mmode_time_preview(current_x, current_x, y)
-                    else:
-                        start_x = float(self.mmode.time_start_x)
-                        y = self._calibration_start_y if self._calibration_start_y is not None else float(mapped.y())
-                        self._update_mmode_time_preview(start_x, current_x, y)
-                    return
-                height = self._current_frame.shape[0]
-                raw_y = max(0.0, min(float(mapped.y()), float(height - 1)))
-                if self._calibration_kind == "doppler_velocity" and self.doppler.grid_line_positions:
-                    tick_positions = self.doppler.grid_line_positions
-                else:
-                    tick_positions = self._depth_tick_y_positions
-                snapped_y = snap_y_to_nearest_tick(
-                    raw_y, tick_positions, radius_px=self._calibration_tick_snap_radius_px
-                )
-                if self._calibration_start_y is not None:
-                    self._update_calibration_preview(self._calibration_start_y, snapped_y)
-                    self._update_calibration_horizontal_guides(snapped_y)
-                else:
-                    self._update_calibration_preview(snapped_y, snapped_y)
-                    self._update_calibration_horizontal_guides(snapped_y)
-            return
-        if self._linear_caliper_active and self._linear_caliper_start is not None:
-            if mapped is not None:
-                end = (float(mapped.x()), float(mapped.y()))
-                if self._linear_caliper_start is not None:
-                    if self._comparison_state.kind:
-                        end = self._constrain_linear_endpoint(self._linear_caliper_start, end, label="Dx")
-                    else:
-                        end = self._constrain_linear_endpoint(self._linear_caliper_start, end)
-                self._update_linear_caliper_preview(self._linear_caliper_start, end)
-                self._update_linear_caliper_label_preview(self._linear_caliper_start, end)
-            return
-        if self._caliper_drag_active and QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
-            if mapped is not None:
-                self._apply_caliper_node_drag(float(mapped.x()), float(mapped.y()))
-            return
-        if (
-            self.contour_state.freehand_recording
-            and self.contour_state.mode_active
-            and QApplication.mouseButtons() & Qt.MouseButton.LeftButton
-        ):
-            if mapped is not None:
-                pt = (float(mapped.x()), float(mapped.y()))
-                if (
-                    not self.contour_state.freehand_points
-                    or self._distance(self.contour_state.freehand_points[-1], pt) > 8.0
-                ):
-                    self.contour_state.freehand_points.append(pt)
-                    if len(self.contour_state.freehand_points) > 200:
-                        self.contour_state.freehand_points = self.contour_state.freehand_points[::2]
-                    self._update_freehand_preview()
-            return
-        if self._contour_editing_blocked():
-            self._clear_contour_hover()
-            return
-        if self._drag_session is not None:
-            if QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
-                if mapped is not None:
-                    contour_index, _, _, grab_index, _ = self._drag_session
-                    self._apply_rbf_drag_step(
-                        contour_index,
-                        float(mapped.x()),
-                        float(mapped.y()),
-                        grab_index=grab_index,
-                    )
-            return
-        if mapped is None:
-            return
-        self._update_contour_hover((float(mapped.x()), float(mapped.y())))
+        handle_scene_mouse_moved(self, scene_pos)
 
     def showEvent(self, event) -> None:
         # Z must reach the loupe even when focus sits on the gallery or the tool panel.
