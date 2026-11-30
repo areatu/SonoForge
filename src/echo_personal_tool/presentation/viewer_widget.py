@@ -20,7 +20,6 @@ from PySide6.QtGui import QCursor, QKeyEvent, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsView,
-    QInputDialog,
     QLabel,
     QMenu,
     QMessageBox,  # noqa: F401  # ISSSONO-keep
@@ -35,9 +34,6 @@ from echo_personal_tool.application.contour_calibration import spacing_for_point
 from echo_personal_tool.application.diagnostics import log_boundary_failure
 from echo_personal_tool.application.diagnostics import profiled as _prof
 from echo_personal_tool.application.dicom_io import (
-    load_samsung_tick_calibration,
-    read_ecg_waveform,
-    try_parse_dicom_doppler_calibration,
     try_parse_dicom_frame_panels,
 )
 from echo_personal_tool.application.localization import tr, tr_plural
@@ -62,9 +58,6 @@ from echo_personal_tool.domain.models.linear_measurement import (
     pixel_to_mm_length,
 )
 from echo_personal_tool.domain.models.viewer_state import ViewerState
-from echo_personal_tool.domain.services.auto_doppler_velocity_calibration import (
-    try_auto_doppler_velocity_calibration,
-)
 from echo_personal_tool.domain.services.cine_phase_timeline import (
     PhaseTimeline,
 )
@@ -99,7 +92,6 @@ from echo_personal_tool.keyboard_shortcuts import shortcut_label
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
 from echo_personal_tool.presentation.calibration_snap import snap_y_to_nearest_tick
-from echo_personal_tool.presentation.doppler_overlay import DopplerOverlayTools
 from echo_personal_tool.presentation.ecg_strip_widget import EcgStripWidget
 from echo_personal_tool.presentation.loop_controls import LoopControls, attach_loop_controls
 from echo_personal_tool.presentation.magnifier_cursor import magnifier_cursor
@@ -252,6 +244,7 @@ from echo_personal_tool.presentation.viewer.overlay_controller import (
 )
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
+from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool, clear_crosshair
@@ -2023,53 +2016,7 @@ class ViewerWidget(QWidget):
 
     def _build_doppler_port(self) -> DopplerViewerPort:
         """Late-bound access the Doppler controller needs (issue 420)."""
-        return DopplerViewerPort(
-            frame=lambda: self._current_frame,
-            instance_metadata=lambda: self._current_instance_metadata(),
-            instance_uid=lambda: self.current_instance_uid(),
-            frame_index=lambda: self._current_frame_index(),
-            contour_frame_index=lambda: self._contour_frame_index(),
-            resolve_panels=lambda: self._resolve_frame_panels(),
-            vendor_panels=lambda: (
-                self._frame_panel_layout
-                if self._frame_panels_from_dicom and self._frame_panel_layout is not None
-                else None
-            ),
-            dicom_doppler_panel=lambda: (
-                self._frame_panel_layout.doppler
-                if self._frame_panels_from_dicom and self._frame_panel_layout is not None
-                else None
-            ),
-            syncing=lambda: self._syncing_state,
-            calibration_active=lambda: self._calibration_active,
-            calibration_kind=lambda: self._calibration_kind,
-            vessel_measurement_mode=lambda: self._vessel_measurement_mode,
-            tick_snap_enabled=lambda: self._calibration_tick_snap_enabled,
-            tick_snap_radius_px=lambda: self._calibration_tick_snap_radius_px,
-            last_cursor_xy=lambda: self._last_view_cursor_xy,
-            create_overlay=lambda: DopplerOverlayTools(self._view, self),
-            map_event=lambda ev: self._map_view_event(ev),
-            cancel_tool=lambda: self.cancel_active_tool(),
-            clear_calibration_caliper=lambda: self._clear_calibration_caliper(),
-            clear_active_contour=lambda: self._clear_active_contour_drawing(),
-            arm_velocity_calibration=self._arm_doppler_velocity_calibration,
-            ensure_crosshair_graphics=lambda: self._ensure_crosshair_graphics(),
-            load_ecg_strip=lambda: self._load_ecg_for_strip(),
-            show_message=self._show_doppler_message,
-            set_hint=lambda text: self.set_hint(text),
-            ask_double=lambda title, prompt, value, low, high, decimals: QInputDialog.getDouble(
-                self, title, prompt, value, low, high, decimals
-            ),
-            on_trace_committed=self._on_doppler_trace_committed,
-            parse_dicom_calibration=lambda path, *, kind, frame: try_parse_dicom_doppler_calibration(
-                path, kind=kind, frame=frame
-            ),
-            auto_detect_velocity=lambda frame, *, roi, baseline_y, kind: try_auto_doppler_velocity_calibration(
-                frame, roi=roi, baseline_y=baseline_y, kind=kind
-            ),
-            load_tick_calibration=lambda: load_samsung_tick_calibration(),
-            read_ecg=lambda path: read_ecg_waveform(path),
-        )
+        return build_doppler_port(self)
 
     def _arm_doppler_velocity_calibration(self, x: float, start_y: float | None) -> None:
         self._calibration_kind = "doppler_velocity"
@@ -2084,27 +2031,7 @@ class ViewerWidget(QWidget):
 
     def _build_mmode_port(self) -> MModeViewerPort:
         """Late-bound access the M-mode controller needs (issue 479)."""
-        return MModeViewerPort(
-            frame=lambda: self._current_frame,
-            frame_time_ms=lambda: self._current_state.frame_time_ms if self._current_state is not None else None,
-            resolve_panels=lambda: self._resolve_frame_panels(),
-            syncing=lambda: self._syncing_state,
-            view=lambda: self._view,
-            map_event=lambda ev: self._map_view_event(ev),
-            cancel_tool=lambda: self.cancel_active_tool(),
-            clear_calibration_caliper=lambda: self._clear_calibration_caliper(),
-            arm_calibration=self._arm_mmode_calibration,
-            show_message=lambda text: self._measurement_label.setText(text),
-            unset_cursor=lambda: self.unsetCursor(),
-            apply_viewport_cursor=lambda: self._apply_viewport_cursor(),
-            ask_double=lambda title, prompt, value, low, high, decimals: QInputDialog.getDouble(
-                self, title, prompt, value, low, high, decimals
-            ),
-            start_linear_caliper_for=lambda label: self.start_linear_caliper_for(label),
-            start_linear_caliper_sequence=lambda labels: self.start_linear_caliper_sequence(labels),
-            add_vertical_labels=lambda labels: self._vertical_caliper_labels.update(labels),
-            remove_vertical_labels=lambda labels: self._vertical_caliper_labels.difference_update(labels),
-        )
+        return build_mmode_port(self)
 
     def _arm_mmode_calibration(self, kind: MModeCalibrationKind, x: float | None) -> None:
         """Arm the generic calibration caliper for an M-mode step (x: depth caliper column)."""
