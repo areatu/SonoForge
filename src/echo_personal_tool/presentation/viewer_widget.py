@@ -269,7 +269,7 @@ from echo_personal_tool.presentation.viewer.ports import build_doppler_port, bui
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
-from echo_personal_tool.presentation.viewer.transport import ViewerTransport
+from echo_personal_tool.presentation.viewer.transport import ViewerTransport, build_cine_transport, relay_frame_selected
 from echo_personal_tool.presentation.viewer.transport_state import set_transport_state
 from echo_personal_tool.presentation.viewer.user_preferences import (
     _results_overlay_style,
@@ -415,6 +415,12 @@ class ViewerWidget(QWidget):
     _area_tool_mode = ContourStateAttribute("area_tool_mode")
     _lv_contour_input = ContourStateAttribute("lv_input")
     _atrial_contour_input = ContourStateAttribute("atrial_input")
+
+    #: Transport/phase-annotation owners are constructed in
+    #: ``viewer.transport.build_cine_transport``; declared here so the rest of
+    #: the class still type-checks against their concrete types.
+    transport: ViewerTransport
+    _phase_annotation: PhaseAnnotationController
 
     def __init__(self, parent: QWidget | None = None, *, loop_controls: bool = True) -> None:
         super().__init__(parent)
@@ -1024,31 +1030,11 @@ class ViewerWidget(QWidget):
 
     def _build_cine_transport(self) -> None:
         """Build the shared cine timeline through its transport owner."""
-        self._phase_annotation = PhaseAnnotationController(
-            parent=self,
-            current_frame_provider=lambda: self.transport.timeline_slider.value(),
-        )
-        self._phase_annotation.frame_selected.connect(self._on_phase_frame_selected)
-        self._phase_annotation.marker_moved.connect(self._on_phase_marker_moved)
-        self._phase_annotation.marker_reset_requested.connect(self._on_phase_marker_reset)
-        self.transport = ViewerTransport(
-            parent=self,
-            loop=self.findChild(LoopControls),
-            phase_strip=self._phase_annotation.strip,
-            phase_label=self._phase_annotation.label,
-        )
-        self.transport.play_pause_requested.connect(self.play_pause_requested.emit)
-        self.transport.frame_selected.connect(self._relay_frame_selected)
-        self.transport.scroll_frame_selected.connect(self.scroll_frame_selected.emit)
-        self.transport.fps_override_requested.connect(self.fps_override_requested.emit)
-        # Reserve the width of the longest phase caption so the label never
-        # appears/disappears and pushes the «Frame: …» counter sideways.
-        self._phase_annotation.fix_caption_width()
+        build_cine_transport(self)
 
     def _relay_frame_selected(self, value: int) -> None:
         """Keep the historical guard: programmatic state sync is silent."""
-        if not self._syncing_state:
-            self.frame_selected.emit(value)
+        relay_frame_selected(self, value)
 
     def _rebuild_contour_pens(self, preferences: UserPreferences) -> None:
         manual_width = preferences.contour_pen_manual_width
