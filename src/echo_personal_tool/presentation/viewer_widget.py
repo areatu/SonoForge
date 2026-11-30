@@ -125,6 +125,7 @@ from echo_personal_tool.presentation.viewer.contour_click import (
     is_close_first_point_click,
     is_duplicate_point,
     is_repeat_click,
+    undo_last_contour_point,
 )
 from echo_personal_tool.presentation.viewer.contour_finish import (
     dedupe_closed_polygon,
@@ -134,19 +135,27 @@ from echo_personal_tool.presentation.viewer.contour_finish import (
     finish_freehand_open_arc,
     finish_manual_contour,
     finish_model_contour,
+    rollback_freehand_segment,
 )
-from echo_personal_tool.presentation.viewer.contour_hover import compute_hover_target, handle_contour_zone_press
+from echo_personal_tool.presentation.viewer.contour_hover import (
+    compute_hover_target,
+    handle_contour_zone_press,
+    update_contour_hover,
+)
 from echo_personal_tool.presentation.viewer.contour_refine import (
     apply_optical_flow_refinement,
     on_optical_flow_refined,
     refine_active_open_contour,
 )
 from echo_personal_tool.presentation.viewer.contour_render import (
+    append_rendered_contour,
+    clear_rendered_contours,
     contour_xy,
     create_contour_render,
     rebuild_contour_pens,
     refresh_rendered_contour_geometry,
     refresh_rendered_contour_pens,
+    render_contours_for_current_frame,
 )
 from echo_personal_tool.presentation.viewer.contour_snap import (
     apply_magnetic_snap_to_contour,
@@ -154,7 +163,9 @@ from echo_personal_tool.presentation.viewer.contour_snap import (
     snap_open_arc_endpoints,
 )
 from echo_personal_tool.presentation.viewer.contour_start import (
+    start_atrial_area_length_contour,
     start_closed_contour,
+    start_contour,
     start_contour_drawing,
     start_generic_area_contour,
     start_generic_volume_contour,
@@ -188,7 +199,11 @@ from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graph
 from echo_personal_tool.presentation.viewer.frame_display import show_frame, show_frame_fast
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.frame_overlays import refresh_frame_overlays
-from echo_personal_tool.presentation.viewer.ghost_overlay import render_ghost_overlay
+from echo_personal_tool.presentation.viewer.ghost_overlay import (
+    cycle_neighbor_ghost,
+    get_fusion_result,
+    render_ghost_overlay,
+)
 from echo_personal_tool.presentation.viewer.graphics_items import (
     ContourViewBox,
     ResultsOverlayLabel,
@@ -246,6 +261,7 @@ from echo_personal_tool.presentation.viewer.linear_caliper_press import (
     handle_linear_caliper_mouse_press,
 )
 from echo_personal_tool.presentation.viewer.linear_measure import (
+    add_linear_measurements,
     commit_linear_measurement_from_endpoints,
     linear_measurement_from_endpoints,
     pixel_spacing_for_linear_label,
@@ -274,7 +290,7 @@ from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotat
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool
 from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
-from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
+from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController, show_speckle_result
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport, build_cine_transport, relay_frame_selected
 from echo_personal_tool.presentation.viewer.transport_state import set_transport_state
@@ -300,7 +316,6 @@ CALIBRATION_PROMPT_OVERLAY_KEY = "viewer.calibration.calibration_prompt"
 CALIBRATION_SUCCESS_OVERLAY_KEY = "viewer.calibration.auto_ok"
 
 #: Points removed per freehand rollback (Backspace / right-click).
-_FREEHAND_ROLLBACK_POINTS = 8
 
 #: Freehand-trace prompt per chamber; the atrial prompt is the fallback.
 
@@ -1891,15 +1906,8 @@ class ViewerWidget(QWidget):
         chamber: str = "LV",
         force_landmarks: bool = False,
     ) -> bool:
-        if not force_landmarks and self._trace_enabled_for(chamber):
-            return self._start_trace_contour(phase=phase, view=view, chamber=chamber)
-        return self._start_contour_drawing(
-            mode_kind="manual",
-            pen=self._contour_pen_manual,
-            phase=phase,
-            view=view,
-            chamber=chamber,
-        )
+        """Start a manual draw: freehand trace when enabled, landmarks otherwise."""
+        return start_contour(self, phase=phase, view=view, chamber=chamber, force_landmarks=force_landmarks)
 
     def _start_trace_contour(
         self,
@@ -2013,24 +2021,8 @@ class ViewerWidget(QWidget):
         return finish_closed_contour(self)
 
     def rollback_freehand_segment(self) -> bool:
-        """Undo the last drawn segment of an in-progress freehand stroke.
-
-        Bound to Backspace and right-click while a freehand stroke is being
-        recorded (A+B). Returns False when no freehand stroke is active so the
-        key/button can fall through to its normal handler.
-        """
-        if not self.contour_state.freehand_recording or not self.contour_state.mode_active:
-            return False
-        if len(self.contour_state.freehand_points) <= 3:
-            # Nothing meaningful left: cancel the whole stroke.
-            self.contour_state.freehand_points = []
-            self.contour_state.freehand_recording = False
-            self.contour_state.freehand_open_arc = False
-            self.cancel_active_tool()
-            return True
-        del self.contour_state.freehand_points[-_FREEHAND_ROLLBACK_POINTS:]
-        self._update_freehand_preview()
-        return True
+        """Undo the last drawn segment of an in-progress freehand stroke."""
+        return rollback_freehand_segment(self)
 
     def _finish_freehand_contour(self) -> bool:
         return finish_freehand_contour(self)
@@ -2119,20 +2111,7 @@ class ViewerWidget(QWidget):
 
     def show_speckle_result(self, result: object) -> None:
         """Display speckle tracking overlay from StrainResult."""
-        from echo_personal_tool.domain.models.speckle import StrainResult
-
-        if not isinstance(result, StrainResult):
-            return
-        self._speckle_result = result
-        self._refresh_speckle_overlay_for_current_frame()
-        self._speckle_overlay.show()
-
-        if result.raw_tracked_positions is not None:
-            self._ste_sensitivity.set_smoothness(1.0)
-            self._ste_sensitivity.show()
-            self._position_ste_overlay()
-        else:
-            self._ste_sensitivity.hide()
+        show_speckle_result(self, result)
 
     def _position_ste_overlay(self) -> None:
         """Position the STE sensitivity overlay at bottom-left of viewer."""
@@ -2273,21 +2252,7 @@ class ViewerWidget(QWidget):
         self._calibration_press_controller.update_horizontal_guides(self, end_y)
 
     def _clear_rendered_contours(self) -> None:
-        for nodes in self._contour_nodes:
-            for node in nodes:
-                self._view.removeItem(node)
-        for item in self._contour_items:
-            self._view.removeItem(item)
-        for ma_item in self._contour_ma_items:
-            if ma_item is not None:
-                self._view.removeItem(ma_item)
-        for simpson_item in self._contour_simpson_items:
-            self._view.removeItem(simpson_item)
-        self._contour_items.clear()
-        self._contour_nodes.clear()
-        self._contour_ma_items.clear()
-        self._contour_simpson_items.clear()
-        self.contour_state.visible.clear()
+        clear_rendered_contours(self)
 
     def _clear_contours(self) -> None:
         self.contour_state.stored.clear()
@@ -2317,25 +2282,11 @@ class ViewerWidget(QWidget):
 
     def cycle_neighbor_ghost(self, direction: int = 1) -> None:
         """Cycle which neighbor ghost is shown."""
-        result = self._get_fusion_result()
-        if result is None or not result.neighbor_contours:
-            return
-        keys = sorted(result.neighbor_contours.keys())
-        if not keys:
-            return
-        current_pos = 0
-        if self._ghost_neighbor_index in keys:
-            current_pos = keys.index(self._ghost_neighbor_index)
-        new_pos = (current_pos + direction) % len(keys)
-        self._ghost_neighbor_index = keys[new_pos]
-        self._ghost_mode = "neighbor"
-        self._render_ghost_overlay()
+        cycle_neighbor_ghost(self, direction)
 
     def _get_fusion_result(self):
         """Get temporal fusion result from the controller (if a provider was wired)."""
-        if self._fusion_result_provider is not None:
-            return self._fusion_result_provider()
-        return None
+        return get_fusion_result(self)
 
     def _clear_ghost_overlay(self) -> None:
         for item in self._ghost_items:
@@ -2347,31 +2298,10 @@ class ViewerWidget(QWidget):
         render_ghost_overlay(self)
 
     def _render_contours_for_current_frame(self) -> None:
-        if self._current_state is None:
-            visible = list(self.contour_state.stored)
-        else:
-            frame_index = self._current_state.current_frame_index
-            instance_uid = self.current_instance_uid()
-            visible = [
-                contour
-                for contour in self.contour_state.stored
-                if contour.frame_index == frame_index
-                and (
-                    instance_uid is None or contour.sop_instance_uid is None or contour.sop_instance_uid == instance_uid
-                )
-            ]
-        self._clear_rendered_contours()
-        for contour in visible:
-            self._append_rendered_contour(contour)
+        render_contours_for_current_frame(self)
 
     def _append_rendered_contour(self, contour: Contour) -> None:
-        contour_index = len(self.contour_state.visible)
-        self.contour_state.visible.append(contour)
-        line_item, ma_item, node_items = self._create_contour_render(contour, contour_index)
-        self._contour_items.append(line_item)
-        self._contour_ma_items.append(ma_item)
-        self._contour_nodes.append(node_items)
-        self._reindex_contour_nodes()
+        append_rendered_contour(self, contour)
 
     def _tag_contour_instance(self, contour: Contour) -> Contour:
         instance_uid = self.current_instance_uid()
@@ -2627,20 +2557,8 @@ class ViewerWidget(QWidget):
         return self._update_contour_hover(cursor)
 
     def _update_contour_hover(self, cursor: tuple[float, float]) -> bool:
-        target = self._compute_hover_target(cursor)
-        if target is None:
-            self._clear_contour_hover()
-            return False
-
-        contour_index, _grab_index, weights, tier = target
-        if self._hover_contour_index not in (None, contour_index):
-            self._clear_contour_node_highlights(self._hover_contour_index)
-        self._hover_contour_index = contour_index
-        self._hover_grab_index = _grab_index
-        self._hover_tier = tier
-        color = self._rbf_highlight_color(self.contour_state.visible[contour_index])
-        self._update_contour_node_highlights(contour_index, weights, color=color)
-        return True
+        """Refresh the node highlights for the contour under the cursor."""
+        return update_contour_hover(self, cursor)
 
     def _compute_hover_target(
         self,
@@ -3044,19 +2962,7 @@ class ViewerWidget(QWidget):
 
     def _undo_last_contour_point(self) -> bool:
         """Remove the most recently placed point of the active contour."""
-        if self.contour_state.freehand_recording and self.contour_state.freehand_points:
-            self.contour_state.freehand_points.pop()
-            self._update_freehand_preview()
-            return True
-        if not self.contour_state.active_arc_points:
-            return False
-        self.contour_state.active_arc_points.pop()
-        self.contour_state.last_point_screen = None
-        if self.contour_state.stage == "polygon" and not self.contour_state.active_arc_points:
-            self.contour_state.first_point_screen = None
-        self._update_active_contour_item()
-        self._update_planimeter_progress_label()
-        return True
+        return undo_last_contour_point(self)
 
     @staticmethod
     def _distance(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -3149,17 +3055,8 @@ class ViewerWidget(QWidget):
         view: str = "A4C",
         phase: str = "ES",
     ) -> bool:
-        if not self._start_contour_drawing(
-            mode_kind="closed",
-            pen=self._contour_pen_manual,
-            phase=phase,
-            view=view,
-            chamber=chamber,
-        ):
-            return False
-        length_label = "LAL" if chamber.upper() == "LA" else "RA"
-        self.append_frame_overlay(f"{chamber} area-length {view}: closed contour, then {length_label} caliper")
-        return True
+        """Closed polygon for an atrial area, then the length caliper prompt."""
+        return start_atrial_area_length_contour(self, chamber=chamber, view=view, phase=phase)
 
     def _ensure_linear_caliper_graphics(self) -> None:
         ensure_linear_caliper_graphics(self)
@@ -3356,21 +3253,8 @@ class ViewerWidget(QWidget):
         apply_picked_label(self, option, target)
 
     def add_linear_measurements(self, measurements: Iterable[LinearMeasurement]) -> None:
-        """Insert calipers measured outside the click-click flow (e.g. M-mode).
-
-        The viewer is the authoritative list of a clip's calipers, so anything
-        measured elsewhere has to enter through here: writing straight into the
-        study session would make the next viewer report look like a deletion.
-        """
-        added = False
-        for measurement in measurements:
-            self._stored_linear_measurements[self._linear_measurement_key(measurement)] = measurement
-            added = True
-        if not added:
-            return
-        self._emit_stored_linear_measurements()
-        self._render_persistent_linear_calipers()
-        self._refresh_frame_overlays()
+        """Insert calipers measured outside the click-click flow (e.g. M-mode)."""
+        add_linear_measurements(self, measurements)
 
     def _emit_stored_linear_measurements(self) -> None:
         emit_stored_linear_measurements(self)

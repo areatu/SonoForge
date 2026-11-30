@@ -79,3 +79,21 @@ def handle_contour_zone_press(v: Any, ev: Any) -> bool:
     v._hover_grab_index = grab_index
     v._hover_tier = tier
     return True
+
+
+def update_contour_hover(v: Any, cursor: tuple[float, float]) -> bool:
+    """Refresh the node highlights for the contour under the cursor."""
+    target = compute_hover_target(v, cursor)
+    if target is None:
+        v._clear_contour_hover()
+        return False
+
+    contour_index, _grab_index, weights, tier = target
+    if v._hover_contour_index not in (None, contour_index):
+        v._clear_contour_node_highlights(v._hover_contour_index)
+    v._hover_contour_index = contour_index
+    v._hover_grab_index = _grab_index
+    v._hover_tier = tier
+    color = v._rbf_highlight_color(v.contour_state.visible[contour_index])
+    v._update_contour_node_highlights(contour_index, weights, color=color)
+    return True

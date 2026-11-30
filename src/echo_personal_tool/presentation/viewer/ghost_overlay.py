@@ -52,3 +52,27 @@ def render_ghost_overlay(v: Any) -> None:
         ma_item.setData([septal[0], lateral[0]], [septal[1], lateral[1]])
         v._view.addItem(ma_item)
         v._ghost_items.append(ma_item)
+
+
+def get_fusion_result(v: Any) -> Any | None:
+    """Temporal fusion result from the controller (if a provider was wired)."""
+    if v._fusion_result_provider is not None:
+        return v._fusion_result_provider()
+    return None
+
+
+def cycle_neighbor_ghost(v: Any, direction: int = 1) -> None:
+    """Cycle which neighbour ghost is shown."""
+    result = get_fusion_result(v)
+    if result is None or not result.neighbor_contours:
+        return
+    keys = sorted(result.neighbor_contours.keys())
+    if not keys:
+        return
+    current_pos = 0
+    if v._ghost_neighbor_index in keys:
+        current_pos = keys.index(v._ghost_neighbor_index)
+    new_pos = (current_pos + direction) % len(keys)
+    v._ghost_neighbor_index = keys[new_pos]
+    v._ghost_mode = "neighbor"
+    v._render_ghost_overlay()

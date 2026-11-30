@@ -76,6 +76,7 @@ class FakeViewer:
             center_contour=self.center,
             neighbor_contours={1: self.neighbor, 2: None},
         )
+        self._fusion_result_provider = lambda: self.fusion_result
         self.cleared = 0
 
     def _clear_ghost_overlay(self) -> None:
@@ -182,3 +183,68 @@ def test_a_closed_ghost_adds_no_chord(owner: FakeViewer) -> None:
     owner.fusion_result = SimpleNamespace(center_contour=owner.center, neighbor_contours={})
     render_ghost_overlay(owner)
     assert len(owner._view.added) == 1
+
+
+def test_cycle_wraps_around_the_sorted_keys() -> None:
+    from echo_personal_tool.presentation.viewer.ghost_overlay import cycle_neighbor_ghost
+
+    owner = FakeViewer()
+    owner._ghost_mode = "off"
+    owner._ghost_neighbor_index = 1
+    rendered = 0
+
+    def _render() -> None:
+        nonlocal rendered
+        rendered += 1
+
+    owner._render_ghost_overlay = _render
+    cycle_neighbor_ghost(owner, 1)
+    assert owner._ghost_neighbor_index == 2
+    assert owner._ghost_mode == "neighbor"
+    cycle_neighbor_ghost(owner, 1)  # key 2 maps to a None contour but stays a key
+    assert owner._ghost_neighbor_index == 1  # wrapped
+    assert rendered == 2
+
+
+def test_cycle_backwards_selects_the_previous_key() -> None:
+    from echo_personal_tool.presentation.viewer.ghost_overlay import cycle_neighbor_ghost
+
+    owner = FakeViewer()
+    owner._ghost_mode = "off"
+    owner._ghost_neighbor_index = 1
+    owner._render_ghost_overlay = lambda: None
+    cycle_neighbor_ghost(owner, -1)
+    assert owner._ghost_neighbor_index == 2  # wraps to the last key
+
+
+def test_cycle_without_a_fusion_result_keeps_the_mode() -> None:
+    from echo_personal_tool.presentation.viewer.ghost_overlay import cycle_neighbor_ghost
+
+    owner = FakeViewer()
+    owner.fusion_result = None
+    owner._ghost_mode = "center"
+    owner._render_ghost_overlay = lambda: None
+    cycle_neighbor_ghost(owner, 1)
+    assert owner._ghost_mode == "center"  # untouched
+    assert owner._ghost_neighbor_index == 1
+
+
+def test_cycle_without_neighbours_keeps_the_mode() -> None:
+    from echo_personal_tool.presentation.viewer.ghost_overlay import cycle_neighbor_ghost
+
+    owner = FakeViewer()
+    owner.fusion_result = SimpleNamespace(center_contour=owner.center, neighbor_contours={})
+    owner._ghost_mode = "center"
+    owner._render_ghost_overlay = lambda: None
+    cycle_neighbor_ghost(owner, 1)
+    assert owner._ghost_mode == "center"
+
+
+def test_get_fusion_result_reads_the_provider() -> None:
+    from echo_personal_tool.presentation.viewer.ghost_overlay import get_fusion_result
+
+    owner = FakeViewer()
+    owner._fusion_result_provider = lambda: owner.fusion_result
+    assert get_fusion_result(owner) is owner.fusion_result
+    owner._fusion_result_provider = None
+    assert get_fusion_result(owner) is None

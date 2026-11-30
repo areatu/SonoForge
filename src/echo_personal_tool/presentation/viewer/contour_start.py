@@ -186,3 +186,46 @@ def start_generic_volume_contour(v: Any) -> bool:
     else:
         v._measurement_label.setText(tr("viewer.volume_contour_prompt"))
     return True
+
+
+def start_contour(
+    v: Any,
+    *,
+    phase: str | None = None,
+    view: str = "A4C",
+    chamber: str = "LV",
+    force_landmarks: bool = False,
+) -> bool:
+    """Start a manual draw: freehand trace when enabled, landmarks otherwise."""
+    if not force_landmarks and v._trace_enabled_for(chamber):
+        return start_trace_contour(v, phase=phase, view=view, chamber=chamber)
+    return start_contour_drawing(
+        v,
+        mode_kind="manual",
+        pen=v._contour_pen_manual,
+        phase=phase,
+        view=view,
+        chamber=chamber,
+    )
+
+
+def start_atrial_area_length_contour(
+    v: Any,
+    *,
+    chamber: str,
+    view: str = "A4C",
+    phase: str = "ES",
+) -> bool:
+    """Closed polygon for an atrial area, then the length caliper prompt."""
+    if not start_contour_drawing(
+        v,
+        mode_kind="closed",
+        pen=v._contour_pen_manual,
+        phase=phase,
+        view=view,
+        chamber=chamber,
+    ):
+        return False
+    length_label = "LAL" if chamber.upper() == "LA" else "RA"
+    v.append_frame_overlay(f"{chamber} area-length {view}: closed contour, then {length_label} caliper")
+    return True

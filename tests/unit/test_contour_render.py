@@ -258,3 +258,95 @@ def test_rebuild_contour_pens_sets_the_five_pen_fields() -> None:
         assert getattr(v, name) is not None
     assert v._contour_pen_ai_pending.style().name == "DashLine"
     assert v._contour_pen_ma.style().name == "DashLine"
+
+
+def _state_viewer(contours: list[Contour], *, frame_index: int | None, uid: str | None) -> SimpleNamespace:
+
+    v = SimpleNamespace()
+    removed: list = []
+    v._view = SimpleNamespace(removeItem=removed.append)
+    v._contour_items = []
+    v._contour_ma_items = []
+    v._contour_nodes = []
+    v._contour_simpson_items = []
+    v.contour_state = SimpleNamespace(visible=[], stored=list(contours))
+    v.current_state_frames: list = []
+    v._current_state = None if frame_index is None else SimpleNamespace(current_frame_index=frame_index)
+    v.current_instance_uid = lambda: uid
+    v.render_calls: list[Contour] = []
+
+    def fake_create(contour: Contour, index: int):
+        v.render_calls.append(contour)
+        return _Item(), None, []
+
+    v._create_contour_render = fake_create
+    v.reindexed = 0
+    v._reindex_contour_nodes = lambda: v.reindexed.__class__(v.reindexed + 1)  # int is immutable; count via list
+    counter = [0]
+
+    def _reindex() -> None:
+        counter[0] += 1
+
+    v._reindex_contour_nodes = _reindex
+    v.reindex_counter = counter
+    return v
+
+
+def test_render_for_current_frame_filters_by_frame_and_uid() -> None:
+    from echo_personal_tool.presentation.viewer.contour_render import render_contours_for_current_frame
+
+    ed_this = Contour(phase="ED", view="A4C", chamber="LV", points=[(0.0, 0.0)], frame_index=3, sop_instance_uid="u1")
+    ed_other = Contour(phase="ED", view="A4C", chamber="LV", points=[(1.0, 0.0)], frame_index=3, sop_instance_uid="u2")
+    es = Contour(phase="ES", view="A4C", chamber="LV", points=[(2.0, 0.0)], frame_index=4, sop_instance_uid="u1")
+    v = _state_viewer([ed_this, ed_other, es], frame_index=3, uid="u1")
+    render_contours_for_current_frame(v)
+    assert v.render_calls == [ed_this]  # frame + instance match only
+    assert v.contour_state.visible == [ed_this]
+    assert v.reindex_counter == [1]
+
+
+def test_render_without_state_shows_every_stored_contour() -> None:
+    from echo_personal_tool.presentation.viewer.contour_render import render_contours_for_current_frame
+
+    a = Contour(phase="ED", view="A4C", chamber="LV", points=[(0.0, 0.0)], frame_index=None, sop_instance_uid="u1")
+    b = Contour(phase="ES", view="A4C", chamber="LV", points=[(1.0, 0.0)], frame_index=9, sop_instance_uid="u9")
+    v = _state_viewer([a, b], frame_index=None, uid=None)
+    render_contours_for_current_frame(v)
+    assert v.render_calls == [a, b]
+
+
+def test_render_tolerates_legacy_contours_without_uid() -> None:
+    from echo_personal_tool.presentation.viewer.contour_render import render_contours_for_current_frame
+
+    legacy = Contour(phase="ED", view="A4C", chamber="LV", points=[(0.0, 0.0)], frame_index=3, sop_instance_uid=None)
+    v = _state_viewer([legacy], frame_index=3, uid="u1")
+    render_contours_for_current_frame(v)
+    assert v.render_calls == [legacy]  # legacy contours survive the instance filter
+
+
+def test_clear_rendered_contours_removes_every_layer() -> None:
+    from echo_personal_tool.presentation.viewer.contour_render import clear_rendered_contours
+
+    v = _state_viewer([], frame_index=None, uid=None)
+    node, line, ma, simpson = _Item(), _Item(), _Item(), _Item()
+    v._contour_nodes = [[node]]
+    v._contour_items = [line]
+    v._contour_ma_items = [ma]
+    v._contour_simpson_items = [simpson]
+    v.contour_state.visible = [Contour(phase="ED", view="A4C", chamber="LV", points=[(0.0, 0.0)])]
+    clear_rendered_contours(v)
+    assert v.contour_state.visible == []
+    assert v._contour_items == [] and v._contour_ma_items == []
+    assert v._contour_nodes == [] and v._contour_simpson_items == []
+
+
+def test_append_rendered_contour_extends_the_visible_list() -> None:
+    from echo_personal_tool.presentation.viewer.contour_render import append_rendered_contour
+
+    contour = Contour(phase="ED", view="A4C", chamber="LV", points=[(0.0, 0.0)], frame_index=3, sop_instance_uid="u1")
+    v = _state_viewer([], frame_index=3, uid="u1")
+    append_rendered_contour(v, contour)
+    assert v.contour_state.visible == [contour]
+    assert v.render_calls == [contour]
+    assert v.reindex_counter == [1]
+    assert len(v._contour_items) == 1 and len(v._contour_nodes) == 1

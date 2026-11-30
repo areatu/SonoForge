@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -295,3 +295,21 @@ class SteOverlayController:
             if local_ed < smoothed.shape[0]
             else result.tracked_ed_positions,
         )
+
+
+def show_speckle_result(v: Any, result: object) -> None:
+    """Display the speckle-tracking overlay from a StrainResult."""
+    from echo_personal_tool.domain.models.speckle import StrainResult
+
+    if not isinstance(result, StrainResult):
+        return
+    v._speckle_result = result
+    v._refresh_speckle_overlay_for_current_frame()
+    v._speckle_overlay.show()
+
+    if result.raw_tracked_positions is not None:
+        v._ste_sensitivity.set_smoothness(1.0)
+        v._ste_sensitivity.show()
+        v._position_ste_overlay()
+    else:
+        v._ste_sensitivity.hide()
