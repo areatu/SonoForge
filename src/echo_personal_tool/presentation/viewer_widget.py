@@ -72,9 +72,6 @@ from echo_personal_tool.domain.services.contour_geometry import (
     tiered_influence_weights,
 )
 from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
-from echo_personal_tool.domain.services.mbs_lite_service import (
-    fit_contour_from_landmarks,
-)
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
 from echo_personal_tool.presentation.calibration_snap import snap_y_to_nearest_tick
@@ -134,6 +131,7 @@ from echo_personal_tool.presentation.viewer.contour_finish import (
     finish_freehand_contour,
     finish_freehand_open_arc,
     finish_manual_contour,
+    finish_model_contour,
 )
 from echo_personal_tool.presentation.viewer.contour_hover import compute_hover_target, handle_contour_zone_press
 from echo_personal_tool.presentation.viewer.contour_refine import (
@@ -1977,27 +1975,8 @@ class ViewerWidget(QWidget):
         return handle_contour_click(self, point)
 
     def _finish_model_contour(self, *, apex: tuple[float, float]) -> bool:
-        if self.contour_state.active_mitral_annulus is None:
-            return False
-        septal, lateral = self.contour_state.active_mitral_annulus
-        try:
-            contour = fit_contour_from_landmarks(
-                septal=septal,
-                lateral=lateral,
-                apex=apex,
-                phase=self.contour_state.active_phase or "ED",
-                view=self.contour_state.active_view,
-                chamber=self.contour_state.active_chamber,
-            )
-            contour = replace(contour, frame_index=self._contour_frame_index())
-        except ValueError:
-            self.contour_landmark_rejected.emit("invalid")
-            return False
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        self._auto_snap_new_contour(contour)
-        self.contour_completed.emit(contour)
-        return True
+        """Finish the model-reconstruction draw at the apex landmark."""
+        return finish_model_contour(self, apex=apex)
 
     def refine_active_open_contour(self) -> tuple[bool, str]:
         """Smooth manual/model LV open-arc nodes on the current frame (R key)."""
