@@ -133,6 +133,7 @@ from echo_personal_tool.presentation.viewer.contour_click import (
 from echo_personal_tool.presentation.viewer.contour_finish import (
     dedupe_closed_polygon,
     finish_closed_contour,
+    finish_contour,
     finish_freehand_contour,
     finish_freehand_open_arc,
     finish_manual_contour,
@@ -2099,37 +2100,8 @@ class ViewerWidget(QWidget):
         on_optical_flow_refined(self, contour_index, refined_points)
 
     def finish_contour(self) -> bool:
-        if not self.contour_state.mode_active or self._active_contour_item is None:
-            return False
-        if self.contour_state.stage == "trace":
-            return self._finish_freehand_open_arc()
-        if self.contour_state.stage == "polygon":
-            return self._finish_closed_contour()
-        if (
-            self.contour_state.stage != "arc"
-            or self.contour_state.active_mitral_annulus is None
-            or len(self.contour_state.active_arc_points) < 1
-        ):
-            return False
-
-        septal, lateral = self.contour_state.active_mitral_annulus
-        raw_arc = [septal, *self.contour_state.active_arc_points, lateral]
-        resampled = resample_open_arc(raw_arc, num_nodes=DEFAULT_NODE_COUNT)
-        apex_landmark = self.contour_state.active_arc_points[0] if self.contour_state.active_arc_points else None
-        contour = Contour(
-            phase=self.contour_state.active_phase or "GEN",
-            view=self.contour_state.active_view,
-            chamber=self.contour_state.active_chamber,
-            mitral_annulus=self.contour_state.active_mitral_annulus,
-            apex_landmark=apex_landmark,
-            points=resampled,
-            num_nodes=DEFAULT_NODE_COUNT,
-            frame_index=self._contour_frame_index(),
-        )
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        self.contour_completed.emit(contour)
-        return True
+        """Finish the active draw by stage: trace, polygon or landmark arc."""
+        return finish_contour(self)
 
     @staticmethod
     def _dedupe_closed_polygon(points: list[tuple[float, float]]) -> list[tuple[float, float]]:

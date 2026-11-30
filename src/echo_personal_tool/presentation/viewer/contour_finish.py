@@ -262,3 +262,43 @@ def finish_manual_contour(v: Any, *, apex: tuple[float, float]) -> bool:
     # --- END NEW ---
 
     return True
+
+
+def finish_contour(v: Any) -> bool:
+    """Finish the active draw by stage: trace, polygon or landmark arc.
+
+    The arc path resamples the placed nodes (septal → arc points → lateral)
+    into ``DEFAULT_NODE_COUNT`` nodes and commits the contour through the
+    widget's domain setter, which also emits ``contour_completed``.
+    """
+    if not v.contour_state.mode_active or v._active_contour_item is None:
+        return False
+    if v.contour_state.stage == "trace":
+        return bool(v._finish_freehand_open_arc())
+    if v.contour_state.stage == "polygon":
+        return bool(v._finish_closed_contour())
+    if (
+        v.contour_state.stage != "arc"
+        or v.contour_state.active_mitral_annulus is None
+        or len(v.contour_state.active_arc_points) < 1
+    ):
+        return False
+
+    septal, lateral = v.contour_state.active_mitral_annulus
+    raw_arc = [septal, *v.contour_state.active_arc_points, lateral]
+    resampled = resample_open_arc(raw_arc, num_nodes=DEFAULT_NODE_COUNT)
+    apex_landmark = v.contour_state.active_arc_points[0] if v.contour_state.active_arc_points else None
+    contour = Contour(
+        phase=v.contour_state.active_phase or "GEN",
+        view=v.contour_state.active_view,
+        chamber=v.contour_state.active_chamber,
+        mitral_annulus=v.contour_state.active_mitral_annulus,
+        apex_landmark=apex_landmark,
+        points=resampled,
+        num_nodes=DEFAULT_NODE_COUNT,
+        frame_index=v._contour_frame_index(),
+    )
+    v._clear_active_contour_drawing()
+    v.set_contour_from_domain(contour)
+    v.contour_completed.emit(contour)
+    return True
