@@ -71,6 +71,9 @@ from echo_personal_tool.domain.services.contour_geometry import (
     tiered_influence_weights,
 )
 from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
+from echo_personal_tool.domain.services.mbs_lite_service import (  # noqa: F401  # ISSSONO-keep: historical patch point of the landmark characterization tests
+    fit_contour_from_landmarks,
+)
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
 from echo_personal_tool.presentation.calibration_snap import snap_y_to_nearest_tick
