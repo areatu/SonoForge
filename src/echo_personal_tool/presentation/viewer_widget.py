@@ -265,6 +265,7 @@ from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
+from echo_personal_tool.presentation.viewer.transport_state import set_transport_state
 from echo_personal_tool.presentation.viewer.user_preferences import (
     _results_overlay_style,
     apply_user_preferences,
@@ -1460,31 +1461,14 @@ class ViewerWidget(QWidget):
         frame_time_ms: float | None,
         is_playing: bool,
     ) -> None:
-        """Update only the transport widgets (slider, counters, play button).
-
-        Used by the Multiview panes, which drive frames through their own loader
-        instead of a ``ViewerState``.  No measurement or contour state is
-        touched, so a pane never inherits the annotations of another clip.
-        """
-        try:
-            total = max(0, int(total_frames))
-            target = min(max(0, int(frame_index)), max(0, total - 1))
-            self.transport.apply_frame_time(
-                frame_index=frame_index,
-                total_frames=total,
-                frame_time_ms=frame_time_ms,
-                is_playing=is_playing,
-            )
-            self._phase_annotation.set_total_frames(total)
-            self._phase_annotation.set_current_frame(target)
-            loop = self.findChild(LoopControls)
-            if loop is not None:
-                loop.set_total_frames(total)
-                loop.set_current_frame(target)
-            self._phase_annotation.update_caption(frame=target)
-        except RuntimeError:
-            # Widget already destroyed during window teardown.
-            return
+        """Update only the transport widgets (slider, counters, play button)."""
+        set_transport_state(
+            self,
+            frame_index=frame_index,
+            total_frames=total_frames,
+            frame_time_ms=frame_time_ms,
+            is_playing=is_playing,
+        )
 
     def current_state(self) -> ViewerState | None:
         """The state last passed to :meth:`set_state`; ``None`` before the first one."""
