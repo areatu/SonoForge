@@ -256,6 +256,11 @@ from echo_personal_tool.presentation.viewer.overlay_controller import (
     ResultsOverlayController,
     TagsOverlayController,
 )
+from echo_personal_tool.presentation.viewer.overlay_labels import (
+    add_view_badge,
+    position_overlay_labels,
+    position_view_badge,
+)
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
 from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
@@ -995,33 +1000,7 @@ class ViewerWidget(QWidget):
         self.doppler.reposition_manual_calibration_hint()
 
     def _position_overlay_labels(self, *, reposition_results: bool = False) -> None:
-        geo = self._graphics.geometry()
-        if self._overlay_label.isVisible():
-            self._overlay_label.adjustSize()
-            label_w = self._overlay_label.width()
-            label_h = self._overlay_label.height()
-            if self._frame_overlay_model.is_calibration_prompt() or self._frame_overlay_model.is_calibration_success():
-                x = geo.x() + max((geo.width() - label_w) // 2, 8)
-                y = geo.y() + max(geo.height() // 6 - label_h // 2, 8)
-            else:
-                x = geo.x() + 8
-                y = geo.y() + 8
-            self._overlay_label.move(x, y)
-
-        # Position/pin ownership lives on the controller alone (issue #420
-        # follow-up, slice 3); the widget only decides *whether* a reposition
-        # is due this pass, same as for the other overlay labels above.
-        self._results_overlay_controller.reposition(reposition_results=reposition_results)
-
-        self.tags_overlay.reposition()
-
-        self._position_view_badge()
-
-        if self._ste_sensitivity.isVisible():
-            self._position_ste_overlay()
-
-        if self._vessel_sensitivity.isVisible():
-            self._position_vessel_sensitivity_overlay()
+        position_overlay_labels(self, reposition_results=reposition_results)
 
     def reset_results_overlay_to_default(self) -> None:
         self._results_overlay_controller.reset_to_default()
@@ -1303,33 +1282,11 @@ class ViewerWidget(QWidget):
 
     def add_view_badge(self, badge: QWidget) -> None:
         """Mount the view-recognition badge over the image (issue 639)."""
-        badge.setParent(self)
-        setter = getattr(badge, "set_overlay_mode", None)
-        if callable(setter):
-            setter(True)
-        self._view_badge = badge
-        badge.installEventFilter(self)
-        self._position_view_badge()
+        add_view_badge(self, badge)
 
     def _position_view_badge(self) -> None:
         """Keep the badge in the top-right corner of the image area."""
-        badge = self._view_badge
-        if badge is None or not badge.isVisible() or self._positioning_view_badge:
-            return
-        if not hasattr(self, "_graphics"):
-            return
-        geo = self._graphics.geometry()
-        if geo.width() <= 0 or geo.height() <= 0:
-            return
-        self._positioning_view_badge = True
-        try:
-            badge.adjustSize()
-            x = geo.x() + max(geo.width() - badge.width() - 8, 8)
-            y = geo.y() + 8
-            badge.move(x, y)
-            badge.raise_()
-        finally:
-            self._positioning_view_badge = False
+        position_view_badge(self)
 
     def _position_overlay_label(self) -> None:
         self._position_overlay_labels()
