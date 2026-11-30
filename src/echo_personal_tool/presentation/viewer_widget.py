@@ -46,7 +46,6 @@ from echo_personal_tool.application.user_preferences import (
     UserPreferences,
     resolve_wl_values,
 )
-from echo_personal_tool.domain.calculations.lvef_simpson import format_contour_overlay
 from echo_personal_tool.domain.calculations.planimeter import (
     GENERIC_AREA_CHAMBER,
     GENERIC_VOLUME_CHAMBER,
@@ -62,8 +61,6 @@ from echo_personal_tool.domain.models.doppler_roi import (
 )
 from echo_personal_tool.domain.models.frame_panels import FramePanelLayout
 from echo_personal_tool.domain.models.linear_measurement import (
-    AREA_LABELS,
-    PERCENT_LABELS,
     LinearMeasurement,
     pixel_to_mm_length,
 )
@@ -99,7 +96,6 @@ from echo_personal_tool.domain.services.mbs_lite_service import (
 )
 from echo_personal_tool.domain.services.mmode_extractor import extract_mmode_column
 from echo_personal_tool.domain.services.planimeter_formatter import (
-    format_planimeter_overlay_line,
     planimeter_progress_text,
 )
 from echo_personal_tool.imaging.display import (
@@ -115,6 +111,15 @@ from echo_personal_tool.presentation.ecg_strip_widget import EcgStripWidget
 from echo_personal_tool.presentation.loop_controls import LoopControls, attach_loop_controls
 from echo_personal_tool.presentation.magnifier_cursor import magnifier_cursor
 from echo_personal_tool.presentation.viewer.armed_next import ArmedNextChain
+from echo_personal_tool.presentation.viewer.armed_next_actions import (
+    arm_next_caliper,
+    arm_next_contour,
+    armed_next,
+    armed_next_waits_for_another_frame,
+    clear_armed_next,
+    hint_armed_next_needs_another_frame,
+    start_armed_next,
+)
 from echo_personal_tool.presentation.viewer.calibration_press import CalibrationPressController
 from echo_personal_tool.presentation.viewer.caliper_drag import (
     apply_caliper_node_drag,
@@ -147,12 +152,15 @@ from echo_personal_tool.presentation.viewer.context import (
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
 from echo_personal_tool.presentation.viewer.debug_overlay import DebugOverlayController
 from echo_personal_tool.presentation.viewer.display import ViewerDisplay
+from echo_personal_tool.presentation.viewer.dispose import dispose_viewer_resources
 from echo_personal_tool.presentation.viewer.doppler_controller import (
     DopplerController,
     DopplerViewerPort,
 )
+from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardial_contours
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
+from echo_personal_tool.presentation.viewer.frame_overlays import refresh_frame_overlays
 from echo_personal_tool.presentation.viewer.graphics_items import (
     ContourViewBox,
     ResultsOverlayLabel,
@@ -222,8 +230,14 @@ from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotat
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
+from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool, clear_crosshair
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
+from echo_personal_tool.presentation.viewer.user_preferences import (
+    _results_overlay_style,
+    apply_user_preferences,
+)
 from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
+from echo_personal_tool.presentation.viewer.wheel_navigation import handle_wheel
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
 from echo_personal_tool.presentation.viewer_measurement_helpers import (
@@ -236,9 +250,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: Localization keys of the calibration overlay notices.  The canonical
+#: definition lives in ``viewer.frame_overlay`` (next to the overlay model);
+#: the assignments stay here for the historical test import.
 CALIBRATION_PROMPT_OVERLAY_KEY = "viewer.calibration.calibration_prompt"
 CALIBRATION_SUCCESS_OVERLAY_KEY = "viewer.calibration.auto_ok"
-
 
 #: Points removed per freehand rollback (Backspace / right-click).
 _FREEHAND_ROLLBACK_POINTS = 8
@@ -285,19 +301,6 @@ _RESULTS_OVERLAY_STYLE = (
     " border: 2px solid #3d7cb8;"
     " border-radius: 5px;"
 )
-
-
-def _results_overlay_style(font_size: int, opacity: float = 0.70) -> str:
-    alpha = int(max(0.0, min(1.0, opacity)) * 255)
-    return (
-        f" background-color: rgba(0, 0, 0, {alpha});"
-        + " color: #e8eef4;"
-        + " padding: 11px 18px;"
-        + f" font-family: '{FONT_FAMILY_MONO}', monospace;"
-        + " border: 2px solid #3d7cb8;"
-        + " border-radius: 5px;"
-        + f" font-size: {font_size}px;"
-    )
 
 
 _DEFAULT_OVERLAY_STYLE = (
@@ -1030,43 +1033,7 @@ class ViewerWidget(QWidget):
 
     def dispose_viewer_resources(self) -> None:
         """Owner-scoped teardown: idempotent, breaks QObject cycles (§7.3)."""
-        for c in getattr(self, "_all_qh3_controllers", ()):
-            dispose = getattr(c, "dispose", None)
-            if callable(dispose):
-                try:
-                    dispose()
-                except RuntimeError:
-                    pass
-        doppler = getattr(self, "doppler", None)
-        if doppler is not None:
-            try:
-                doppler.dispose()
-            except RuntimeError:
-                pass
-        # The transport is not generation-scoped, so it is not in the
-        # controller inventory; it still owns a debounce timer that must stop.
-        transport = getattr(self, "transport", None)
-        if transport is not None:
-            transport.dispose()
-        # Break the relay cycle that segfaults on Linux if not deleted before GC
-        relay = getattr(self, "_loupe_key_relay", None)
-        if relay is not None:
-            self._remove_loupe_key_relay()
-        # Timers that accumulate if not stopped (50/500-cycle budget)
-        import warnings
-
-        for attr in ("_calibration_ok_timer",):
-            t = getattr(self, attr, None)
-            if t is not None:
-                try:
-                    t.stop()
-                    with warnings.catch_warnings():
-                        warnings.simplefilter("ignore", RuntimeWarning)
-                        t.timeout.disconnect()
-                except (RuntimeError, TypeError):
-                    pass
-        # S2-04: no measurement data survives beyond tab/viewer life.
-        self.clear_undo_redo()
+        dispose_viewer_resources(self)
 
     def qh3_controller_inventory(self) -> list[str]:
         """Names of owner-scoped controllers (lifecycle harness checks they are gone)."""
@@ -1096,68 +1063,7 @@ class ViewerWidget(QWidget):
         return self._graphics.geometry()
 
     def apply_user_preferences(self, preferences: UserPreferences) -> None:
-        self._caliper_line_width = preferences.caliper_line_width
-        if not preferences.results_overlay_custom_position:
-            self.reset_results_overlay_to_default()
-        self._results_overlay_label.setStyleSheet(
-            _results_overlay_style(
-                preferences.results_overlay_font_size,
-                preferences.results_overlay_opacity,
-            )
-        )
-        self._phi_filter.set_enabled(preferences.anonymize_frames)
-        self._phi_filter.set_top_percent(preferences.phi_mask_top_percent)
-        self._show_crosshair = preferences.show_crosshair
-        # Issue 420: applying preferences is one configure() on the single
-        # owner — no local copy of the magnifier settings to drift out of sync.
-        if hasattr(self, "_magnifier_controller"):
-            try:
-                self._magnifier_controller.configure(
-                    enabled=preferences.magnifier_enabled,
-                    zoom=preferences.magnifier_zoom,
-                    radius_px=preferences.magnifier_radius_px,
-                    linear_persistent=preferences.magnifier_linear_persistent,
-                    reduce_motion=preferences.reduce_motion,
-                )
-            except Exception as exc:  # noqa: BLE001, S110
-                log_boundary_failure(logger, "magnifier.configure", exc, code="ui", level=logging.DEBUG)
-        # Overlay style via controller (pure formatting stays in domain)
-        if hasattr(self, "_results_overlay_controller"):
-            try:
-                self._results_overlay_controller.apply_style(
-                    preferences.results_overlay_font_size, preferences.results_overlay_opacity
-                )
-            except Exception as exc:  # noqa: BLE001, S110
-                log_boundary_failure(logger, "results_overlay.apply_style", exc, code="ui", level=logging.DEBUG)
-        self.tags_overlay.configure(
-            preferences.interesting_dicom_tags,
-            preferences.results_overlay_font_size,
-            preferences.results_overlay_opacity,
-        )
-        self._show_panel_frames = preferences.show_panel_frames
-        self._show_caliper_labels_on_frame = preferences.show_caliper_labels_on_frame
-        self._show_caliper_inline_labels = preferences.show_caliper_inline_labels
-        self.doppler.set_show_calibration_roi(preferences.show_doppler_calibration_roi)
-        self._render_persistent_linear_calipers()
-        self.doppler.set_auto_calibration_enabled(preferences.doppler_auto_calibration_enabled)
-        self._calibration_tick_snap_enabled = preferences.calibration_tick_snap_enabled
-        self._length_display_unit = preferences.length_display_unit
-        self._tenth_mm_precision = bool(getattr(preferences, "measurement_precision_tenth_mm", True))
-        self.set_label_picker_enabled(preferences.label_picker_enabled)
-        self.set_magnetic_snap_enabled(preferences.magnetic_snap_enabled)
-        self._magnetic_snap_weight_threshold = preferences.magnetic_snap_weight_threshold
-        self._magnetic_snap_release_strength = preferences.magnetic_snap_release_strength
-        self._magnetic_snap_release_max_radial_px = preferences.magnetic_snap_release_max_radial_px
-        self._despeckle_enabled = preferences.despeckle_enabled
-        self._rebuild_contour_pens(preferences)
-        self._refresh_caliper_line_pens()
-        self._refresh_rendered_contour_pens()
-        self._apply_window_level_preferences(preferences)
-        self._refresh_panel_frame_graphics()
-        self.tags_overlay.refresh()
-        if not self._show_caliper_labels_on_frame:
-            self._measurement_label.hide()
-        self._position_overlay_labels()
+        apply_user_preferences(self, preferences)
 
     def reload_text(self) -> None:
         self.transport.retranslate()
@@ -2285,10 +2191,7 @@ class ViewerWidget(QWidget):
             self._view.addItem(self._crosshair_v_item)
 
     def _clear_crosshair(self) -> None:
-        if self._crosshair_h_item is not None:
-            self._crosshair_h_item.setData([], [])
-        if self._crosshair_v_item is not None:
-            self._crosshair_v_item.setData([], [])
+        clear_crosshair(self)
 
     def _update_measurement_crosshair(self, x: float, y: float) -> None:
         self._last_view_cursor_xy = (float(x), float(y))
@@ -3038,17 +2941,8 @@ class ViewerWidget(QWidget):
         return True
 
     def arm_next_caliper(self, label: str) -> None:
-        """Make the next click on the image start the caliper *label*.
-
-        Used by the paired diastole/systole tools: after «МЖП · КДР ЛЖ · ЗСЛЖ»
-        the operator scrolls to the systolic frame, and that first click is
-        already the first point of LVESD — no button press in between (ТЗ п. 2).
-        """
-        self._armed_next_chain.arm(
-            ("caliper", str(label)),
-            current_frame=self._current_frame_index(),
-            current_uid=self.current_instance_uid(),
-        )
+        """Make the next click on the image start the caliper *label*."""
+        arm_next_caliper(self, label)
 
     def arm_next_contour(
         self,
@@ -3059,97 +2953,30 @@ class ViewerWidget(QWidget):
         model: bool = False,
     ) -> None:
         """Make the next click on the image start this contour (ES after ED)."""
-        self._armed_next_chain.arm(
-            (
-                "contour",
-                str(chamber).upper(),
-                str(view).upper(),
-                str(phase).upper(),
-                bool(model),
-            ),
-            current_frame=self._current_frame_index(),
-            current_uid=self.current_instance_uid(),
-        )
+        arm_next_contour(self, chamber=chamber, view=view, phase=phase, model=model)
 
     def clear_armed_next(self) -> None:
         """Forget the chained step (Esc, tool switch, another clip)."""
-        self._armed_next_chain.clear()
+        clear_armed_next(self)
 
     def armed_next(self) -> tuple | None:
         """What the next click would start, for tests and the status line."""
-        return self._armed_next_chain.pending()
+        return armed_next(self)
 
     def armed_next_waits_for_another_frame(self) -> bool:
-        """Whether the chain is armed but the operator is still on that frame.
-
-        ``True`` while the armed step must not start: the click belongs to the
-        contour that was just drawn.  A missing frame index (a still image, so
-        no systole to scroll to) never blocks: there is no other frame to wait
-        for, and the click keeps its old meaning.
-        """
-        return self._armed_next_chain.waits_for_another_frame(
-            current_frame=self._current_frame_index(),
-            current_uid=self.current_instance_uid(),
-        )
+        """Whether the chain is armed but the operator is still on that frame."""
+        return armed_next_waits_for_another_frame(self)
 
     def hint_armed_next_needs_another_frame(self) -> None:
         """Tell the operator why the click did nothing (item 13, no silent no-op)."""
-        phase = self._armed_next_chain.hint_phase()
-        self.set_hint(tr("viewer.armed_next_scroll", phase=phase) if phase else tr("viewer.armed_next_scroll_generic"))
+        hint_armed_next_needs_another_frame(self)
 
     def start_armed_next(self, *, force: bool = False) -> bool:
-        """Start the armed step now.  ``False`` when nothing is armed/frame-less.
-
-        ``force=True`` skips the «scroll to another frame first» gate: the panel
-        button and the protocol step are explicit requests for the tool, while a
-        click on the image is an ambiguous one (see
-        :meth:`armed_next_waits_for_another_frame`).
-        """
-        pending = self._armed_next_chain.pending()
-        if pending is None:
-            return False
-        if not force and self.armed_next_waits_for_another_frame():
-            return False
-        self._armed_next_chain.clear()
-        if pending[0] == "caliper":
-            return self.start_linear_caliper_for(pending[1])
-        _kind, chamber, view, phase, model = pending
-        if model:
-            return self.start_model_contour(chamber=chamber, phase=phase, view=view)
-        return self.start_contour(chamber=chamber, phase=phase, view=view)
+        """Start the armed step now.  ``False`` when nothing is armed/frame-less."""
+        return start_armed_next(self, force=force)
 
     def cancel_active_tool(self) -> None:
-        # A tool switch must not leave the previous tool's prompt in the strip
-        # (e.g. the Doppler "AV VTI" hint sticking after selecting a contour).
-        if self.zoom.loupe_active:
-            self.set_zoom_loupe_active(False)
-        self._armed_next_chain.clear()
-        self.dismiss_label_picker()
-        self.set_hint("")
-        if self._caliper_drag_active:
-            self._finish_caliper_node_drag(cancel=True)
-            return
-        if self.mmode.cancel_roi_step():
-            self._clear_crosshair()
-            return
-        if self.doppler.cancel_calibration_step():
-            return
-        if self.doppler.cancel_active_tool():
-            return
-        if self._active_contour_item is not None or self.contour_state.mode_active:
-            # A contour mode armed but *not yet drawn* (no node placed) used to
-            # survive Esc: the drawing item was None, so every branch fell
-            # through and the mode stayed on, leaving the «Контур» button lit
-            # forever (item 3 of the 2026-10-23 list).
-            self._clear_active_contour_drawing()
-            return
-        if self._calibration_active:
-            self._clear_calibration_caliper()
-            self._clear_crosshair()
-            return
-        self._clear_linear_caliper()
-        self._clear_crosshair()
-        self._comparison_state = _ComparisonState()
+        cancel_active_tool(self)
 
     def contours(self) -> list[Contour]:
         return list(self.contour_state.stored)
@@ -3182,56 +3009,8 @@ class ViewerWidget(QWidget):
         return None
 
     def ensure_lv_epicardial_contours(self, *, view: str = "A4C", thickness_mm: float = 8.0) -> list[Contour]:
-        """Create editable epicardial contours from existing endocardial LV contours.
-
-        For every phase (ED/ES) that has an endo contour but no LV_EPI contour,
-        generate the epicardium by expanding the endo along its outward normals
-        by ``thickness_mm`` (the STE wall-thickness setting; 8 mm default).
-        Existing LV_EPI contours are never overwritten.
-
-        The epicardium is stored as an **open arc with its own mitral-annulus and
-        apex landmarks**, exactly like the Simpson LV contour it was expanded
-        from. That is what makes it editable with the same toolchain: the
-        annulus endpoints stay pinned, every node drag is followed by
-        arc-length resampling and the magnetic edge snap, and the displayed
-        geometry is the material line rather than a spline closed across the
-        annulus. Previously the generated epicardium carried no landmarks, was
-        therefore treated as a *closed* contour and silently skipped all of
-        that — a dragged node stayed where it was dropped and the node spacing
-        became uneven (user report, confirmed by measurement).
-        """
-        from echo_personal_tool.domain.services.contour_geometry import apex_index_on_open_arc
-        from echo_personal_tool.domain.services.myocardial_zone import expand_contour_to_zone
-
-        spacing = self._pixel_spacing() or (1.0, 1.0)
-        thickness_px = max(float(thickness_mm), 0.1) / max(float(np.mean(spacing)), 1e-6)
-        updated = list(self.contour_state.stored)
-        created: list[Contour] = []
-        for phase in ("ED", "ES"):
-            endo = self.get_lv_contour(phase=phase, view=view)
-            if endo is None or len(endo.points) < 3:
-                continue
-            if self.get_lv_epicardial_contour(phase=phase, view=view) is not None:
-                continue
-            epi = expand_contour_to_zone(np.asarray(endo.points, dtype=np.float64), thickness_px)
-            epi_points = [(float(x), float(y)) for x, y in epi]
-            annulus = (epi_points[0], epi_points[-1])
-            apex_index = apex_index_on_open_arc(epi_points, annulus)
-            created.append(
-                replace(
-                    endo,
-                    chamber="LV_EPI",
-                    points=epi_points,
-                    source="ste_auto",
-                    mitral_annulus=annulus,
-                    apex_landmark=epi_points[apex_index],
-                    num_nodes=len(epi_points),
-                )
-            )
-        if created:
-            updated.extend(created)
-            self.apply_contours(updated)
-        return created
+        """Create editable epicardial contours from existing endocardial LV contours."""
+        return ensure_lv_epicardial_contours(self, view=view, thickness_mm=thickness_mm)
 
     def show_speckle_result(self, result: object) -> None:
         """Display speckle tracking overlay from StrainResult."""
@@ -3353,42 +3132,7 @@ class ViewerWidget(QWidget):
         self.transport.set_scroll_debounce_ms(ms)
 
     def _handle_wheel(self, ev) -> bool:
-        _wt0 = time.perf_counter() if _FREEZE_DIAG else 0
-        if self._current_state is None:
-            return False
-        if hasattr(ev, "angleDelta"):
-            delta_y = ev.angleDelta().y()
-        elif hasattr(ev, "delta"):
-            delta_y = ev.delta()
-        else:
-            return False
-        if delta_y == 0:
-            return False
-
-        # Ctrl+Scroll → zoom
-        modifiers = ev.modifiers() if hasattr(ev, "modifiers") else Qt.KeyboardModifier.NoModifier
-        if modifiers & Qt.KeyboardModifier.ControlModifier:
-            return self.zoom.handle_ctrl_wheel(ev, delta_y)
-
-        # Plain scroll → frame navigation
-        if self._current_state.total_frames <= 1:
-            return False
-        step = -1 if delta_y > 0 else 1
-        pending = self.transport.pending_scroll_index
-        current = pending if pending is not None else self._current_state.current_frame_index
-        total = self._current_state.total_frames
-        new_index = (current + step) % total
-        if new_index == current:
-            return False
-        ev.accept()
-        if _FREEZE_DIAG and _diag_log:
-            _diag_log.warning(
-                "[wheel] new_idx=%d elapsed=%.3fms",
-                new_index,
-                (time.perf_counter() - _wt0) * 1000,
-            )
-        self.transport.queue_scroll(new_index)
-        return True
+        return handle_wheel(self, ev)
 
     def zoom_around(self, mx: float, my: float, factor: float) -> bool:
         """Show the frame at *factor*, keeping the scene point under (mx, my) fixed."""
@@ -4364,63 +4108,7 @@ class ViewerWidget(QWidget):
         self._refresh_frame_overlays()
 
     def _refresh_frame_overlays(self, *, extra_lines: tuple[str, ...] = ()) -> None:
-        self.clear_frame_overlay()
-        if self._needs_calibration_prompt():
-            self.append_frame_overlay(tr(CALIBRATION_PROMPT_OVERLAY_KEY))
-        elif self._auto_calibration_ok():
-            self.append_frame_overlay(tr(CALIBRATION_SUCCESS_OVERLAY_KEY))
-        frame_index = self._contour_frame_index()
-        if frame_index is not None:
-            for contour in self.contour_state.stored:
-                if contour.frame_index != frame_index:
-                    continue
-                chamber = contour.chamber.upper()
-                if chamber in {GENERIC_AREA_CHAMBER, GENERIC_VOLUME_CHAMBER}:
-                    if self._comparison_state.kind in {"area", "ar_jet_area"}:
-                        continue
-                    contour_spacing, contour_calibrated = spacing_for_points(self._current_state, contour.points)
-                    line = format_planimeter_overlay_line(
-                        contour,
-                        contour_spacing,
-                        spacing_calibrated=contour_calibrated,
-                    )
-                    if line:
-                        self.append_frame_overlay(line)
-                    continue
-                if contour.is_open_arc:
-                    contour_spacing, contour_calibrated = spacing_for_points(self._current_state, contour.points)
-                    self.append_frame_overlay(
-                        format_contour_overlay(
-                            contour,
-                            contour_spacing,
-                            spacing_calibrated=contour_calibrated,
-                            finish_key=shortcut_label("finish_tool"),
-                        )
-                    )
-            for measurement in self._linear_measurements_for_frame(frame_index):
-                # Ratios and planimeter areas get their own comparison line
-                # below; listing them as calipers would print each number twice.
-                if measurement.label in PERCENT_LABELS or measurement.label in AREA_LABELS:
-                    continue
-                self.append_frame_overlay(measurement.display_text())
-        if self._comparison_state.kind in {"diameter", "ar_jet_diameter"} and self._comparison_state.first_segment_done:
-            cmp_line = self._build_comparison_d_overlay()
-            if cmp_line:
-                self.append_frame_overlay(cmp_line)
-        if self._comparison_state.kind in {"area", "ar_jet_area"} and self._comparison_state.first_contour_done:
-            cmp_line = self._build_comparison_s_overlay()
-            if cmp_line:
-                self.append_frame_overlay(cmp_line)
-        if self._comparison_state.kind == "stenosis_diameter" and self._comparison_state.first_segment_done:
-            cmp_line = self._build_stenosis_diameter_overlay()
-            if cmp_line:
-                self.append_frame_overlay(cmp_line)
-        if self._comparison_state.kind == "stenosis_area" and self._comparison_state.first_contour_done:
-            cmp_line = self._build_stenosis_area_overlay()
-            if cmp_line:
-                self.append_frame_overlay(cmp_line)
-        for line in extra_lines:
-            self.append_frame_overlay(line)
+        refresh_frame_overlays(self, extra_lines=extra_lines)
 
     def _build_comparison_d_overlay(self) -> str:
         return build_comparison_d_overlay(self._comparison_state, self._length_display_unit)
