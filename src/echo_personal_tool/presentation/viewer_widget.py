@@ -70,8 +70,6 @@ from echo_personal_tool.domain.services.cine_phase_timeline import (
 )
 from echo_personal_tool.domain.services.contour_edge_snap import (
     EdgeMap,
-    apply_soft_magnetic_snap,
-    magnetic_edge_snap_config_for_source,
 )
 from echo_personal_tool.domain.services.contour_geometry import (
     DEFAULT_NODE_COUNT,
@@ -157,6 +155,11 @@ from echo_personal_tool.presentation.viewer.contour_finish import (
     finish_freehand_contour,
     finish_freehand_open_arc,
     finish_manual_contour,
+)
+from echo_personal_tool.presentation.viewer.contour_snap import (
+    apply_magnetic_snap_to_contour,
+    auto_snap_new_contour,
+    snap_open_arc_endpoints,
 )
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
 from echo_personal_tool.presentation.viewer.debug_overlay import DebugOverlayController
@@ -3300,37 +3303,7 @@ class ViewerWidget(QWidget):
         return frozenset()
 
     def _snap_open_arc_endpoints(self, contour: Contour) -> None:
-        if not contour.is_open_arc or contour.mitral_annulus is None:
-            return
-        if len(contour.points) < 2:
-            return
-
-        last_index = len(contour.points) - 1
-        if self._drag_session is not None:
-            contour_index, _, _, grab_index, _ = self._drag_session
-            if (
-                0 <= contour_index < len(self.contour_state.visible)
-                and self.contour_state.visible[contour_index] is contour
-            ):
-                if grab_index == 0:
-                    septal = (float(contour.points[0][0]), float(contour.points[0][1]))
-                    lateral = contour.mitral_annulus[1]
-                    self.contour_state.visible[contour_index] = replace(contour, mitral_annulus=(septal, lateral))
-                    self._refresh_mitral_annulus_line(contour_index)
-                    return
-                if grab_index == last_index:
-                    septal = contour.mitral_annulus[0]
-                    lateral = (
-                        float(contour.points[last_index][0]),
-                        float(contour.points[last_index][1]),
-                    )
-                    self.contour_state.visible[contour_index] = replace(contour, mitral_annulus=(septal, lateral))
-                    self._refresh_mitral_annulus_line(contour_index)
-                    return
-
-        septal, lateral = contour.mitral_annulus
-        contour.points[0] = septal
-        contour.points[last_index] = lateral
+        snap_open_arc_endpoints(self, contour)
 
     def _refresh_mitral_annulus_line(self, contour_index: int) -> None:
         if contour_index < 0 or contour_index >= len(self._contour_ma_items):
@@ -4593,62 +4566,11 @@ class ViewerWidget(QWidget):
         *,
         grab_index: int | None = None,
     ) -> None:
-        if not self._magnetic_snap_enabled:
-            return
-        if (
-            0 <= contour_index < len(self.contour_state.visible)
-            and self.contour_state.visible[contour_index].unassisted
-        ):
-            return
-        edge_map = self.get_edge_map()
-        if edge_map is None:
-            return
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            return
-        contour = self.contour_state.visible[contour_index]
-        if contour.is_open_arc:
-            snap_cfg = magnetic_edge_snap_config_for_source(contour.source, chamber=contour.chamber)
-            pinned = self._pinned_indices_for_contour(contour)
-            snapped = apply_soft_magnetic_snap(
-                list(contour.points),
-                weights,
-                edge_map,
-                strength=self._magnetic_snap_release_strength,
-                max_radial_px=self._magnetic_snap_release_max_radial_px,
-                weight_threshold=self._magnetic_snap_weight_threshold,
-                config=snap_cfg,
-                pinned_indices=pinned,
-                grab_index=grab_index,
-            )
-            contour.points[:] = snapped
-            self._snap_open_arc_endpoints(contour)
-        else:
-            from echo_personal_tool.domain.services.contour_edge_snap import snap_closed_polygon
-
-            snapped = snap_closed_polygon(list(contour.points), edge_map)
-            contour.points[:] = snapped
+        apply_magnetic_snap_to_contour(self, contour_index, weights, grab_index=grab_index)
 
     def _auto_snap_new_contour(self, contour: Contour) -> None:
         """Apply magnetic edge snap to a freshly placed contour."""
-        if contour.unassisted or self._is_unassisted_freehand_trace():
-            return
-        if not self._magnetic_snap_enabled:
-            return
-        frame_index = self._contour_frame_index()
-        instance_uid = self.current_instance_uid()
-        for i, c in enumerate(self.contour_state.visible):
-            if c.unassisted:
-                continue
-            if (c is contour or (c.frame_index == frame_index and c.chamber == contour.chamber)) and (
-                instance_uid is None or c.sop_instance_uid is None or c.sop_instance_uid == instance_uid
-            ):
-                self._apply_magnetic_snap_to_contour(
-                    i,
-                    np.ones(len(contour.points)),
-                    grab_index=None,
-                )
-                self._refresh_rendered_contour_geometry(i)
-                break
+        auto_snap_new_contour(self, contour)
 
     def _current_caliper_label(self) -> str:
         return self.label_picker_owner.current_label()

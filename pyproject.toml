@@ -303,6 +303,7 @@ files = [
     "src/echo_personal_tool/presentation/viewer/compare_tools.py",
     "src/echo_personal_tool/presentation/viewer/context.py",
     "src/echo_personal_tool/presentation/viewer/contour_finish.py",
+    "src/echo_personal_tool/presentation/viewer/contour_snap.py",
     "src/echo_personal_tool/presentation/viewer/contours.py",
     "src/echo_personal_tool/presentation/viewer/debug_overlay.py",
     "src/echo_personal_tool/presentation/viewer/dicom_window_menu.py",
