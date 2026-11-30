@@ -159,6 +159,7 @@ from echo_personal_tool.presentation.viewer.contour_start import (
     start_trace_contour,
 )
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
+from echo_personal_tool.presentation.viewer.controller_providers import init_controller_providers
 from echo_personal_tool.presentation.viewer.crosshair import (
     clear_crosshair,
     crosshair_panel_bounds,
@@ -424,6 +425,14 @@ class ViewerWidget(QWidget):
     #: the class still type-checks against their concrete types.
     transport: ViewerTransport
     _phase_annotation: PhaseAnnotationController
+
+    #: Controller slots initialised in
+    #: ``viewer.controller_providers.init_controller_providers``.
+    _keyboard_dispatcher: KeyboardDispatcher
+    _compare_press_controller: ComparisonPressController
+    _calibration_press_controller: CalibrationPressController
+    _vessel_tools_controller: VesselToolsController
+    _export_controller: ExportController
 
     def __init__(self, parent: QWidget | None = None, *, loop_controls: bool = True) -> None:
         super().__init__(parent)
@@ -3227,25 +3236,8 @@ class ViewerWidget(QWidget):
         self._protocol_active_provider = provider
 
     def _init_controller_providers(self) -> None:
-        """Narrow providers replacing the untyped `_controller_ref` poked onto the
-        widget by MainWindow/PresenterView (issue 420 follow-up, slice 1): each
-        callback is exactly the one piece of the application controller this
-        widget needs, set explicitly instead of discovered through hasattr.
-        """
-        self._last_segment_roi_provider: Callable[[], tuple[float, float, float, float] | None] | None = None
-        self._fusion_result_provider: Callable[[], Any] | None = None
-        self._la_assist_request: Callable[..., None] | None = None
-        self._la_assist_ready_signal: Any | None = None
-        self._la_assist_connected = False
-        #: Key-event routing (shortcut matching and dispatch order) lives in
-        #: ``viewer.keyboard_dispatch.KeyboardDispatcher``; the widget keeps
-        #: only the Qt overrides as delegates.
-        self._keyboard_dispatcher = KeyboardDispatcher(self)
-        #: Two-step comparison-tool workflows (``viewer.compare_press``).
-        self._compare_press_controller = ComparisonPressController(self)
-        self._calibration_press_controller = CalibrationPressController()
-        self._vessel_tools_controller = VesselToolsController(self)
-        self._export_controller = ExportController(self)
+        """Reset the provider slots and construct the widget-scoped controllers."""
+        init_controller_providers(self)
 
     def set_last_segment_roi_provider(
         self,
