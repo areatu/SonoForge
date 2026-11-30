@@ -65,10 +65,8 @@ from echo_personal_tool.domain.services.contour_geometry import (
     MIN_DELTA_NORM,
     apex_point,
     apply_gaussian_displacement,
-    rbf_influence_weights,
     resample_open_arc,
     resample_open_arc_landmarks,
-    tiered_influence_weights,
 )
 from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
 from echo_personal_tool.domain.services.mbs_lite_service import (  # noqa: F401  # ISSSONO-keep: historical patch point of the landmark characterization tests
@@ -186,6 +184,12 @@ from echo_personal_tool.presentation.viewer.dispose import dispose_viewer_resour
 from echo_personal_tool.presentation.viewer.doppler_controller import (
     DopplerController,
     DopplerViewerPort,
+)
+from echo_personal_tool.presentation.viewer.drag_session import (
+    clear_drag_session,
+    locked_drag_weights,
+    resolve_locked_tier,
+    start_drag_session,
 )
 from echo_personal_tool.presentation.viewer.drawing_preview import (
     preview_open_arc_points,
@@ -2380,14 +2384,7 @@ class ViewerWidget(QWidget):
         grab_index: int,
         locked_tier: int,
     ) -> None:
-        self._last_drag_apply_pos = None
-        self._drag_session = (
-            contour_index,
-            float(x),
-            float(y),
-            grab_index,
-            locked_tier,
-        )
+        start_drag_session(self, contour_index, x, y, grab_index, locked_tier)
 
     def _resolve_locked_tier(
         self,
@@ -2395,25 +2392,7 @@ class ViewerWidget(QWidget):
         grab_index: int,
         cursor: tuple[float, float],
     ) -> int:
-        if (
-            self._hover_contour_index == contour_index
-            and self._hover_tier is not None
-            and self._hover_grab_index == grab_index
-        ):
-            return self._hover_tier
-
-        contour = self.contour_state.visible[contour_index]
-        pinned = self._pinned_indices_for_contour(contour)
-        range_width, viewport_w = self._view_metrics_for_rbf()
-        _weights, _arc_distance, tier = rbf_influence_weights(
-            contour.points,
-            cursor,
-            grab_index,
-            range_width,
-            viewport_w,
-            pinned_indices=pinned,
-        )
-        return tier or 1
+        return resolve_locked_tier(self, contour_index, grab_index, cursor)
 
     def _locked_drag_weights(
         self,
@@ -2421,18 +2400,10 @@ class ViewerWidget(QWidget):
         grab_index: int,
         locked_tier: int,
     ) -> np.ndarray:
-        pinned = self._pinned_indices_for_contour(contour)
-        return tiered_influence_weights(
-            contour.points,
-            grab_index,
-            tier=locked_tier,
-            pinned_indices=pinned,
-        )
+        return locked_drag_weights(self, contour, grab_index, locked_tier)
 
     def _clear_drag_session(self) -> None:
-        self._drag_session = None
-        self._zone_drag_active = False
-        self._last_drag_apply_pos = None
+        clear_drag_session(self)
 
     def _contour_editing_blocked(self) -> bool:
         return self.contour_state.mode_active or self._linear_caliper_active or self._calibration_active
