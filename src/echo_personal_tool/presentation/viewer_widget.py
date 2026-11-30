@@ -148,11 +148,14 @@ from echo_personal_tool.presentation.viewer.contour_refine import (
     refine_active_open_contour,
 )
 from echo_personal_tool.presentation.viewer.contour_render import (
+    append_rendered_contour,
+    clear_rendered_contours,
     contour_xy,
     create_contour_render,
     rebuild_contour_pens,
     refresh_rendered_contour_geometry,
     refresh_rendered_contour_pens,
+    render_contours_for_current_frame,
 )
 from echo_personal_tool.presentation.viewer.contour_snap import (
     apply_magnetic_snap_to_contour,
@@ -2257,21 +2260,7 @@ class ViewerWidget(QWidget):
         self._calibration_press_controller.update_horizontal_guides(self, end_y)
 
     def _clear_rendered_contours(self) -> None:
-        for nodes in self._contour_nodes:
-            for node in nodes:
-                self._view.removeItem(node)
-        for item in self._contour_items:
-            self._view.removeItem(item)
-        for ma_item in self._contour_ma_items:
-            if ma_item is not None:
-                self._view.removeItem(ma_item)
-        for simpson_item in self._contour_simpson_items:
-            self._view.removeItem(simpson_item)
-        self._contour_items.clear()
-        self._contour_nodes.clear()
-        self._contour_ma_items.clear()
-        self._contour_simpson_items.clear()
-        self.contour_state.visible.clear()
+        clear_rendered_contours(self)
 
     def _clear_contours(self) -> None:
         self.contour_state.stored.clear()
@@ -2331,31 +2320,10 @@ class ViewerWidget(QWidget):
         render_ghost_overlay(self)
 
     def _render_contours_for_current_frame(self) -> None:
-        if self._current_state is None:
-            visible = list(self.contour_state.stored)
-        else:
-            frame_index = self._current_state.current_frame_index
-            instance_uid = self.current_instance_uid()
-            visible = [
-                contour
-                for contour in self.contour_state.stored
-                if contour.frame_index == frame_index
-                and (
-                    instance_uid is None or contour.sop_instance_uid is None or contour.sop_instance_uid == instance_uid
-                )
-            ]
-        self._clear_rendered_contours()
-        for contour in visible:
-            self._append_rendered_contour(contour)
+        render_contours_for_current_frame(self)
 
     def _append_rendered_contour(self, contour: Contour) -> None:
-        contour_index = len(self.contour_state.visible)
-        self.contour_state.visible.append(contour)
-        line_item, ma_item, node_items = self._create_contour_render(contour, contour_index)
-        self._contour_items.append(line_item)
-        self._contour_ma_items.append(ma_item)
-        self._contour_nodes.append(node_items)
-        self._reindex_contour_nodes()
+        append_rendered_contour(self, contour)
 
     def _tag_contour_instance(self, contour: Contour) -> Contour:
         instance_uid = self.current_instance_uid()

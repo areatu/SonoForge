@@ -139,3 +139,51 @@ def refresh_rendered_contour_geometry(v: Any, contour_index: int, *, during_drag
     # Update Simpson lines if this is a confirmed LV contour
     if not during_drag and contour.chamber.upper() == "LV" and contour.is_open_arc and not contour.review_pending:
         v._update_simpson_lines(contour_index, contour)
+
+
+def clear_rendered_contours(v: Any) -> None:
+    """Remove every rendered contour layer and reset the visible list."""
+    for nodes in v._contour_nodes:
+        for node in nodes:
+            v._view.removeItem(node)
+    for item in v._contour_items:
+        v._view.removeItem(item)
+    for ma_item in v._contour_ma_items:
+        if ma_item is not None:
+            v._view.removeItem(ma_item)
+    for simpson_item in v._contour_simpson_items:
+        v._view.removeItem(simpson_item)
+    v._contour_items.clear()
+    v._contour_nodes.clear()
+    v._contour_ma_items.clear()
+    v._contour_simpson_items.clear()
+    v.contour_state.visible.clear()
+
+
+def append_rendered_contour(v: Any, contour: Contour) -> None:
+    """Render one more stored contour at the next visible index."""
+    contour_index = len(v.contour_state.visible)
+    v.contour_state.visible.append(contour)
+    line_item, ma_item, node_items = v._create_contour_render(contour, contour_index)
+    v._contour_items.append(line_item)
+    v._contour_ma_items.append(ma_item)
+    v._contour_nodes.append(node_items)
+    v._reindex_contour_nodes()
+
+
+def render_contours_for_current_frame(v: Any) -> None:
+    """Show only the stored contours of the frame on screen (and instance)."""
+    if v._current_state is None:
+        visible = list(v.contour_state.stored)
+    else:
+        frame_index = v._current_state.current_frame_index
+        instance_uid = v.current_instance_uid()
+        visible = [
+            contour
+            for contour in v.contour_state.stored
+            if contour.frame_index == frame_index
+            and (instance_uid is None or contour.sop_instance_uid is None or contour.sop_instance_uid == instance_uid)
+        ]
+    clear_rendered_contours(v)
+    for contour in visible:
+        append_rendered_contour(v, contour)
