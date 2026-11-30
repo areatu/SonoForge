@@ -179,7 +179,6 @@ class _Item:
 
 def _render_viewer(*contours: Contour) -> SimpleNamespace:
     v = SimpleNamespace()
-    line, ma, nodes = _Item(), _Item(), _Item()
     v._active_contour_item = _Item()
     v._active_ma_chord_item = _Item()
     v.contour_state = SimpleNamespace(visible=list(contours))
