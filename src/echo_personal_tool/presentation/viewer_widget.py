@@ -261,6 +261,7 @@ from echo_personal_tool.presentation.viewer.linear_caliper_press import (
     handle_linear_caliper_mouse_press,
 )
 from echo_personal_tool.presentation.viewer.linear_measure import (
+    add_linear_measurements,
     commit_linear_measurement_from_endpoints,
     linear_measurement_from_endpoints,
     pixel_spacing_for_linear_label,
@@ -289,7 +290,7 @@ from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotat
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool
 from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
-from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
+from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController, show_speckle_result
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport, build_cine_transport, relay_frame_selected
 from echo_personal_tool.presentation.viewer.transport_state import set_transport_state
@@ -2110,20 +2111,7 @@ class ViewerWidget(QWidget):
 
     def show_speckle_result(self, result: object) -> None:
         """Display speckle tracking overlay from StrainResult."""
-        from echo_personal_tool.domain.models.speckle import StrainResult
-
-        if not isinstance(result, StrainResult):
-            return
-        self._speckle_result = result
-        self._refresh_speckle_overlay_for_current_frame()
-        self._speckle_overlay.show()
-
-        if result.raw_tracked_positions is not None:
-            self._ste_sensitivity.set_smoothness(1.0)
-            self._ste_sensitivity.show()
-            self._position_ste_overlay()
-        else:
-            self._ste_sensitivity.hide()
+        show_speckle_result(self, result)
 
     def _position_ste_overlay(self) -> None:
         """Position the STE sensitivity overlay at bottom-left of viewer."""
@@ -3265,21 +3253,8 @@ class ViewerWidget(QWidget):
         apply_picked_label(self, option, target)
 
     def add_linear_measurements(self, measurements: Iterable[LinearMeasurement]) -> None:
-        """Insert calipers measured outside the click-click flow (e.g. M-mode).
-
-        The viewer is the authoritative list of a clip's calipers, so anything
-        measured elsewhere has to enter through here: writing straight into the
-        study session would make the next viewer report look like a deletion.
-        """
-        added = False
-        for measurement in measurements:
-            self._stored_linear_measurements[self._linear_measurement_key(measurement)] = measurement
-            added = True
-        if not added:
-            return
-        self._emit_stored_linear_measurements()
-        self._render_persistent_linear_calipers()
-        self._refresh_frame_overlays()
+        """Insert calipers measured outside the click-click flow (e.g. M-mode)."""
+        add_linear_measurements(self, measurements)
 
     def _emit_stored_linear_measurements(self) -> None:
         emit_stored_linear_measurements(self)

@@ -163,3 +163,21 @@ def commit_linear_measurement_from_endpoints(v: Any, start: tuple[float, float],
     v._sync_persistent_loupe()
     if was_free_caliper:
         v._open_label_picker_for_caliper(committed_key, measurement)
+
+
+def add_linear_measurements(v: Any, measurements: Any) -> None:
+    """Insert calipers measured outside the click-click flow (e.g. M-mode).
+
+    The viewer is the authoritative list of a clip's calipers, so anything
+    measured elsewhere has to enter through here: writing straight into the
+    study session would make the next viewer report look like a deletion.
+    """
+    added = False
+    for measurement in measurements:
+        v._stored_linear_measurements[v._linear_measurement_key(measurement)] = measurement
+        added = True
+    if not added:
+        return
+    v._emit_stored_linear_measurements()
+    v._render_persistent_linear_calipers()
+    v._refresh_frame_overlays()
