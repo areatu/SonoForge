@@ -160,7 +160,9 @@ from echo_personal_tool.presentation.viewer.contour_snap import (
     snap_open_arc_endpoints,
 )
 from echo_personal_tool.presentation.viewer.contour_start import (
+    start_atrial_area_length_contour,
     start_closed_contour,
+    start_contour,
     start_contour_drawing,
     start_generic_area_contour,
     start_generic_volume_contour,
@@ -1896,15 +1898,8 @@ class ViewerWidget(QWidget):
         chamber: str = "LV",
         force_landmarks: bool = False,
     ) -> bool:
-        if not force_landmarks and self._trace_enabled_for(chamber):
-            return self._start_trace_contour(phase=phase, view=view, chamber=chamber)
-        return self._start_contour_drawing(
-            mode_kind="manual",
-            pen=self._contour_pen_manual,
-            phase=phase,
-            view=view,
-            chamber=chamber,
-        )
+        """Start a manual draw: freehand trace when enabled, landmarks otherwise."""
+        return start_contour(self, phase=phase, view=view, chamber=chamber, force_landmarks=force_landmarks)
 
     def _start_trace_contour(
         self,
@@ -3114,17 +3109,8 @@ class ViewerWidget(QWidget):
         view: str = "A4C",
         phase: str = "ES",
     ) -> bool:
-        if not self._start_contour_drawing(
-            mode_kind="closed",
-            pen=self._contour_pen_manual,
-            phase=phase,
-            view=view,
-            chamber=chamber,
-        ):
-            return False
-        length_label = "LAL" if chamber.upper() == "LA" else "RA"
-        self.append_frame_overlay(f"{chamber} area-length {view}: closed contour, then {length_label} caliper")
-        return True
+        """Closed polygon for an atrial area, then the length caliper prompt."""
+        return start_atrial_area_length_contour(self, chamber=chamber, view=view, phase=phase)
 
     def _ensure_linear_caliper_graphics(self) -> None:
         ensure_linear_caliper_graphics(self)

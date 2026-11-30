@@ -197,3 +197,72 @@ def test_a_refused_draw_skips_the_prompt(owner: FakeViewer) -> None:
 def test_the_view_is_stored_on_the_state(owner: FakeViewer) -> None:
     start_closed_contour(owner, view="A2C")
     assert owner.contour_state.active_view == "A2C"
+
+
+class TraceDispatchViewer(FakeViewer):
+    """Adds the trace-policy probe and the frame-overlay sink."""
+
+    def __init__(self, *, trace_chambers: set[str] | None = None) -> None:
+        super().__init__()
+        self._trace_chambers = trace_chambers if trace_chambers is not None else {"LV", "LA"}
+        self.overlays: list[str] = []
+
+    def _trace_enabled_for(self, chamber: str) -> bool:
+        return chamber.upper() in self._trace_chambers
+
+    def append_frame_overlay(self, text: str) -> None:
+        self.overlays.append(text)
+
+
+def test_start_contour_prefers_the_trace_for_enabled_chambers() -> None:
+    from echo_personal_tool.presentation.viewer.contour_start import start_contour
+
+    owner = TraceDispatchViewer()
+    assert start_contour(owner, chamber="LV") is True
+    assert owner.contour_state.stage == "trace"
+    assert owner.contour_state.freehand_recording is True
+
+
+def test_start_contour_falls_back_to_landmarks_for_other_chambers() -> None:
+    from echo_personal_tool.presentation.viewer.contour_start import start_contour
+
+    owner = TraceDispatchViewer(trace_chambers={"LV"})
+    assert start_contour(owner, chamber="RA") is True
+    assert owner.contour_state.stage == "ma_septal"
+    assert owner.contour_state.freehand_recording is False
+
+
+def test_force_landmarks_overrides_the_trace_policy() -> None:
+    from echo_personal_tool.presentation.viewer.contour_start import start_contour
+
+    owner = TraceDispatchViewer()  # LV is trace-enabled
+    assert start_contour(owner, chamber="LV", force_landmarks=True) is True
+    assert owner.contour_state.stage == "ma_septal"
+
+
+def test_the_atrial_area_length_starter_appends_the_lal_hint() -> None:
+    from echo_personal_tool.presentation.viewer.contour_start import start_atrial_area_length_contour
+
+    owner = TraceDispatchViewer()
+    assert start_atrial_area_length_contour(owner, chamber="LA", view="A4C") is True
+    assert owner.contour_state.stage == "polygon"
+    assert owner.contour_state.active_chamber == "LA"
+    assert owner.contour_state.active_phase == "ES"
+    assert owner.overlays == ["LA area-length A4C: closed contour, then LAL caliper"]
+
+
+def test_the_ra_area_length_starter_names_the_ra_caliper() -> None:
+    from echo_personal_tool.presentation.viewer.contour_start import start_atrial_area_length_contour
+
+    owner = TraceDispatchViewer()
+    assert start_atrial_area_length_contour(owner, chamber="RA") is True
+    assert owner.overlays == ["RA area-length A4C: closed contour, then RA caliper"]
+
+
+def test_a_refused_area_length_start_appends_nothing() -> None:
+    from echo_personal_tool.presentation.viewer.contour_start import start_atrial_area_length_contour
+
+    owner = TraceDispatchViewer()
+    owner._active_contour_item = object()  # draw already active → refused
+    assert start_atrial_area_length_contour(owner, chamber="LA") is False
+    assert owner.overlays == []
