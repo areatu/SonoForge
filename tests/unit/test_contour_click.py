@@ -94,6 +94,7 @@ class FakeViewer:
         self.updated = 0
         self.chord_shown = 0
         self.previews_updated = 0
+        self.progress_labels = 0
         self.finished_freehand = 0
         self.finished_contours = 0
         self.undo_result = False
@@ -109,6 +110,9 @@ class FakeViewer:
 
     def _update_freehand_preview(self) -> None:
         self.previews_updated += 1
+
+    def _update_planimeter_progress_label(self) -> None:
+        self.progress_labels += 1
 
     def _show_active_ma_chord(self) -> None:
         self.chord_shown += 1
@@ -324,3 +328,41 @@ def test_is_duplicate_point_checks_view_and_screen() -> None:
     state.last_point_screen = (100.0, 100.0)
     assert is_duplicate_point(v, (50.0, 50.0), (100.2, 100.2)) is True
     assert is_duplicate_point(v, (50.0, 50.0), (150.0, 150.0)) is False
+
+
+def test_undo_pops_the_freehand_stroke_and_refreshes_the_preview(owner: FakeViewer) -> None:
+    from echo_personal_tool.presentation.viewer.contour_click import undo_last_contour_point
+
+    owner.contour_state.freehand_recording = True
+    owner.contour_state.freehand_points = [(1.0, 1.0), (2.0, 2.0)]
+    assert undo_last_contour_point(owner) is True
+    assert owner.contour_state.freehand_points == [(1.0, 1.0)]
+    assert owner.previews_updated == 1
+
+
+def test_undo_pops_the_polygon_point_and_resets_the_closing_state(owner: FakeViewer) -> None:
+    from echo_personal_tool.presentation.viewer.contour_click import undo_last_contour_point
+
+    owner.contour_state.stage = "polygon"
+    owner.contour_state.active_arc_points = [(0.0, 0.0), (10.0, 0.0)]
+    owner.contour_state.last_point_screen = (10.0, 0.0)
+    assert undo_last_contour_point(owner) is True
+    assert owner.contour_state.active_arc_points == [(0.0, 0.0)]
+    assert owner.contour_state.last_point_screen is None
+    assert owner.updated == 1
+
+
+def test_undo_of_the_first_polygon_point_clears_the_close_anchor(owner: FakeViewer) -> None:
+    from echo_personal_tool.presentation.viewer.contour_click import undo_last_contour_point
+
+    owner.contour_state.stage = "polygon"
+    owner.contour_state.active_arc_points = [(0.0, 0.0)]
+    owner.contour_state.first_point_screen = (0.0, 0.0)
+    assert undo_last_contour_point(owner) is True
+    assert owner.contour_state.first_point_screen is None
+
+
+def test_undo_without_points_is_refused(owner: FakeViewer) -> None:
+    from echo_personal_tool.presentation.viewer.contour_click import undo_last_contour_point
+
+    assert undo_last_contour_point(owner) is False

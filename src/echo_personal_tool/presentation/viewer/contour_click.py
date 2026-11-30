@@ -216,3 +216,20 @@ def handle_contour_mouse_click(v: Any, ev: Any) -> bool:
     v.contour_state.remember_click(screen_point)
     v.handle_contour_click(view_point)
     return True
+
+
+def undo_last_contour_point(v: Any) -> bool:
+    """Remove the most recently placed point of the active contour."""
+    if v.contour_state.freehand_recording and v.contour_state.freehand_points:
+        v.contour_state.freehand_points.pop()
+        v._update_freehand_preview()
+        return True
+    if not v.contour_state.active_arc_points:
+        return False
+    v.contour_state.active_arc_points.pop()
+    v.contour_state.last_point_screen = None
+    if v.contour_state.stage == "polygon" and not v.contour_state.active_arc_points:
+        v.contour_state.first_point_screen = None
+    v._update_active_contour_item()
+    v._update_planimeter_progress_label()
+    return True

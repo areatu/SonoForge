@@ -331,3 +331,28 @@ def finish_model_contour(v: Any, *, apex: tuple[float, float]) -> bool:
     v._auto_snap_new_contour(contour)
     v.contour_completed.emit(contour)
     return True
+
+
+#: Sample points dropped per Backspace/right-click segment rollback.
+FREEHAND_ROLLBACK_POINTS = 8
+
+
+def rollback_freehand_segment(v: Any) -> bool:
+    """Undo the last drawn segment of an in-progress freehand stroke.
+
+    Bound to Backspace and right-click while a freehand stroke is being
+    recorded (A+B). Returns False when no freehand stroke is active so the
+    key/button can fall through to its normal handler.
+    """
+    if not v.contour_state.freehand_recording or not v.contour_state.mode_active:
+        return False
+    if len(v.contour_state.freehand_points) <= 3:
+        # Nothing meaningful left: cancel the whole stroke.
+        v.contour_state.freehand_points = []
+        v.contour_state.freehand_recording = False
+        v.contour_state.freehand_open_arc = False
+        v.cancel_active_tool()
+        return True
+    del v.contour_state.freehand_points[-FREEHAND_ROLLBACK_POINTS:]
+    v._update_freehand_preview()
+    return True
