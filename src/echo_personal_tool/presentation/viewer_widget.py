@@ -20,7 +20,7 @@ from PySide6.QtGui import QCursor, QKeyEvent, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsView,
-    QInputDialog,
+    QInputDialog,  # noqa: F401  # ISSSONO-keep: historical patch point of the dialog characterization tests
     QLabel,
     QMenu,
     QMessageBox,  # noqa: F401  # ISSSONO-keep
@@ -35,20 +35,15 @@ from echo_personal_tool.application.contour_calibration import spacing_for_point
 from echo_personal_tool.application.diagnostics import log_boundary_failure
 from echo_personal_tool.application.diagnostics import profiled as _prof
 from echo_personal_tool.application.dicom_io import (
-    load_samsung_tick_calibration,
-    read_ecg_waveform,
-    try_parse_dicom_doppler_calibration,
     try_parse_dicom_frame_panels,
 )
-from echo_personal_tool.application.localization import tr, tr_plural
+from echo_personal_tool.application.localization import tr
 from echo_personal_tool.application.measurement_undo_redo import UndoRedoManager
 from echo_personal_tool.application.user_preferences import (
     UserPreferences,
     resolve_wl_values,
 )
 from echo_personal_tool.domain.calculations.planimeter import (
-    GENERIC_AREA_CHAMBER,
-    GENERIC_VOLUME_CHAMBER,
     is_planimeter_polygon,
 )
 from echo_personal_tool.domain.models import Contour
@@ -62,9 +57,6 @@ from echo_personal_tool.domain.models.linear_measurement import (
     pixel_to_mm_length,
 )
 from echo_personal_tool.domain.models.viewer_state import ViewerState
-from echo_personal_tool.domain.services.auto_doppler_velocity_calibration import (
-    try_auto_doppler_velocity_calibration,
-)
 from echo_personal_tool.domain.services.cine_phase_timeline import (
     PhaseTimeline,
 )
@@ -88,18 +80,13 @@ from echo_personal_tool.domain.services.mbs_lite_service import (
     fit_contour_from_landmarks,
 )
 from echo_personal_tool.domain.services.mmode_extractor import extract_mmode_column
-from echo_personal_tool.domain.services.planimeter_formatter import (
-    planimeter_progress_text,
-)
 from echo_personal_tool.imaging.display import (
     to_display_rgb,
     to_grayscale_array,
 )
-from echo_personal_tool.keyboard_shortcuts import shortcut_label
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
 from echo_personal_tool.presentation.calibration_snap import snap_y_to_nearest_tick
-from echo_personal_tool.presentation.doppler_overlay import DopplerOverlayTools
 from echo_personal_tool.presentation.ecg_strip_widget import EcgStripWidget
 from echo_personal_tool.presentation.loop_controls import LoopControls, attach_loop_controls
 from echo_personal_tool.presentation.magnifier_cursor import magnifier_cursor
@@ -165,13 +152,34 @@ from echo_personal_tool.presentation.viewer.contour_snap import (
     auto_snap_new_contour,
     snap_open_arc_endpoints,
 )
+from echo_personal_tool.presentation.viewer.contour_start import (
+    start_closed_contour,
+    start_contour_drawing,
+    start_generic_area_contour,
+    start_generic_volume_contour,
+    start_model_contour,
+    start_trace_contour,
+)
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
+from echo_personal_tool.presentation.viewer.crosshair import (
+    clear_crosshair,
+    crosshair_panel_bounds,
+    ensure_crosshair_graphics,
+    measurement_crosshair_active,
+    update_measurement_crosshair,
+)
 from echo_personal_tool.presentation.viewer.debug_overlay import DebugOverlayController
 from echo_personal_tool.presentation.viewer.display import ViewerDisplay
 from echo_personal_tool.presentation.viewer.dispose import dispose_viewer_resources
 from echo_personal_tool.presentation.viewer.doppler_controller import (
     DopplerController,
     DopplerViewerPort,
+)
+from echo_personal_tool.presentation.viewer.drawing_preview import (
+    preview_open_arc_points,
+    update_active_contour_item,
+    update_freehand_preview,
+    update_planimeter_progress_label,
 )
 from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardial_contours
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
@@ -196,6 +204,13 @@ from echo_personal_tool.presentation.viewer.history import (
 )
 from echo_personal_tool.presentation.viewer.image_export import ExportController
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
+from echo_personal_tool.presentation.viewer.la_assist import (
+    discard_pending_ai_contour,
+    on_la_assist_contour_ready,
+    pending_ai_review_contour,
+    request_la_assist_for_manual,
+    set_la_assist_provider,
+)
 from echo_personal_tool.presentation.viewer.label_apply import (
     apply_contour_label,
     apply_picked_label,
@@ -228,7 +243,6 @@ from echo_personal_tool.presentation.viewer.linear_caliper_press import (
     handle_linear_caliper_mouse_press,
 )
 from echo_personal_tool.presentation.viewer.linear_measure import (
-    _is_generic_dist_label,
     commit_linear_measurement_from_endpoints,
     linear_measurement_from_endpoints,
     pixel_spacing_for_linear_label,
@@ -243,11 +257,17 @@ from echo_personal_tool.presentation.viewer.overlay_controller import (
     ResultsOverlayController,
     TagsOverlayController,
 )
+from echo_personal_tool.presentation.viewer.overlay_labels import (
+    add_view_badge,
+    position_overlay_labels,
+    position_view_badge,
+)
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
+from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
-from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool, clear_crosshair
+from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
 from echo_personal_tool.presentation.viewer.user_preferences import (
     _results_overlay_style,
@@ -274,11 +294,6 @@ CALIBRATION_SUCCESS_OVERLAY_KEY = "viewer.calibration.auto_ok"
 _FREEHAND_ROLLBACK_POINTS = 8
 
 #: Freehand-trace prompt per chamber; the atrial prompt is the fallback.
-_TRACE_PROMPT_KEYS = {
-    "LV": "viewer.lv_trace_prompt",
-    "LA": "viewer.la_trace_prompt",
-    RV_FREE_WALL_CHAMBER: "viewer.rv_fw_trace_prompt",
-}
 
 
 def _hint_bar_style() -> str:
@@ -986,33 +1001,7 @@ class ViewerWidget(QWidget):
         self.doppler.reposition_manual_calibration_hint()
 
     def _position_overlay_labels(self, *, reposition_results: bool = False) -> None:
-        geo = self._graphics.geometry()
-        if self._overlay_label.isVisible():
-            self._overlay_label.adjustSize()
-            label_w = self._overlay_label.width()
-            label_h = self._overlay_label.height()
-            if self._frame_overlay_model.is_calibration_prompt() or self._frame_overlay_model.is_calibration_success():
-                x = geo.x() + max((geo.width() - label_w) // 2, 8)
-                y = geo.y() + max(geo.height() // 6 - label_h // 2, 8)
-            else:
-                x = geo.x() + 8
-                y = geo.y() + 8
-            self._overlay_label.move(x, y)
-
-        # Position/pin ownership lives on the controller alone (issue #420
-        # follow-up, slice 3); the widget only decides *whether* a reposition
-        # is due this pass, same as for the other overlay labels above.
-        self._results_overlay_controller.reposition(reposition_results=reposition_results)
-
-        self.tags_overlay.reposition()
-
-        self._position_view_badge()
-
-        if self._ste_sensitivity.isVisible():
-            self._position_ste_overlay()
-
-        if self._vessel_sensitivity.isVisible():
-            self._position_vessel_sensitivity_overlay()
+        position_overlay_labels(self, reposition_results=reposition_results)
 
     def reset_results_overlay_to_default(self) -> None:
         self._results_overlay_controller.reset_to_default()
@@ -1294,33 +1283,11 @@ class ViewerWidget(QWidget):
 
     def add_view_badge(self, badge: QWidget) -> None:
         """Mount the view-recognition badge over the image (issue 639)."""
-        badge.setParent(self)
-        setter = getattr(badge, "set_overlay_mode", None)
-        if callable(setter):
-            setter(True)
-        self._view_badge = badge
-        badge.installEventFilter(self)
-        self._position_view_badge()
+        add_view_badge(self, badge)
 
     def _position_view_badge(self) -> None:
         """Keep the badge in the top-right corner of the image area."""
-        badge = self._view_badge
-        if badge is None or not badge.isVisible() or self._positioning_view_badge:
-            return
-        if not hasattr(self, "_graphics"):
-            return
-        geo = self._graphics.geometry()
-        if geo.width() <= 0 or geo.height() <= 0:
-            return
-        self._positioning_view_badge = True
-        try:
-            badge.adjustSize()
-            x = geo.x() + max(geo.width() - badge.width() - 8, 8)
-            y = geo.y() + 8
-            badge.move(x, y)
-            badge.raise_()
-        finally:
-            self._positioning_view_badge = False
+        position_view_badge(self)
 
     def _position_overlay_label(self) -> None:
         self._position_overlay_labels()
@@ -2016,53 +1983,7 @@ class ViewerWidget(QWidget):
 
     def _build_doppler_port(self) -> DopplerViewerPort:
         """Late-bound access the Doppler controller needs (issue 420)."""
-        return DopplerViewerPort(
-            frame=lambda: self._current_frame,
-            instance_metadata=lambda: self._current_instance_metadata(),
-            instance_uid=lambda: self.current_instance_uid(),
-            frame_index=lambda: self._current_frame_index(),
-            contour_frame_index=lambda: self._contour_frame_index(),
-            resolve_panels=lambda: self._resolve_frame_panels(),
-            vendor_panels=lambda: (
-                self._frame_panel_layout
-                if self._frame_panels_from_dicom and self._frame_panel_layout is not None
-                else None
-            ),
-            dicom_doppler_panel=lambda: (
-                self._frame_panel_layout.doppler
-                if self._frame_panels_from_dicom and self._frame_panel_layout is not None
-                else None
-            ),
-            syncing=lambda: self._syncing_state,
-            calibration_active=lambda: self._calibration_active,
-            calibration_kind=lambda: self._calibration_kind,
-            vessel_measurement_mode=lambda: self._vessel_measurement_mode,
-            tick_snap_enabled=lambda: self._calibration_tick_snap_enabled,
-            tick_snap_radius_px=lambda: self._calibration_tick_snap_radius_px,
-            last_cursor_xy=lambda: self._last_view_cursor_xy,
-            create_overlay=lambda: DopplerOverlayTools(self._view, self),
-            map_event=lambda ev: self._map_view_event(ev),
-            cancel_tool=lambda: self.cancel_active_tool(),
-            clear_calibration_caliper=lambda: self._clear_calibration_caliper(),
-            clear_active_contour=lambda: self._clear_active_contour_drawing(),
-            arm_velocity_calibration=self._arm_doppler_velocity_calibration,
-            ensure_crosshair_graphics=lambda: self._ensure_crosshair_graphics(),
-            load_ecg_strip=lambda: self._load_ecg_for_strip(),
-            show_message=self._show_doppler_message,
-            set_hint=lambda text: self.set_hint(text),
-            ask_double=lambda title, prompt, value, low, high, decimals: QInputDialog.getDouble(
-                self, title, prompt, value, low, high, decimals
-            ),
-            on_trace_committed=self._on_doppler_trace_committed,
-            parse_dicom_calibration=lambda path, *, kind, frame: try_parse_dicom_doppler_calibration(
-                path, kind=kind, frame=frame
-            ),
-            auto_detect_velocity=lambda frame, *, roi, baseline_y, kind: try_auto_doppler_velocity_calibration(
-                frame, roi=roi, baseline_y=baseline_y, kind=kind
-            ),
-            load_tick_calibration=lambda: load_samsung_tick_calibration(),
-            read_ecg=lambda path: read_ecg_waveform(path),
-        )
+        return build_doppler_port(self)
 
     def _arm_doppler_velocity_calibration(self, x: float, start_y: float | None) -> None:
         self._calibration_kind = "doppler_velocity"
@@ -2077,27 +1998,7 @@ class ViewerWidget(QWidget):
 
     def _build_mmode_port(self) -> MModeViewerPort:
         """Late-bound access the M-mode controller needs (issue 479)."""
-        return MModeViewerPort(
-            frame=lambda: self._current_frame,
-            frame_time_ms=lambda: self._current_state.frame_time_ms if self._current_state is not None else None,
-            resolve_panels=lambda: self._resolve_frame_panels(),
-            syncing=lambda: self._syncing_state,
-            view=lambda: self._view,
-            map_event=lambda ev: self._map_view_event(ev),
-            cancel_tool=lambda: self.cancel_active_tool(),
-            clear_calibration_caliper=lambda: self._clear_calibration_caliper(),
-            arm_calibration=self._arm_mmode_calibration,
-            show_message=lambda text: self._measurement_label.setText(text),
-            unset_cursor=lambda: self.unsetCursor(),
-            apply_viewport_cursor=lambda: self._apply_viewport_cursor(),
-            ask_double=lambda title, prompt, value, low, high, decimals: QInputDialog.getDouble(
-                self, title, prompt, value, low, high, decimals
-            ),
-            start_linear_caliper_for=lambda label: self.start_linear_caliper_for(label),
-            start_linear_caliper_sequence=lambda labels: self.start_linear_caliper_sequence(labels),
-            add_vertical_labels=lambda labels: self._vertical_caliper_labels.update(labels),
-            remove_vertical_labels=lambda labels: self._vertical_caliper_labels.difference_update(labels),
-        )
+        return build_mmode_port(self)
 
     def _arm_mmode_calibration(self, kind: MModeCalibrationKind, x: float | None) -> None:
         """Arm the generic calibration caliper for an M-mode step (x: depth caliper column)."""
@@ -2153,81 +2054,19 @@ class ViewerWidget(QWidget):
         return resolve_frame_panels(self._frame_panel_layout, self.doppler.spectral_zone())
 
     def _crosshair_panel_bounds(self) -> DopplerSpectrogramRoi | None:
-        if self.doppler.get_tool_mode() != "none" and self.doppler.calibration_state is not None:
-            return self.doppler.calibration_state.roi
-        if (
-            self._linear_caliper_active
-            and not self._vessel_measurement_mode
-            and _is_generic_dist_label(self._current_caliper_label())
-        ):
-            # Generic caliper over the Doppler ROI: show the scanner-style
-            # crosshair so the time/velocity measuring zone is visible.
-            doppler_zone = self.doppler.caliper_zone()
-            if doppler_zone is not None:
-                return doppler_zone
-        if (
-            self._linear_caliper_active
-            and self._current_caliper_label() in self._vertical_caliper_labels
-            and self.mmode.calibration_state is not None
-        ):
-            return self.mmode.calibration_state.roi
-        if self._calibration_kind in {"mmode_time", "mmode_depth"}:
-            if self.mmode.pending_roi is not None:
-                return self.mmode.pending_roi
-            if self.mmode.calibration_state is not None:
-                return self.mmode.calibration_state.roi
-            if self._calibration_kind == "mmode_time":
-                panels = self._resolve_frame_panels()
-                if panels is not None and panels.m_mode is not None:
-                    return panels.m_mode.bounds
-        if self.doppler.cal_step is not None and self.doppler.pending_roi is not None:
-            return self.doppler.pending_roi
-        return None
+        return crosshair_panel_bounds(self)
 
     def _measurement_crosshair_active(self) -> bool:
-        return self._crosshair_panel_bounds() is not None
+        return measurement_crosshair_active(self)
 
     def _ensure_crosshair_graphics(self) -> None:
-        pen = pg.mkPen(dark_theme.get_theme_tokens()["overlay.label"], width=1, style=Qt.PenStyle.DashLine)
-        if self._crosshair_h_item is None:
-            self._crosshair_h_item = pg.PlotDataItem(pen=pen)
-            self._crosshair_h_item.setZValue(30)
-            self._crosshair_h_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._crosshair_h_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._crosshair_h_item)
-        if self._crosshair_v_item is None:
-            self._crosshair_v_item = pg.PlotDataItem(pen=pen)
-            self._crosshair_v_item.setZValue(30)
-            self._crosshair_v_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._crosshair_v_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._crosshair_v_item)
+        ensure_crosshair_graphics(self)
 
     def _clear_crosshair(self) -> None:
         clear_crosshair(self)
 
     def _update_measurement_crosshair(self, x: float, y: float) -> None:
-        self._last_view_cursor_xy = (float(x), float(y))
-        panel = self._crosshair_panel_bounds()
-        if panel is None or not self._measurement_crosshair_active() or not panel.contains(x, y):
-            self._clear_crosshair()
-            return
-        # The guide follows the raw pointer even when crosshairs are disabled.
-        self.doppler.overlay.interval_guide.follow_cursor(y)
-        if not self._show_crosshair:
-            self._clear_crosshair()
-            return
-        # dP/dt: the interval is a duration between two known velocities, so the
-        # crosshair rides the velocity guide instead of the free cursor — the
-        # physician aims the *time* of the click, not its height (2026-11-17
-        # list, item 1).
-        guide_y = self.doppler.overlay.interval_guide.plot_y()
-        if guide_y is not None:
-            y = guide_y
-        self._ensure_crosshair_graphics()
-        assert self._crosshair_h_item is not None
-        assert self._crosshair_v_item is not None
-        self._crosshair_h_item.setData([panel.x0, panel.x1], [y, y])
-        self._crosshair_v_item.setData([x, x], [panel.y0, panel.y1])
+        update_measurement_crosshair(self, x, y)
 
     def finish_calibration(self) -> bool:
         return False
@@ -2306,37 +2145,7 @@ class ViewerWidget(QWidget):
         chamber: str = "LV",
     ) -> bool:
         """Freehand manual contour: line-only stroke, release pauses, Enter finishes."""
-        if self._current_frame is None:
-            return False
-        if self._active_contour_item is not None:
-            return False
-
-        self.cancel_active_tool()
-        self.contour_state.active_view = view
-        self.contour_state.active_phase = phase or self._resolve_contour_phase()
-        self.contour_state.active_chamber = chamber
-        self.contour_state.mode_active = True
-        self.contour_state.reset_clicks()
-        self.contour_state.mode_kind = "manual"
-        self.contour_state.stage = "trace"
-        self.contour_state.active_mitral_septal = None
-        self.contour_state.active_mitral_annulus = None
-        self.contour_state.active_apex_landmark = None
-        self.contour_state.active_arc_points = []
-        self.contour_state.freehand_points = []
-        self.contour_state.freehand_recording = True
-        self.contour_state.freehand_open_arc = True
-        pen = self._contour_pen_manual
-        # No per-sample marker: a continuous stroke reads as one line while
-        # tracing; only the finished, decimated nodes become draggable handles.
-        self._active_contour_item = pg.PlotDataItem(pen=pen)
-        self._active_contour_item.setZValue(20)
-        self._view.addItem(self._active_contour_item)
-        self._clear_contour_hover()
-        self._set_contour_nodes_pickable(False)
-        prompt_key = _TRACE_PROMPT_KEYS.get(chamber.upper(), "viewer.atrial_trace_prompt")
-        self._measurement_label.setText(tr(prompt_key, finish_key=shortcut_label("finish_tool")))
-        return True
+        return start_trace_contour(self, phase=phase, view=view, chamber=chamber)
 
     def start_model_contour(
         self,
@@ -2345,13 +2154,7 @@ class ViewerWidget(QWidget):
         view: str = "A4C",
         chamber: str = "LV",
     ) -> bool:
-        return self._start_contour_drawing(
-            mode_kind="model",
-            pen=self._contour_pen_model,
-            phase=phase,
-            view=view,
-            chamber=chamber,
-        )
+        return start_model_contour(self, phase=phase, view=view, chamber=chamber)
 
     def start_closed_contour(
         self,
@@ -2360,49 +2163,15 @@ class ViewerWidget(QWidget):
         phase: str | None = None,
         view: str = "A4C",
     ) -> bool:
-        return self._start_contour_drawing(
-            mode_kind="closed",
-            pen=self._contour_pen_manual,
-            phase=phase,
-            view=view,
-            chamber=chamber,
-        )
+        return start_closed_contour(self, chamber=chamber, phase=phase, view=view)
 
     def start_generic_area_contour(self) -> bool:
         """Closed polygon planimeter (Площадь1, Площадь2, …)."""
-        if not self._start_contour_drawing(
-            mode_kind="closed",
-            pen=self._contour_pen_manual,
-            phase="GEN",
-            view="A4C",
-            chamber=GENERIC_AREA_CHAMBER,
-        ):
-            return False
-        if self.contour_state.area_tool_mode == "freehand":
-            self.contour_state.freehand_recording = True
-            self.contour_state.freehand_points = []
-            self._measurement_label.setText(tr("viewer.area_freehand_prompt"))
-        else:
-            self._measurement_label.setText(tr("viewer.area_contour_prompt"))
-        return True
+        return start_generic_area_contour(self)
 
     def start_generic_volume_contour(self) -> bool:
         """Closed polygon → Simpson volume (Объем1, Объем2, …)."""
-        if not self._start_contour_drawing(
-            mode_kind="closed",
-            pen=self._contour_pen_manual,
-            phase="GEN",
-            view="A4C",
-            chamber=GENERIC_VOLUME_CHAMBER,
-        ):
-            return False
-        if self.contour_state.area_tool_mode == "freehand":
-            self.contour_state.freehand_recording = True
-            self.contour_state.freehand_points = []
-            self._measurement_label.setText(tr("viewer.volume_freehand_prompt"))
-        else:
-            self._measurement_label.setText(tr("viewer.volume_contour_prompt"))
-        return True
+        return start_generic_volume_contour(self)
 
     def _start_contour_drawing(
         self,
@@ -2413,36 +2182,7 @@ class ViewerWidget(QWidget):
         view: str = "A4C",
         chamber: str = "LV",
     ) -> bool:
-        if self._current_frame is None:
-            return False
-        if self._active_contour_item is not None:
-            return False
-
-        self.cancel_active_tool()
-        self.contour_state.active_view = view
-        self.contour_state.active_phase = phase or self._resolve_contour_phase()
-        self.contour_state.active_chamber = chamber
-        self.contour_state.mode_active = True
-        self.contour_state.reset_clicks()
-        self.contour_state.mode_kind = mode_kind
-        self.contour_state.freehand_open_arc = False
-        self.contour_state.stage = "polygon" if mode_kind == "closed" else "ma_septal"
-        self.contour_state.active_mitral_septal = None
-        self.contour_state.active_mitral_annulus = None
-        self.contour_state.active_apex_landmark = None
-        self.contour_state.active_arc_points = []
-        active_pen = self._contour_pen_manual
-        self._active_contour_item = pg.PlotDataItem(
-            pen=active_pen,
-            symbol="o",
-            symbolSize=6,
-            symbolBrush=active_pen.color(),
-        )
-        self._active_contour_item.setZValue(20)
-        self._view.addItem(self._active_contour_item)
-        self._clear_contour_hover()
-        self._set_contour_nodes_pickable(False)
-        return True
+        return start_contour_drawing(self, mode_kind=mode_kind, pen=pen, phase=phase, view=view, chamber=chamber)
 
     def set_contour_from_domain(self, contour: Contour) -> None:
         self.contour_state.upsert(self._tag_contour_instance(contour))
@@ -2551,48 +2291,11 @@ class ViewerWidget(QWidget):
         frame_index: int,
     ) -> None:
         """Request LA AI assist for the current manual contour."""
-        if self._la_assist_request is None:
-            return
-        # Connect signal (once)
-        if not self._la_assist_connected and self._la_assist_ready_signal is not None:
-            self._la_assist_ready_signal.connect(self._on_la_assist_contour_ready)
-            self._la_assist_connected = True
-
-        self._la_assist_request(
-            frame_index=frame_index,
-            user_septal=septal,
-            user_lateral=lateral,
-            user_apex=apex,
-        )
+        request_la_assist_for_manual(self, septal=septal, lateral=lateral, apex=apex, frame_index=frame_index)
 
     def _on_la_assist_contour_ready(self, contour) -> None:
         """Replace current LA contour with AI-assisted version."""
-        if contour.chamber != "LA":
-            return
-        # Guard: ignore stale assist results if user moved to a different frame
-        current_frame = self._contour_frame_index()
-        if contour.frame_index is not None and current_frame is not None and contour.frame_index != current_frame:
-            return
-        # Find and replace the existing LA contour
-        for i, c in enumerate(self.contour_state.visible):
-            if c.chamber == "LA" and c.view == contour.view and c.phase == contour.phase:
-                if c.unassisted:
-                    return
-                self.contour_state.visible[i] = contour
-                # Update stored contour too
-                self.contour_state.upsert(contour)
-                # Re-render all contours for current frame
-                self._render_contours_for_current_frame()
-                # Apply magnetic snap to refine edges
-                self._apply_magnetic_snap_to_contour(
-                    i,
-                    np.ones(len(contour.points)),
-                    grab_index=None,
-                )
-                # Apply optical flow refinement in background
-                self._apply_optical_flow_refinement(i)
-                self.contours_changed.emit(self.contours())
-                break
+        on_la_assist_contour_ready(self, contour)
 
     def _apply_optical_flow_refinement(self, contour_index: int) -> None:
         """Launch optical flow refinement for a contour in a background thread."""
@@ -2796,41 +2499,10 @@ class ViewerWidget(QWidget):
         return self._speckle_result
 
     def pending_ai_review_contour(self) -> Contour | None:
-        frame_index = self._contour_frame_index()
-        instance_uid = self.current_instance_uid()
-        if frame_index is None:
-            return None
-        for contour in self.contour_state.stored:
-            if (
-                contour.source == "ai"
-                and contour.review_pending
-                and contour.frame_index == frame_index
-                and (
-                    instance_uid is None or contour.sop_instance_uid is None or contour.sop_instance_uid == instance_uid
-                )
-            ):
-                return contour
-        return None
+        return pending_ai_review_contour(self)
 
     def discard_pending_ai_contour(self) -> bool:
-        pending = self.pending_ai_review_contour()
-        if pending is None:
-            return False
-        instance_uid = self.current_instance_uid()
-        self.contour_state.stored = [
-            c
-            for c in self.contour_state.stored
-            if not (
-                c.source == "ai"
-                and c.review_pending
-                and c.frame_index == pending.frame_index
-                and c.phase == pending.phase
-                and c.view == pending.view
-                and (instance_uid is None or c.sop_instance_uid == instance_uid)
-            )
-        ]
-        self._render_contours_for_current_frame()
-        return True
+        return discard_pending_ai_contour(self)
 
     def delete_contour_for_current_phase(self, view: str = "A4C") -> bool:
         return delete_contour_for_current_phase(self, view)
@@ -3929,11 +3601,7 @@ class ViewerWidget(QWidget):
         return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
 
     def _update_freehand_preview(self) -> None:
-        if self._active_contour_item is None or not self.contour_state.freehand_points:
-            return
-        xs = [p[0] for p in self.contour_state.freehand_points]
-        ys = [p[1] for p in self.contour_state.freehand_points]
-        self._active_contour_item.setData(xs, ys)
+        update_freehand_preview(self)
 
     def _show_active_ma_chord(self) -> None:
         if self.contour_state.active_mitral_annulus is None:
@@ -3951,87 +3619,14 @@ class ViewerWidget(QWidget):
         lateral: tuple[float, float],
         apex: tuple[float, float],
     ) -> list[tuple[float, float]]:
-        from echo_personal_tool.domain.services.mbs_lite_service import fit_contour_from_landmarks
-
-        try:
-            contour = fit_contour_from_landmarks(
-                septal=septal,
-                lateral=lateral,
-                apex=apex,
-                phase=self.contour_state.active_phase or "ED",
-                view=self.contour_state.active_view,
-                chamber=self.contour_state.active_chamber,
-            )
-        except ValueError:
-            return []
-        return list(contour.points)
+        return preview_open_arc_points(self, septal, lateral, apex)
 
     def _update_active_contour_item(self) -> None:
-        if self._active_contour_item is None:
-            return
-        markers: list[tuple[float, float]] = []
-        spline_points: list[tuple[float, float]] = []
-        if self.contour_state.stage == "ma_septal" and self.contour_state.active_mitral_septal is not None:
-            markers = [self.contour_state.active_mitral_septal]
-        elif self.contour_state.stage == "ma_lateral":
-            if self.contour_state.active_mitral_septal is not None:
-                markers = [self.contour_state.active_mitral_septal]
-        elif self.contour_state.stage == "apex" and self.contour_state.active_mitral_annulus is not None:
-            septal, lateral = self.contour_state.active_mitral_annulus
-            markers = [septal, lateral]
-            if self.contour_state.active_apex_landmark is not None:
-                markers.append(self.contour_state.active_apex_landmark)
-                spline_points = self._preview_open_arc_points(
-                    septal,
-                    lateral,
-                    self.contour_state.active_apex_landmark,
-                )
-        elif self.contour_state.stage == "arc" and self.contour_state.active_mitral_annulus is not None:
-            septal, lateral = self.contour_state.active_mitral_annulus
-            markers = [septal, *self.contour_state.active_arc_points, lateral]
-            if len(markers) >= 2:
-                spline_points = sample_spline(markers, num_samples=64) if len(markers) >= 3 else markers
-        elif self.contour_state.stage == "polygon" and self.contour_state.active_arc_points:
-            markers = list(self.contour_state.active_arc_points)
-            spline_points = markers
-        if spline_points:
-            x_values = [point[0] for point in spline_points]
-            y_values = [point[1] for point in spline_points]
-            self._active_contour_item.setData(x_values, y_values)
-        elif markers:
-            x_values = [point[0] for point in markers]
-            y_values = [point[1] for point in markers]
-            self._active_contour_item.setData(x_values, y_values)
-        else:
-            self._active_contour_item.setData([], [])
-        self._update_planimeter_progress_label()
+        update_active_contour_item(self)
 
     def _update_planimeter_progress_label(self) -> None:
-        """Show the provisional area/volume while the polygon is still open.
-
-        The planimeter is a comparison tool as often as it is an absolute one,
-        so the operator needs the number *while* drawing — not only after the
-        contour is closed and can no longer be corrected cheaply.
-        """
-        if self.contour_state.stage != "polygon" or not self.contour_state.active_arc_points:
-            return
-        chamber = (self.contour_state.active_chamber or "").upper()
-        if chamber not in {GENERIC_AREA_CHAMBER, GENERIC_VOLUME_CHAMBER}:
-            return
-        if len(self.contour_state.active_arc_points) < _CONTOUR_MIN_POINTS_TO_CLOSE:
-            self._measurement_label.setText(tr_plural("viewer.area_points_needed", _CONTOUR_MIN_POINTS_TO_CLOSE))
-            return
-        spacing, calibrated = spacing_for_points(self._current_state, self.contour_state.active_arc_points)
-        probe = Contour(
-            phase=self.contour_state.active_phase or "GEN",
-            view=self.contour_state.active_view,
-            chamber=chamber,
-            points=list(self.contour_state.active_arc_points),
-            frame_index=self._contour_frame_index(),
-        )
-        text = planimeter_progress_text(probe, spacing, spacing_calibrated=calibrated)
-        if text is not None:
-            self._measurement_label.setText(text)
+        """Show the provisional area/volume while the polygon is still open."""
+        update_planimeter_progress_label(self)
 
     def _handle_calibration_mouse_press(self, ev) -> bool:
         return self._calibration_press_controller.handle_mouse_press(self, ev)
@@ -4218,16 +3813,8 @@ class ViewerWidget(QWidget):
         request: Callable[..., None] | None,
         ready_signal: Any | None = None,
     ) -> None:
-        """Wire the LA AI-assist request/response ports (issue 420 follow-up, slice 1).
-
-        ``request`` performs the actual call on the application controller;
-        ``ready_signal`` is the bound Qt signal the controller emits with the
-        assisted contour. The signal is connected lazily, on the first request,
-        same timing as before this slice.
-        """
-        self._la_assist_request = request
-        self._la_assist_ready_signal = ready_signal
-        self._la_assist_connected = False
+        """Wire the LA AI-assist request/response ports (issue 420 follow-up, slice 1)."""
+        set_la_assist_provider(self, request, ready_signal)
 
     def is_protocol_active(self) -> bool:
         if self._protocol_active:

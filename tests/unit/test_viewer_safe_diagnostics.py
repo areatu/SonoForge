@@ -80,7 +80,7 @@ def test_doppler_cardiac_cycles_waveform_failure_degrades_safely(monkeypatch, ca
     def _explode(*_args, **_kwargs):
         raise ValueError(_PHI_PROBE)
 
-    monkeypatch.setattr("echo_personal_tool.presentation.viewer_widget.read_ecg_waveform", _explode)
+    monkeypatch.setattr("echo_personal_tool.presentation.viewer.ports.read_ecg_waveform", _explode)
     widget = _widget_with_instance(make_viewer, tmp_path)
     envelope = ((0.0, 0.0), (10.0, 5.0), (20.0, 0.0))
     with caplog.at_level(logging.DEBUG):
