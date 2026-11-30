@@ -196,6 +196,13 @@ from echo_personal_tool.presentation.viewer.history import (
 )
 from echo_personal_tool.presentation.viewer.image_export import ExportController
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
+from echo_personal_tool.presentation.viewer.la_assist import (
+    discard_pending_ai_contour,
+    on_la_assist_contour_ready,
+    pending_ai_review_contour,
+    request_la_assist_for_manual,
+    set_la_assist_provider,
+)
 from echo_personal_tool.presentation.viewer.label_apply import (
     apply_contour_label,
     apply_picked_label,
@@ -2551,48 +2558,13 @@ class ViewerWidget(QWidget):
         frame_index: int,
     ) -> None:
         """Request LA AI assist for the current manual contour."""
-        if self._la_assist_request is None:
-            return
-        # Connect signal (once)
-        if not self._la_assist_connected and self._la_assist_ready_signal is not None:
-            self._la_assist_ready_signal.connect(self._on_la_assist_contour_ready)
-            self._la_assist_connected = True
-
-        self._la_assist_request(
-            frame_index=frame_index,
-            user_septal=septal,
-            user_lateral=lateral,
-            user_apex=apex,
+        request_la_assist_for_manual(
+            self, septal=septal, lateral=lateral, apex=apex, frame_index=frame_index
         )
 
     def _on_la_assist_contour_ready(self, contour) -> None:
         """Replace current LA contour with AI-assisted version."""
-        if contour.chamber != "LA":
-            return
-        # Guard: ignore stale assist results if user moved to a different frame
-        current_frame = self._contour_frame_index()
-        if contour.frame_index is not None and current_frame is not None and contour.frame_index != current_frame:
-            return
-        # Find and replace the existing LA contour
-        for i, c in enumerate(self.contour_state.visible):
-            if c.chamber == "LA" and c.view == contour.view and c.phase == contour.phase:
-                if c.unassisted:
-                    return
-                self.contour_state.visible[i] = contour
-                # Update stored contour too
-                self.contour_state.upsert(contour)
-                # Re-render all contours for current frame
-                self._render_contours_for_current_frame()
-                # Apply magnetic snap to refine edges
-                self._apply_magnetic_snap_to_contour(
-                    i,
-                    np.ones(len(contour.points)),
-                    grab_index=None,
-                )
-                # Apply optical flow refinement in background
-                self._apply_optical_flow_refinement(i)
-                self.contours_changed.emit(self.contours())
-                break
+        on_la_assist_contour_ready(self, contour)
 
     def _apply_optical_flow_refinement(self, contour_index: int) -> None:
         """Launch optical flow refinement for a contour in a background thread."""
@@ -2796,41 +2768,10 @@ class ViewerWidget(QWidget):
         return self._speckle_result
 
     def pending_ai_review_contour(self) -> Contour | None:
-        frame_index = self._contour_frame_index()
-        instance_uid = self.current_instance_uid()
-        if frame_index is None:
-            return None
-        for contour in self.contour_state.stored:
-            if (
-                contour.source == "ai"
-                and contour.review_pending
-                and contour.frame_index == frame_index
-                and (
-                    instance_uid is None or contour.sop_instance_uid is None or contour.sop_instance_uid == instance_uid
-                )
-            ):
-                return contour
-        return None
+        return pending_ai_review_contour(self)
 
     def discard_pending_ai_contour(self) -> bool:
-        pending = self.pending_ai_review_contour()
-        if pending is None:
-            return False
-        instance_uid = self.current_instance_uid()
-        self.contour_state.stored = [
-            c
-            for c in self.contour_state.stored
-            if not (
-                c.source == "ai"
-                and c.review_pending
-                and c.frame_index == pending.frame_index
-                and c.phase == pending.phase
-                and c.view == pending.view
-                and (instance_uid is None or c.sop_instance_uid == instance_uid)
-            )
-        ]
-        self._render_contours_for_current_frame()
-        return True
+        return discard_pending_ai_contour(self)
 
     def delete_contour_for_current_phase(self, view: str = "A4C") -> bool:
         return delete_contour_for_current_phase(self, view)
@@ -4218,16 +4159,8 @@ class ViewerWidget(QWidget):
         request: Callable[..., None] | None,
         ready_signal: Any | None = None,
     ) -> None:
-        """Wire the LA AI-assist request/response ports (issue 420 follow-up, slice 1).
-
-        ``request`` performs the actual call on the application controller;
-        ``ready_signal`` is the bound Qt signal the controller emits with the
-        assisted contour. The signal is connected lazily, on the first request,
-        same timing as before this slice.
-        """
-        self._la_assist_request = request
-        self._la_assist_ready_signal = ready_signal
-        self._la_assist_connected = False
+        """Wire the LA AI-assist request/response ports (issue 420 follow-up, slice 1)."""
+        set_la_assist_provider(self, request, ready_signal)
 
     def is_protocol_active(self) -> bool:
         if self._protocol_active:
