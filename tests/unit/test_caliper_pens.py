@@ -13,7 +13,6 @@ from types import SimpleNamespace
 import pytest
 
 from echo_personal_tool.presentation import dark_theme
-
 from echo_personal_tool.presentation.viewer import caliper_pens
 
 pytestmark = pytest.mark.gui
