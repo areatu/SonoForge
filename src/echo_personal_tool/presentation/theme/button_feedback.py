@@ -139,6 +139,7 @@ class ButtonFeedback(QObject):
         self._overlay.raise_()
         self._hover_anim = QPropertyAnimation(self._overlay, b"hoverLevel", self)
         self._press_anim = QPropertyAnimation(self._overlay, b"pressLevel", self)
+        self._detached = False
         button.installEventFilter(self)
 
     @classmethod
@@ -162,9 +163,21 @@ class ButtonFeedback(QObject):
         return self._overlay
 
     def detach_effect(self) -> None:
-        """Stop animations and strip graphics effects before stylesheet swaps."""
+        """Stop animations, unhook the button and strip the graphics effect.
+
+        Called when the host dialog is accepted or torn down. The Python
+        event filter is removed too: while Qt destroys the button it still
+        delivers Hide/Leave events, and a filter that restarts an animation on
+        a half-destroyed overlay is a native crash path (seen as a worker
+        SIGSEGV/abort in GUI test teardown under Xvfb).
+        """
+        self._detached = True
         self._hover_anim.stop()
         self._press_anim.stop()
+        try:
+            self._button.removeEventFilter(self)
+        except RuntimeError:  # the C++ button is already gone
+            pass
         self._overlay.detach_effect()
 
     # ── animation ──────────────────────────────────────────────────
@@ -192,6 +205,8 @@ class ButtonFeedback(QObject):
 
     # Qt's C++ virtuals are camelCase; renaming them drops the override.
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        if self._detached:
+            return False
         kind = event.type()
         if kind in (QEvent.Type.Resize, QEvent.Type.Show):
             self._overlay.setGeometry(self._button.rect())
