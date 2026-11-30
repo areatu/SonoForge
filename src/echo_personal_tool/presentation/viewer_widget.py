@@ -49,10 +49,7 @@ from echo_personal_tool.application.user_preferences import (
 from echo_personal_tool.domain.calculations.planimeter import (
     GENERIC_AREA_CHAMBER,
     GENERIC_VOLUME_CHAMBER,
-    closed_polygon_area_cm2,
     is_planimeter_polygon,
-    next_area_label,
-    next_volume_label,
 )
 from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.domain.models.contour import RV_FREE_WALL_CHAMBER
@@ -73,15 +70,12 @@ from echo_personal_tool.domain.services.cine_phase_timeline import (
 )
 from echo_personal_tool.domain.services.contour_edge_snap import (
     EdgeMap,
-    apply_soft_magnetic_snap,
-    magnetic_edge_snap_config_for_source,
 )
 from echo_personal_tool.domain.services.contour_geometry import (
     DEFAULT_NODE_COUNT,
     MIN_DELTA_NORM,
     apex_point,
     apply_gaussian_displacement,
-    freehand_open_arc_contour,
     nearest_control_point_index,
     rbf_influence_weights,
     resample_open_arc,
@@ -92,7 +86,6 @@ from echo_personal_tool.domain.services.contour_geometry import (
 from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
 from echo_personal_tool.domain.services.mbs_lite_service import (
     fit_contour_from_landmarks,
-    refine_open_arc_contour,
 )
 from echo_personal_tool.domain.services.mmode_extractor import extract_mmode_column
 from echo_personal_tool.domain.services.planimeter_formatter import (
@@ -149,6 +142,29 @@ from echo_personal_tool.presentation.viewer.context import (
     ViewerContext,
     sync_viewer_context,
 )
+from echo_personal_tool.presentation.viewer.contour_finish import (
+    MIN_POINT_SPACING_PX as _CONTOUR_MIN_POINT_SPACING_PX,
+)
+from echo_personal_tool.presentation.viewer.contour_finish import (
+    MIN_POINTS_TO_CLOSE as _CONTOUR_MIN_POINTS_TO_CLOSE,
+)
+from echo_personal_tool.presentation.viewer.contour_finish import (
+    dedupe_closed_polygon,
+    finish_closed_contour,
+    finish_freehand_contour,
+    finish_freehand_open_arc,
+    finish_manual_contour,
+)
+from echo_personal_tool.presentation.viewer.contour_refine import (
+    apply_optical_flow_refinement,
+    on_optical_flow_refined,
+    refine_active_open_contour,
+)
+from echo_personal_tool.presentation.viewer.contour_snap import (
+    apply_magnetic_snap_to_contour,
+    auto_snap_new_contour,
+    snap_open_arc_endpoints,
+)
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
 from echo_personal_tool.presentation.viewer.debug_overlay import DebugOverlayController
 from echo_personal_tool.presentation.viewer.display import ViewerDisplay
@@ -161,6 +177,7 @@ from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardi
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.frame_overlays import refresh_frame_overlays
+from echo_personal_tool.presentation.viewer.ghost_overlay import render_ghost_overlay
 from echo_personal_tool.presentation.viewer.graphics_items import (
     ContourViewBox,
     ResultsOverlayLabel,
@@ -240,9 +257,6 @@ from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsContr
 from echo_personal_tool.presentation.viewer.wheel_navigation import handle_wheel
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
-from echo_personal_tool.presentation.viewer_measurement_helpers import (
-    with_measurement_identity,
-)
 from echo_personal_tool.resources.bundled_fonts import FONT_FAMILY_MONO
 
 if TYPE_CHECKING:
@@ -320,10 +334,8 @@ _CONTOUR_FINISH_MAX_SCREEN_PX = 12.0
 #: Clicking this close to the first point closes the polygon instead of adding.
 _CONTOUR_CLOSE_FIRST_POINT_PX = 16.0
 #: A polygon needs at least this many points before any gesture can close it.
-_CONTOUR_MIN_POINTS_TO_CLOSE = 3
 #: Clicks closer than this (image px) to the previous point are ignored, so a
 #: trembling hand cannot create zero-length edges that break the area math.
-_CONTOUR_MIN_POINT_SPACING_PX = 0.5
 
 _FREEZE_DIAG = os.environ.get("ECHO_FREEZE_DIAG", "0") == "1"
 _diag_log = logging.getLogger("echo_freeze_diag") if _FREEZE_DIAG else None
@@ -2521,104 +2533,14 @@ class ViewerWidget(QWidget):
 
     def refine_active_open_contour(self) -> tuple[bool, str]:
         """Smooth manual/model LV open-arc nodes on the current frame (R key)."""
-        if self._current_frame is None:
-            return False, ""
-        frame_index = self._contour_frame_index()
-        instance_uid = self.current_instance_uid()
-        for contour_index, contour in enumerate(self.contour_state.visible):
-            if (
-                contour.source not in {"manual", "model", "ai"}
-                or not contour.is_open_arc
-                or contour.mitral_annulus is None
-                or contour.frame_index != frame_index
-                or (
-                    instance_uid is not None
-                    and contour.sop_instance_uid is not None
-                    and contour.sop_instance_uid != instance_uid
-                )
-            ):
-                continue
-            refined, mode = refine_open_arc_contour(
-                self._current_frame,
-                contour,
-                display_levels=self.display.effective_levels(),
-            )
-            refined = replace(
-                refined, auto_edited=contour.auto_edited or contour.auto_generated or contour.source != "manual"
-            )
-            self.contour_state.visible[contour_index] = refined
-            self.contour_state.upsert(refined)
-            self._render_contours_for_current_frame()
-            self._refresh_frame_overlays()
-            if not self._syncing_state:
-                self.contours_changed.emit(self.contours())
-            return True, mode
-        return False, ""
+        return refine_active_open_contour(self)
 
     def refine_active_model_contour(self) -> tuple[bool, str]:
         """Backward-compatible alias for refine_active_open_contour."""
         return self.refine_active_open_contour()
 
     def _finish_manual_contour(self, *, apex: tuple[float, float]) -> bool:
-        if self.contour_state.active_mitral_annulus is None:
-            return False
-
-        septal, lateral = self.contour_state.active_mitral_annulus
-        chamber = self.contour_state.active_chamber.upper()
-        # Captured before `_clear_active_contour_drawing()` resets `_active_contour_phase`
-        # to None below — reading the instance attribute after that point always sees
-        # None, which silently defeats the "ES" check in the LA-assist trigger further
-        # down (issue 420 follow-up, slice 1: found while testing the refactor).
-        phase = self.contour_state.active_phase or "ED"
-        view = self.contour_state.active_view
-        if chamber in {"LV", "LA", "RA", "RV"}:
-            try:
-                contour = fit_contour_from_landmarks(
-                    septal=septal,
-                    lateral=lateral,
-                    apex=apex,
-                    phase=phase,
-                    view=view,
-                    chamber=chamber,
-                )
-            except ValueError:
-                self.contour_landmark_rejected.emit("invalid")
-                return False
-            contour = replace(
-                contour,
-                source="manual",
-                frame_index=self._contour_frame_index(),
-                apex_landmark=apex,
-            )
-        else:
-            raw_arc = [septal, apex, lateral]
-            resampled = resample_open_arc(raw_arc, num_nodes=DEFAULT_NODE_COUNT)
-            contour = Contour(
-                phase=phase,
-                view=view,
-                chamber=self.contour_state.active_chamber,
-                mitral_annulus=self.contour_state.active_mitral_annulus,
-                points=resampled,
-                num_nodes=DEFAULT_NODE_COUNT,
-                frame_index=self._contour_frame_index(),
-            )
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        if contour.is_open_arc:
-            self._auto_snap_new_contour(contour)
-        self.contour_completed.emit(contour)
-
-        # --- Trigger LA assist for A4C ES manual contour ---
-        if chamber == "LA" and view == "A4C" and phase == "ES" and self._la_assist_request is not None:
-            self._request_la_assist_for_manual(
-                septal=septal,
-                lateral=lateral,
-                apex=apex,
-                frame_index=self._contour_frame_index(),
-            )
-        # --- END NEW ---
-
-        return True
+        return finish_manual_contour(self, apex=apex)
 
     def _request_la_assist_for_manual(
         self,
@@ -2674,53 +2596,11 @@ class ViewerWidget(QWidget):
 
     def _apply_optical_flow_refinement(self, contour_index: int) -> None:
         """Launch optical flow refinement for a contour in a background thread."""
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            return
-        contour = self.contour_state.visible[contour_index]
-        if contour.unassisted:
-            return
-        if self._current_state is None or self._current_state.instance is None:
-            return
-        instance = self._current_state.instance
-        if instance.path is None:
-            return
-        # Only refine open-arc contours (LV/LA)
-        if not contour.is_open_arc or len(contour.points) < 4:
-            return
-
-        from PySide6.QtCore import QThreadPool
-
-        from echo_personal_tool.application.workers.optical_flow_refine_worker import (
-            OpticalFlowRefineWorker,
-        )
-
-        worker = OpticalFlowRefineWorker(
-            source_path=instance.path,
-            media_format=instance.media_format,
-            contour_points=list(contour.points),
-            current_frame_idx=self._current_state.current_frame_index or 0,
-            total_frames=instance.number_of_frames,
-            frame_time_ms=instance.frame_time_ms,
-        )
-        worker.signals.finished.connect(
-            lambda points, idx=contour_index: self._on_optical_flow_refined(idx, points),
-            Qt.ConnectionType.QueuedConnection,
-        )
-        QThreadPool.globalInstance().start(worker)
+        apply_optical_flow_refinement(self, contour_index)
 
     def _on_optical_flow_refined(self, contour_index: int, refined_points: list) -> None:
         """Apply optical flow refined points to the contour."""
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            return
-        contour = self.contour_state.visible[contour_index]
-        if len(refined_points) != len(contour.points):
-            return
-        # Update contour points
-        contour.points[:] = refined_points
-        self.contour_state.upsert(contour)
-        # Re-render
-        self._render_contours_for_current_frame()
-        self.contours_changed.emit(self.contours())
+        on_optical_flow_refined(self, contour_index, refined_points)
 
     def finish_contour(self) -> bool:
         if not self.contour_state.mode_active or self._active_contour_item is None:
@@ -2757,75 +2637,10 @@ class ViewerWidget(QWidget):
 
     @staticmethod
     def _dedupe_closed_polygon(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
-        """Drop consecutive repeats (and a repeat of the first point at the end).
-
-        Zero-length edges make the shoelace area unstable and confuse the
-        magnetic snap, so a polygon is cleaned before it is measured.
-        """
-        cleaned: list[tuple[float, float]] = []
-        for point in points:
-            if not cleaned:
-                cleaned.append(point)
-                continue
-            last = cleaned[-1]
-            if math.hypot(point[0] - last[0], point[1] - last[1]) > _CONTOUR_MIN_POINT_SPACING_PX:
-                cleaned.append(point)
-        while len(cleaned) > 1:
-            first, last = cleaned[0], cleaned[-1]
-            if math.hypot(first[0] - last[0], first[1] - last[1]) > _CONTOUR_MIN_POINT_SPACING_PX:
-                break
-            cleaned.pop()
-        return cleaned
+        return dedupe_closed_polygon(points)
 
     def _finish_closed_contour(self) -> bool:
-        from echo_personal_tool.domain.services.contour_edge_snap import snap_closed_polygon
-
-        points = self._dedupe_closed_polygon(list(self.contour_state.active_arc_points))
-        if len(points) < _CONTOUR_MIN_POINTS_TO_CLOSE:
-            # Not enough distinct points: keep the drawing so the operator can
-            # add the missing point instead of losing the whole contour.
-            self._measurement_label.setText(tr_plural("viewer.area_points_needed", _CONTOUR_MIN_POINTS_TO_CLOSE))
-            return False
-
-        if self._magnetic_snap_enabled:
-            edge_map = self.get_edge_map()
-            if edge_map is not None:
-                points = snap_closed_polygon(points, edge_map)
-
-        probe = Contour(
-            phase=self.contour_state.active_phase or "GEN",
-            view=self.contour_state.active_view,
-            chamber=self.contour_state.active_chamber,
-            points=list(points),
-            frame_index=self._contour_frame_index(),
-        )
-        if closed_polygon_area_cm2(probe, (1.0, 1.0)) is None:
-            # Collinear/degenerate polygon — the area would be meaningless.
-            self._measurement_label.setText(tr("viewer.area_degenerate_polygon"))
-            return False
-
-        chamber = self.contour_state.active_chamber
-        chamber_key = chamber.upper()
-        measurement_label = None
-        if chamber_key == GENERIC_AREA_CHAMBER:
-            measurement_label = next_area_label(tuple(self.contour_state.stored))
-        elif chamber_key == GENERIC_VOLUME_CHAMBER:
-            measurement_label = next_volume_label(tuple(self.contour_state.stored))
-
-        contour = Contour(
-            phase=self.contour_state.active_phase or "GEN",
-            view=self.contour_state.active_view,
-            chamber=chamber,
-            points=points,
-            frame_index=self._contour_frame_index(),
-            measurement_label=measurement_label,
-        )
-        contour = with_measurement_identity(contour)
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        self._open_label_picker_for_contour(contour)
-        self.contour_completed.emit(contour)
-        return True
+        return finish_closed_contour(self)
 
     def rollback_freehand_segment(self) -> bool:
         """Undo the last drawn segment of an in-progress freehand stroke.
@@ -2848,57 +2663,7 @@ class ViewerWidget(QWidget):
         return True
 
     def _finish_freehand_contour(self) -> bool:
-        if len(self.contour_state.freehand_points) < 3:
-            self._clear_active_contour_drawing()
-            return False
-
-        from echo_personal_tool.domain.services.contour_edge_snap import (
-            snap_closed_polygon,
-        )
-        from echo_personal_tool.domain.services.polygon_reduce import reduce_polygon_points
-
-        unassisted = self._is_unassisted_freehand_trace()
-        reduced = reduce_polygon_points(self.contour_state.freehand_points, epsilon=3.0, closed=False)
-        if len(reduced) > 30:
-            reduced = reduce_polygon_points(reduced, epsilon=5.0, closed=False)
-        if len(reduced) > 30:
-            reduced = reduce_polygon_points(reduced, epsilon=8.0, closed=False)
-        if len(reduced) > 30:
-            step = max(1, -(-len(reduced) // 30))
-            reduced = reduced[::step]
-        if reduced[0] != reduced[-1]:
-            reduced.append(reduced[0])
-
-        if self._magnetic_snap_enabled and not unassisted:
-            edge_map = self.get_edge_map()
-            if edge_map is not None:
-                reduced = snap_closed_polygon(reduced, edge_map)
-
-        chamber = self.contour_state.active_chamber
-        chamber_key = chamber.upper()
-        measurement_label = None
-        if chamber_key == GENERIC_AREA_CHAMBER:
-            measurement_label = next_area_label(tuple(self.contour_state.stored))
-        elif chamber_key == GENERIC_VOLUME_CHAMBER:
-            measurement_label = next_volume_label(tuple(self.contour_state.stored))
-
-        contour = Contour(
-            phase=self.contour_state.active_phase or "GEN",
-            view=self.contour_state.active_view,
-            chamber=chamber,
-            points=reduced,
-            frame_index=self._contour_frame_index(),
-            measurement_label=measurement_label,
-            unassisted=unassisted,
-        )
-        self.contour_state.freehand_recording = False
-        self.contour_state.freehand_points = []
-        contour = with_measurement_identity(contour)
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        self._open_label_picker_for_contour(contour)
-        self.contour_completed.emit(contour)
-        return True
+        return finish_freehand_contour(self)
 
     def _finish_active_freehand_contour(self) -> bool:
         """Finish the running freehand stroke for whichever contour kind is active."""
@@ -2907,38 +2672,8 @@ class ViewerWidget(QWidget):
         return self._finish_freehand_contour()
 
     def _finish_freehand_open_arc(self) -> bool:
-        """Build an open-arc contour from a freehand trace (Variant B).
-
-        The trace is the endocardium; the mitral annulus chord is the automatic
-        closing line between the first (septal) and last (lateral) points.
-        Simpson volume is independent of which end is septal, so only the strain
-        numbering needs the trace to start at the septum (the prompt says so).
-        """
-        from echo_personal_tool.domain.services.polygon_reduce import reduce_polygon_points
-
-        unassisted = self._is_unassisted_freehand_trace()
-        points = self._dedupe_closed_polygon(list(self.contour_state.freehand_points))
-        if len(points) < _CONTOUR_MIN_POINTS_TO_CLOSE:
-            self._measurement_label.setText(tr_plural("viewer.area_points_needed", _CONTOUR_MIN_POINTS_TO_CLOSE))
-            return False
-
-        reduced = reduce_polygon_points(points, epsilon=3.0, closed=False)
-        if len(reduced) < 3:
-            reduced = points
-        contour = freehand_open_arc_contour(
-            reduced,
-            chamber=self.contour_state.active_chamber,
-            phase=self.contour_state.active_phase or "ED",
-            view=self.contour_state.active_view,
-            frame_index=self._contour_frame_index(),
-            unassisted=unassisted,
-        )
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        if not unassisted and contour.is_open_arc:
-            self._auto_snap_new_contour(contour)
-        self.contour_completed.emit(contour)
-        return True
+        """Build an open-arc contour from a freehand trace (Variant B)."""
+        return finish_freehand_open_arc(self)
 
     def arm_next_caliper(self, label: str) -> None:
         """Make the next click on the image start the caliper *label*."""
@@ -3270,41 +3005,7 @@ class ViewerWidget(QWidget):
 
     def _render_ghost_overlay(self) -> None:
         """Render ghost contour based on current ghost_mode."""
-        self._clear_ghost_overlay()
-        if self._ghost_mode == "off":
-            return
-        result = self._get_fusion_result()
-        if result is None:
-            return
-
-        if self._ghost_mode == "center":
-            contour = result.center_contour
-            pen = self._contour_pen_ghost_center
-        elif self._ghost_mode == "neighbor":
-            contour = result.neighbor_contours.get(self._ghost_neighbor_index)
-            pen = self._contour_pen_ghost_neighbor
-        else:
-            return
-
-        if contour is None:
-            return
-
-        x_values, y_values = self._contour_xy(contour, closed=not contour.is_open_arc)
-        line_item = pg.PlotDataItem(pen=pen)
-        line_item.setZValue(18)
-        line_item.setAlpha(0.5, auto=False)
-        line_item.setData(x_values, y_values)
-        self._view.addItem(line_item)
-        self._ghost_items.append(line_item)
-
-        if contour.is_open_arc and contour.mitral_annulus is not None:
-            septal, lateral = contour.mitral_annulus
-            ma_item = pg.PlotDataItem(pen=self._contour_pen_ghost_center)
-            ma_item.setZValue(17)
-            ma_item.setAlpha(0.3, auto=False)
-            ma_item.setData([septal[0], lateral[0]], [septal[1], lateral[1]])
-            self._view.addItem(ma_item)
-            self._ghost_items.append(ma_item)
+        render_ghost_overlay(self)
 
     def _render_contours_for_current_frame(self) -> None:
         if self._current_state is None:
@@ -3499,37 +3200,7 @@ class ViewerWidget(QWidget):
         return frozenset()
 
     def _snap_open_arc_endpoints(self, contour: Contour) -> None:
-        if not contour.is_open_arc or contour.mitral_annulus is None:
-            return
-        if len(contour.points) < 2:
-            return
-
-        last_index = len(contour.points) - 1
-        if self._drag_session is not None:
-            contour_index, _, _, grab_index, _ = self._drag_session
-            if (
-                0 <= contour_index < len(self.contour_state.visible)
-                and self.contour_state.visible[contour_index] is contour
-            ):
-                if grab_index == 0:
-                    septal = (float(contour.points[0][0]), float(contour.points[0][1]))
-                    lateral = contour.mitral_annulus[1]
-                    self.contour_state.visible[contour_index] = replace(contour, mitral_annulus=(septal, lateral))
-                    self._refresh_mitral_annulus_line(contour_index)
-                    return
-                if grab_index == last_index:
-                    septal = contour.mitral_annulus[0]
-                    lateral = (
-                        float(contour.points[last_index][0]),
-                        float(contour.points[last_index][1]),
-                    )
-                    self.contour_state.visible[contour_index] = replace(contour, mitral_annulus=(septal, lateral))
-                    self._refresh_mitral_annulus_line(contour_index)
-                    return
-
-        septal, lateral = contour.mitral_annulus
-        contour.points[0] = septal
-        contour.points[last_index] = lateral
+        snap_open_arc_endpoints(self, contour)
 
     def _refresh_mitral_annulus_line(self, contour_index: int) -> None:
         if contour_index < 0 or contour_index >= len(self._contour_ma_items):
@@ -4792,62 +4463,11 @@ class ViewerWidget(QWidget):
         *,
         grab_index: int | None = None,
     ) -> None:
-        if not self._magnetic_snap_enabled:
-            return
-        if (
-            0 <= contour_index < len(self.contour_state.visible)
-            and self.contour_state.visible[contour_index].unassisted
-        ):
-            return
-        edge_map = self.get_edge_map()
-        if edge_map is None:
-            return
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            return
-        contour = self.contour_state.visible[contour_index]
-        if contour.is_open_arc:
-            snap_cfg = magnetic_edge_snap_config_for_source(contour.source, chamber=contour.chamber)
-            pinned = self._pinned_indices_for_contour(contour)
-            snapped = apply_soft_magnetic_snap(
-                list(contour.points),
-                weights,
-                edge_map,
-                strength=self._magnetic_snap_release_strength,
-                max_radial_px=self._magnetic_snap_release_max_radial_px,
-                weight_threshold=self._magnetic_snap_weight_threshold,
-                config=snap_cfg,
-                pinned_indices=pinned,
-                grab_index=grab_index,
-            )
-            contour.points[:] = snapped
-            self._snap_open_arc_endpoints(contour)
-        else:
-            from echo_personal_tool.domain.services.contour_edge_snap import snap_closed_polygon
-
-            snapped = snap_closed_polygon(list(contour.points), edge_map)
-            contour.points[:] = snapped
+        apply_magnetic_snap_to_contour(self, contour_index, weights, grab_index=grab_index)
 
     def _auto_snap_new_contour(self, contour: Contour) -> None:
         """Apply magnetic edge snap to a freshly placed contour."""
-        if contour.unassisted or self._is_unassisted_freehand_trace():
-            return
-        if not self._magnetic_snap_enabled:
-            return
-        frame_index = self._contour_frame_index()
-        instance_uid = self.current_instance_uid()
-        for i, c in enumerate(self.contour_state.visible):
-            if c.unassisted:
-                continue
-            if (c is contour or (c.frame_index == frame_index and c.chamber == contour.chamber)) and (
-                instance_uid is None or c.sop_instance_uid is None or c.sop_instance_uid == instance_uid
-            ):
-                self._apply_magnetic_snap_to_contour(
-                    i,
-                    np.ones(len(contour.points)),
-                    grab_index=None,
-                )
-                self._refresh_rendered_contour_geometry(i)
-                break
+        auto_snap_new_contour(self, contour)
 
     def _current_caliper_label(self) -> str:
         return self.label_picker_owner.current_label()

@@ -4990,10 +4990,15 @@ def test_landmark_rejection_emits_only_static_code_without_committing(finish_met
     viewer.contour_landmark_rejected.connect(rejected.append)
     viewer.contour_completed.connect(completed.append)
 
+    from echo_personal_tool.presentation.viewer import contour_finish
+
     def fail_with_private_detail(**_kwargs):
         raise ValueError("PHI_QH4A_PRIVATE /private/patient-study.dcm")
 
+    # the model finish binds the fitter in the widget module, the manual one
+    # (seam 30) binds it in viewer.contour_finish — patch both namespaces
     monkeypatch.setattr(viewer_module, "fit_contour_from_landmarks", fail_with_private_detail)
+    monkeypatch.setattr(contour_finish, "fit_contour_from_landmarks", fail_with_private_detail)
 
     assert getattr(viewer, finish_method)(apex=(25.0, 80.0)) is False
     assert rejected == ["invalid"]
