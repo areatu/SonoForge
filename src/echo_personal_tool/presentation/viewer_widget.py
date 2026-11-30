@@ -125,6 +125,7 @@ from echo_personal_tool.presentation.viewer.contour_click import (
     is_close_first_point_click,
     is_duplicate_point,
     is_repeat_click,
+    undo_last_contour_point,
 )
 from echo_personal_tool.presentation.viewer.contour_finish import (
     dedupe_closed_polygon,
@@ -134,6 +135,7 @@ from echo_personal_tool.presentation.viewer.contour_finish import (
     finish_freehand_open_arc,
     finish_manual_contour,
     finish_model_contour,
+    rollback_freehand_segment,
 )
 from echo_personal_tool.presentation.viewer.contour_hover import (
     compute_hover_target,
@@ -304,7 +306,6 @@ CALIBRATION_PROMPT_OVERLAY_KEY = "viewer.calibration.calibration_prompt"
 CALIBRATION_SUCCESS_OVERLAY_KEY = "viewer.calibration.auto_ok"
 
 #: Points removed per freehand rollback (Backspace / right-click).
-_FREEHAND_ROLLBACK_POINTS = 8
 
 #: Freehand-trace prompt per chamber; the atrial prompt is the fallback.
 
@@ -2017,24 +2018,8 @@ class ViewerWidget(QWidget):
         return finish_closed_contour(self)
 
     def rollback_freehand_segment(self) -> bool:
-        """Undo the last drawn segment of an in-progress freehand stroke.
-
-        Bound to Backspace and right-click while a freehand stroke is being
-        recorded (A+B). Returns False when no freehand stroke is active so the
-        key/button can fall through to its normal handler.
-        """
-        if not self.contour_state.freehand_recording or not self.contour_state.mode_active:
-            return False
-        if len(self.contour_state.freehand_points) <= 3:
-            # Nothing meaningful left: cancel the whole stroke.
-            self.contour_state.freehand_points = []
-            self.contour_state.freehand_recording = False
-            self.contour_state.freehand_open_arc = False
-            self.cancel_active_tool()
-            return True
-        del self.contour_state.freehand_points[-_FREEHAND_ROLLBACK_POINTS:]
-        self._update_freehand_preview()
-        return True
+        """Undo the last drawn segment of an in-progress freehand stroke."""
+        return rollback_freehand_segment(self)
 
     def _finish_freehand_contour(self) -> bool:
         return finish_freehand_contour(self)
@@ -3036,19 +3021,7 @@ class ViewerWidget(QWidget):
 
     def _undo_last_contour_point(self) -> bool:
         """Remove the most recently placed point of the active contour."""
-        if self.contour_state.freehand_recording and self.contour_state.freehand_points:
-            self.contour_state.freehand_points.pop()
-            self._update_freehand_preview()
-            return True
-        if not self.contour_state.active_arc_points:
-            return False
-        self.contour_state.active_arc_points.pop()
-        self.contour_state.last_point_screen = None
-        if self.contour_state.stage == "polygon" and not self.contour_state.active_arc_points:
-            self.contour_state.first_point_screen = None
-        self._update_active_contour_item()
-        self._update_planimeter_progress_label()
-        return True
+        return undo_last_contour_point(self)
 
     @staticmethod
     def _distance(a: tuple[float, float], b: tuple[float, float]) -> float:

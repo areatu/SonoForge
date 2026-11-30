@@ -21,6 +21,7 @@ from echo_personal_tool.presentation.viewer.contour_finish import (
     finish_contour,
     finish_manual_contour,
     finish_model_contour,
+    rollback_freehand_segment,
 )
 
 SEPTAL = (50.0, 60.0)
@@ -641,3 +642,47 @@ def test_a_missing_phase_falls_back_to_ed_for_the_model_fit() -> None:
     owner = ModelFinishViewer(phase=None)
     assert finish_model_contour(owner, apex=APEX) is True
     assert owner.set_domain[0].phase == "ED"
+
+
+class RollbackViewer:
+    """Fake for the freehand segment rollback (seam 55)."""
+
+    def __init__(self, points: list, *, recording: bool = True, mode_active: bool = True) -> None:
+        self.contour_state = _NS(
+            freehand_recording=recording,
+            mode_active=mode_active,
+            freehand_open_arc=True,
+            freehand_points=list(points),
+        )
+        self.previews = 0
+        self.cancelled = 0
+
+    def _update_freehand_preview(self) -> None:
+        self.previews += 1
+
+    def cancel_active_tool(self) -> None:
+        self.cancelled += 1
+
+
+def test_rollback_drops_one_segment() -> None:
+    owner = RollbackViewer([(float(i), 0.0) for i in range(12)])
+    assert rollback_freehand_segment(owner) is True
+    assert len(owner.contour_state.freehand_points) == 4
+    assert owner.previews == 1
+    assert owner.cancelled == 0
+
+
+def test_rollback_of_a_stub_cancels_the_whole_stroke() -> None:
+    owner = RollbackViewer([(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)])
+    assert rollback_freehand_segment(owner) is True
+    assert owner.contour_state.freehand_points == []
+    assert owner.contour_state.freehand_recording is False
+    assert owner.contour_state.freehand_open_arc is False
+    assert owner.cancelled == 1
+
+
+def test_rollback_requires_a_recording_stroke() -> None:
+    owner = RollbackViewer([(0.0, 0.0)] * 6, recording=False)
+    assert rollback_freehand_segment(owner) is False
+    owner2 = RollbackViewer([(0.0, 0.0)] * 6, mode_active=False)
+    assert rollback_freehand_segment(owner2) is False
