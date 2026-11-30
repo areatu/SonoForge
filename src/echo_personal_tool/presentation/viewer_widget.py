@@ -321,6 +321,7 @@ from echo_personal_tool.presentation.viewer.user_preferences import (
     apply_user_preferences,
 )
 from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
+from echo_personal_tool.presentation.viewer.viewport_cursor import apply_viewport_cursor
 from echo_personal_tool.presentation.viewer.wheel_navigation import handle_wheel
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
@@ -1711,21 +1712,7 @@ class ViewerWidget(QWidget):
         self._calibration_start_y = None
 
     def _apply_viewport_cursor(self) -> None:
-        """One pointer for the image area: loupe > M-mode scan line > default.
-
-        Children of the ViewerWidget (buttons, slider, labels) do not inherit
-        this cursor because it is set on the graphics viewport alone — exactly
-        the pattern the magnifier tool already used.
-        """
-        viewport = self._graphics.viewport() if self._graphics is not None else None
-        if viewport is None:
-            return
-        if self.zoom.loupe_active:
-            viewport.setCursor(magnifier_cursor())
-        elif self.mmode.line_active:
-            viewport.setCursor(Qt.CursorShape.CrossCursor)
-        else:
-            viewport.unsetCursor()
+        apply_viewport_cursor(self)
 
         # NOTE: Do NOT emit mmode_line_completed here — it triggers expensive
         # recalculate_from_frames on every mouse-move. Only emit on drag end.
