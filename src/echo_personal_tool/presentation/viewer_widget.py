@@ -177,6 +177,7 @@ from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardi
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.frame_overlays import refresh_frame_overlays
+from echo_personal_tool.presentation.viewer.ghost_overlay import render_ghost_overlay
 from echo_personal_tool.presentation.viewer.graphics_items import (
     ContourViewBox,
     ResultsOverlayLabel,
@@ -3004,41 +3005,7 @@ class ViewerWidget(QWidget):
 
     def _render_ghost_overlay(self) -> None:
         """Render ghost contour based on current ghost_mode."""
-        self._clear_ghost_overlay()
-        if self._ghost_mode == "off":
-            return
-        result = self._get_fusion_result()
-        if result is None:
-            return
-
-        if self._ghost_mode == "center":
-            contour = result.center_contour
-            pen = self._contour_pen_ghost_center
-        elif self._ghost_mode == "neighbor":
-            contour = result.neighbor_contours.get(self._ghost_neighbor_index)
-            pen = self._contour_pen_ghost_neighbor
-        else:
-            return
-
-        if contour is None:
-            return
-
-        x_values, y_values = self._contour_xy(contour, closed=not contour.is_open_arc)
-        line_item = pg.PlotDataItem(pen=pen)
-        line_item.setZValue(18)
-        line_item.setAlpha(0.5, auto=False)
-        line_item.setData(x_values, y_values)
-        self._view.addItem(line_item)
-        self._ghost_items.append(line_item)
-
-        if contour.is_open_arc and contour.mitral_annulus is not None:
-            septal, lateral = contour.mitral_annulus
-            ma_item = pg.PlotDataItem(pen=self._contour_pen_ghost_center)
-            ma_item.setZValue(17)
-            ma_item.setAlpha(0.3, auto=False)
-            ma_item.setData([septal[0], lateral[0]], [septal[1], lateral[1]])
-            self._view.addItem(ma_item)
-            self._ghost_items.append(ma_item)
+        render_ghost_overlay(self)
 
     def _render_contours_for_current_frame(self) -> None:
         if self._current_state is None:
