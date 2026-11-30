@@ -149,6 +149,7 @@ from echo_personal_tool.presentation.viewer.context import (
     ViewerContext,
     sync_viewer_context,
 )
+from echo_personal_tool.presentation.viewer.contour_finish import finish_manual_contour
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
 from echo_personal_tool.presentation.viewer.debug_overlay import DebugOverlayController
 from echo_personal_tool.presentation.viewer.display import ViewerDisplay
@@ -2560,65 +2561,7 @@ class ViewerWidget(QWidget):
         return self.refine_active_open_contour()
 
     def _finish_manual_contour(self, *, apex: tuple[float, float]) -> bool:
-        if self.contour_state.active_mitral_annulus is None:
-            return False
-
-        septal, lateral = self.contour_state.active_mitral_annulus
-        chamber = self.contour_state.active_chamber.upper()
-        # Captured before `_clear_active_contour_drawing()` resets `_active_contour_phase`
-        # to None below — reading the instance attribute after that point always sees
-        # None, which silently defeats the "ES" check in the LA-assist trigger further
-        # down (issue 420 follow-up, slice 1: found while testing the refactor).
-        phase = self.contour_state.active_phase or "ED"
-        view = self.contour_state.active_view
-        if chamber in {"LV", "LA", "RA", "RV"}:
-            try:
-                contour = fit_contour_from_landmarks(
-                    septal=septal,
-                    lateral=lateral,
-                    apex=apex,
-                    phase=phase,
-                    view=view,
-                    chamber=chamber,
-                )
-            except ValueError:
-                self.contour_landmark_rejected.emit("invalid")
-                return False
-            contour = replace(
-                contour,
-                source="manual",
-                frame_index=self._contour_frame_index(),
-                apex_landmark=apex,
-            )
-        else:
-            raw_arc = [septal, apex, lateral]
-            resampled = resample_open_arc(raw_arc, num_nodes=DEFAULT_NODE_COUNT)
-            contour = Contour(
-                phase=phase,
-                view=view,
-                chamber=self.contour_state.active_chamber,
-                mitral_annulus=self.contour_state.active_mitral_annulus,
-                points=resampled,
-                num_nodes=DEFAULT_NODE_COUNT,
-                frame_index=self._contour_frame_index(),
-            )
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        if contour.is_open_arc:
-            self._auto_snap_new_contour(contour)
-        self.contour_completed.emit(contour)
-
-        # --- Trigger LA assist for A4C ES manual contour ---
-        if chamber == "LA" and view == "A4C" and phase == "ES" and self._la_assist_request is not None:
-            self._request_la_assist_for_manual(
-                septal=septal,
-                lateral=lateral,
-                apex=apex,
-                frame_index=self._contour_frame_index(),
-            )
-        # --- END NEW ---
-
-        return True
+        return finish_manual_contour(self, apex=apex)
 
     def _request_la_assist_for_manual(
         self,
