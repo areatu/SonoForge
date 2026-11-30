@@ -302,3 +302,32 @@ def finish_contour(v: Any) -> bool:
     v.set_contour_from_domain(contour)
     v.contour_completed.emit(contour)
     return True
+
+
+def finish_model_contour(v: Any, *, apex: tuple[float, float]) -> bool:
+    """Finish the model-reconstruction draw at the apex landmark.
+
+    The atlas fit is validated by the mbs service; a degenerate landmark set
+    is rejected through ``contour_landmark_rejected`` instead of committing.
+    """
+    if v.contour_state.active_mitral_annulus is None:
+        return False
+    septal, lateral = v.contour_state.active_mitral_annulus
+    try:
+        contour = fit_contour_from_landmarks(
+            septal=septal,
+            lateral=lateral,
+            apex=apex,
+            phase=v.contour_state.active_phase or "ED",
+            view=v.contour_state.active_view,
+            chamber=v.contour_state.active_chamber,
+        )
+        contour = replace(contour, frame_index=v._contour_frame_index())
+    except ValueError:
+        v.contour_landmark_rejected.emit("invalid")
+        return False
+    v._clear_active_contour_drawing()
+    v.set_contour_from_domain(contour)
+    v._auto_snap_new_contour(contour)
+    v.contour_completed.emit(contour)
+    return True

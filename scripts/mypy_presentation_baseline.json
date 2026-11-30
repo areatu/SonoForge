@@ -2,8 +2,8 @@
   "comment": "Ratcheted ceiling of mypy --strict errors in presentation modules not yet in [tool.mypy].files (#476). Counts may only decrease; modules reaching 0 errors (with clean presentation imports) graduate to [tool.mypy].files via --fix.",
   "origin_issue": 476,
   "python_version": "3.11",
-  "total_files": 63,
-  "total_errors": 728,
+  "total_files": 64,
+  "total_errors": 725,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
       "no-untyped-def": 7,
@@ -275,10 +275,13 @@
     "src/echo_personal_tool/presentation/viewer/graphics_items.py": {
       "misc": 3
     },
+    "src/echo_personal_tool/presentation/viewer/loupe_key_relay.py": {
+      "attr-defined": 3
+    },
     "src/echo_personal_tool/presentation/viewer_widget.py": {
-      "arg-type": 4,
-      "assignment": 5,
-      "attr-defined": 4,
+      "arg-type": 3,
+      "assignment": 3,
+      "attr-defined": 1,
       "misc": 1,
       "no-any-return": 2,
       "no-untyped-call": 2,

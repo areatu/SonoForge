@@ -130,3 +130,131 @@ def test_a_contour_without_points_renders_only_the_line(owner: FakeViewer) -> No
     assert ma is None
     assert nodes == []
     assert owner.added == [line]
+
+
+def test_contour_xy_samples_a_closed_manual_polygon_spline() -> None:
+    from echo_personal_tool.domain.models import Contour as _C
+    from echo_personal_tool.presentation.viewer.contour_render import contour_xy
+
+    contour = _C(phase="ED", view="A4C", chamber="LV", points=[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)])
+    xs, ys = contour_xy(contour, closed=True)
+    assert len(xs) >= 128  # spline-sampled, not raw
+    assert xs[0] == pytest.approx(0.0, abs=1e-6)  # the spline starts at the first point
+    open_xs = contour_xy(contour, closed=False)[0]
+    assert len(open_xs) >= 128 and open_xs[0] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_contour_xy_is_raw_for_polygons_and_open_arcs() -> None:
+    from echo_personal_tool.presentation.viewer.contour_render import contour_xy
+
+    polygon = _closed_contour()  # planimeter AREA polygon
+    xs, ys = contour_xy(polygon, closed=True)
+    assert (xs, ys) == ([0.0, 10.0, 10.0, 0.0, 0.0], [0.0, 0.0, 10.0, 10.0, 0.0])
+    arc = _open_contour()
+    xs, ys = contour_xy(arc)
+    assert (xs, ys) == ([5.0, 6.0, 7.0], [1.0, 2.0, 3.0])
+
+
+def test_contour_xy_without_points_is_empty() -> None:
+    from echo_personal_tool.presentation.viewer.contour_render import contour_xy
+
+    assert contour_xy(Contour(phase="ED", view="A4C", chamber="LV", points=[])) == ([], [])
+
+
+class _Item:
+    def __init__(self) -> None:
+        self.pens: list = []
+        self.data: list = []
+        self.brushes: list = []
+
+    def setPen(self, pen) -> None:  # noqa: N802
+        self.pens.append(pen)
+
+    def setBrush(self, brush) -> None:  # noqa: N802
+        self.brushes.append(brush)
+
+    def setData(self, xs, ys) -> None:
+        self.data.append((list(xs), list(ys)))
+
+
+def _render_viewer(*contours: Contour) -> SimpleNamespace:
+    v = SimpleNamespace()
+    v._active_contour_item = _Item()
+    v._active_ma_chord_item = _Item()
+    v.contour_state = SimpleNamespace(visible=list(contours))
+    v._contour_items = [_Item() for _ in contours]
+    v._contour_ma_items = [_Item() for _ in contours]
+    v._contour_nodes = [[_Item()] for _ in contours]
+    v._contour_pen_for = lambda _c: PEN
+    v._contour_pen_manual = PEN
+    v._contour_pen_ma = MA_PEN
+    v.simpson: list[tuple[int, Contour]] = []
+    v._update_simpson_lines = lambda idx, c: v.simpson.append((idx, c))
+    return v
+
+
+def test_refresh_rendered_contour_geometry_samples_when_idle() -> None:
+    from echo_personal_tool.presentation.viewer.contour_render import refresh_rendered_contour_geometry
+
+    contour = Contour(phase="ED", view="A4C", chamber="LV", points=[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)])
+    v = _render_viewer(contour)
+    refresh_rendered_contour_geometry(v, 0)
+    xs, ys = v._contour_items[0].data[-1]
+    assert len(xs) >= 128  # idle → spline path
+    assert v.simpson == []  # closed polygon: no Simpson lines (open-arc-only)
+
+
+def test_refresh_rendered_contour_geometry_is_raw_during_drag() -> None:
+    from echo_personal_tool.domain.models import Contour as _C
+    from echo_personal_tool.presentation.viewer.contour_render import refresh_rendered_contour_geometry
+
+    area = _C(phase="GEN", view="A4C", chamber="AREA", points=[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)])
+    v = _render_viewer(area)
+    refresh_rendered_contour_geometry(v, 0, during_drag=True)
+    xs, ys = v._contour_items[0].data[-1]
+    # 3-point polygon drawn raw, first point repeated by the closure
+    assert (xs, ys) == ([0.0, 10.0, 10.0, 0.0], [0.0, 0.0, 10.0, 0.0])
+    assert v.simpson == []
+
+
+def test_refresh_rendered_contour_geometry_guards_bad_indices() -> None:
+    from echo_personal_tool.presentation.viewer.contour_render import refresh_rendered_contour_geometry
+
+    v = _render_viewer(_closed_contour())
+    refresh_rendered_contour_geometry(v, -1)
+    refresh_rendered_contour_geometry(v, 5)
+    assert v._contour_items[0].data == []
+
+
+def test_refresh_rendered_contour_pens_reapplies_every_layer() -> None:
+    from echo_personal_tool.presentation.viewer.contour_render import refresh_rendered_contour_pens
+
+    v = _render_viewer(_closed_contour(), _closed_contour())
+    refresh_rendered_contour_pens(v)
+    assert v._contour_items[0].pens == [PEN]  # per-contour item, one repaint
+    assert v._contour_items[1].pens == [PEN]
+    assert v._contour_ma_items[0].pens == [MA_PEN]
+    assert v._contour_ma_items[1].pens == [MA_PEN]
+    assert v._contour_nodes[0][0].pens == [PEN]
+    assert len(v._contour_nodes[0][0].brushes) == 1
+    assert v._active_contour_item.pens == [PEN]
+
+
+def test_rebuild_contour_pens_sets_the_five_pen_fields() -> None:
+    from types import SimpleNamespace as _NS
+
+    from echo_personal_tool.presentation.viewer.contour_render import rebuild_contour_pens
+
+    prefs = _NS(contour_pen_manual_width=2.0, contour_pen_ai_width=1.0, contour_pen_simpson_width=3.0)
+    v = _NS()
+    rebuild_contour_pens(v, prefs)
+    for name in (
+        "_contour_pen_manual",
+        "_contour_pen_ai",
+        "_contour_pen_ai_pending",
+        "_contour_pen_model",
+        "_contour_pen_ma",
+    ):
+        assert getattr(v, name) is not None
+    assert v._contour_pen_ai_pending.style().name == "DashLine"
+    assert v._contour_pen_ma.style().name == "DashLine"

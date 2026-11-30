@@ -20,6 +20,7 @@ from echo_personal_tool.presentation.viewer.contour_finish import (
     DEFAULT_NODE_COUNT,
     finish_contour,
     finish_manual_contour,
+    finish_model_contour,
 )
 
 SEPTAL = (50.0, 60.0)
@@ -577,3 +578,66 @@ def test_the_resampled_arc_runs_from_the_septal_to_the_lateral_anchor() -> None:
     contour = owner.set_domain[0]
     assert contour.points[0] == pytest.approx(SEPTAL, abs=1.0)
     assert contour.points[-1] == pytest.approx(LATERAL, abs=1.0)
+
+
+class ModelFinishViewer:
+    """Fake for the model-landmark finish (seam 51)."""
+
+    def __init__(self, *, chamber: str = "LV", phase: str = "ED") -> None:
+        self.contour_state = _NS(
+            active_mitral_annulus=(SEPTAL, LATERAL),
+            active_phase=phase,
+            active_view="A4C",
+            active_chamber=chamber,
+        )
+        self.contour_completed = _NS(emit=lambda c: self.completed.append(c))
+        self.contour_landmark_rejected = _NS(emit=lambda why: self.rejected.append(why))
+        self.completed: list[Contour] = []
+        self.rejected: list[str] = []
+        self.cleared = 0
+        self.set_domain: list[Contour] = []
+        self.auto_snapped: list[Contour] = []
+
+    def _contour_frame_index(self) -> int:
+        return 9
+
+    def _clear_active_contour_drawing(self) -> None:
+        self.cleared += 1
+
+    def set_contour_from_domain(self, contour: Contour) -> None:
+        self.set_domain.append(contour)
+
+    def _auto_snap_new_contour(self, contour: Contour) -> None:
+        self.auto_snapped.append(contour)
+
+
+def test_the_model_finish_needs_the_annulus() -> None:
+    owner = ModelFinishViewer()
+    owner.contour_state.active_mitral_annulus = None
+    assert finish_model_contour(owner, apex=APEX) is False
+    assert owner.rejected == []
+
+
+def test_a_degenerate_landmark_set_is_rejected() -> None:
+    owner = ModelFinishViewer()
+    owner.contour_state.active_mitral_annulus = ((5.0, 5.0), (5.0, 5.0))
+    assert finish_model_contour(owner, apex=(5.0, 5.0)) is False
+    assert owner.rejected == ["invalid"]
+    assert owner.set_domain == []
+
+
+def test_the_model_finish_fits_snaps_and_commits() -> None:
+    owner = ModelFinishViewer()
+    assert finish_model_contour(owner, apex=APEX) is True
+    (contour,) = owner.set_domain
+    assert contour.frame_index == 9
+    assert contour.points[0] == pytest.approx(SEPTAL, abs=1.0)
+    assert owner.auto_snapped == [contour]
+    assert owner.completed == [contour]
+    assert owner.cleared == 1
+
+
+def test_a_missing_phase_falls_back_to_ed_for_the_model_fit() -> None:
+    owner = ModelFinishViewer(phase=None)
+    assert finish_model_contour(owner, apex=APEX) is True
+    assert owner.set_domain[0].phase == "ED"

@@ -27,8 +27,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from shiboken6 import delete as shiboken_delete
-from shiboken6 import isValid
 
 from echo_personal_tool.application.contour_calibration import spacing_for_points as spacing_for_points
 from echo_personal_tool.application.diagnostics import log_boundary_failure
@@ -67,15 +65,13 @@ from echo_personal_tool.domain.services.contour_geometry import (
     MIN_DELTA_NORM,
     apex_point,
     apply_gaussian_displacement,
-    nearest_control_point_index,
     rbf_influence_weights,
     resample_open_arc,
     resample_open_arc_landmarks,
-    sample_spline,
     tiered_influence_weights,
 )
 from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
-from echo_personal_tool.domain.services.mbs_lite_service import (
+from echo_personal_tool.domain.services.mbs_lite_service import (  # noqa: F401  # ISSSONO-keep: historical patch point of the landmark characterization tests
     fit_contour_from_landmarks,
 )
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
@@ -137,13 +133,21 @@ from echo_personal_tool.presentation.viewer.contour_finish import (
     finish_freehand_contour,
     finish_freehand_open_arc,
     finish_manual_contour,
+    finish_model_contour,
 )
+from echo_personal_tool.presentation.viewer.contour_hover import compute_hover_target, handle_contour_zone_press
 from echo_personal_tool.presentation.viewer.contour_refine import (
     apply_optical_flow_refinement,
     on_optical_flow_refined,
     refine_active_open_contour,
 )
-from echo_personal_tool.presentation.viewer.contour_render import create_contour_render
+from echo_personal_tool.presentation.viewer.contour_render import (
+    contour_xy,
+    create_contour_render,
+    rebuild_contour_pens,
+    refresh_rendered_contour_geometry,
+    refresh_rendered_contour_pens,
+)
 from echo_personal_tool.presentation.viewer.contour_snap import (
     apply_magnetic_snap_to_contour,
     auto_snap_new_contour,
@@ -158,6 +162,7 @@ from echo_personal_tool.presentation.viewer.contour_start import (
     start_trace_contour,
 )
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
+from echo_personal_tool.presentation.viewer.controller_providers import init_controller_providers
 from echo_personal_tool.presentation.viewer.crosshair import (
     clear_crosshair,
     crosshair_panel_bounds,
@@ -245,6 +250,11 @@ from echo_personal_tool.presentation.viewer.linear_measure import (
     linear_measurement_from_endpoints,
     pixel_spacing_for_linear_label,
 )
+from echo_personal_tool.presentation.viewer.loupe_key_relay import (
+    install_loupe_key_relay,
+    remove_loupe_key_relay,
+    update_loupe_key_relay_focus,
+)
 from echo_personal_tool.presentation.viewer.magnifier_controller import MagnifierController
 from echo_personal_tool.presentation.viewer.mmode_controller import (
     MModeCalibrationKind,
@@ -266,7 +276,7 @@ from echo_personal_tool.presentation.viewer.ports import build_doppler_port, bui
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
-from echo_personal_tool.presentation.viewer.transport import ViewerTransport
+from echo_personal_tool.presentation.viewer.transport import ViewerTransport, build_cine_transport, relay_frame_selected
 from echo_personal_tool.presentation.viewer.transport_state import set_transport_state
 from echo_personal_tool.presentation.viewer.user_preferences import (
     _results_overlay_style,
@@ -412,6 +422,20 @@ class ViewerWidget(QWidget):
     _area_tool_mode = ContourStateAttribute("area_tool_mode")
     _lv_contour_input = ContourStateAttribute("lv_input")
     _atrial_contour_input = ContourStateAttribute("atrial_input")
+
+    #: Transport/phase-annotation owners are constructed in
+    #: ``viewer.transport.build_cine_transport``; declared here so the rest of
+    #: the class still type-checks against their concrete types.
+    transport: ViewerTransport
+    _phase_annotation: PhaseAnnotationController
+
+    #: Controller slots initialised in
+    #: ``viewer.controller_providers.init_controller_providers``.
+    _keyboard_dispatcher: KeyboardDispatcher
+    _compare_press_controller: ComparisonPressController
+    _calibration_press_controller: CalibrationPressController
+    _vessel_tools_controller: VesselToolsController
+    _export_controller: ExportController
 
     def __init__(self, parent: QWidget | None = None, *, loop_controls: bool = True) -> None:
         super().__init__(parent)
@@ -839,72 +863,16 @@ class ViewerWidget(QWidget):
         super().hideEvent(event)
 
     def _install_loupe_key_relay(self) -> None:
-        """Relay Z from the focused control, never from QApplication.
-
-        An application-wide Python filter forces Shiboken to wrap every event
-        receiver, including QtWebEngine's internal no-RTTI compositor objects.
-        The focus-scoped relay keeps the shortcut available over the gallery and
-        tool panel without observing unrelated native objects.
-        """
-        app = QApplication.instance()
-        if app is None or self._loupe_key_relay is not None:
-            return
-        relay = _LoupeKeyRelay(self)
-        self._loupe_key_relay = relay
-        window = self.window()
-        if window is not None and window is not self:
-            window.installEventFilter(relay)
-            self._loupe_window_target = window
-        self._loupe_focus_connection = app.focusChanged.connect(self._update_loupe_key_relay_focus)
-        self._update_loupe_key_relay_focus(None, app.focusWidget())
+        """Relay Z from the focused control, never from QApplication."""
+        install_loupe_key_relay(self)
 
     def _update_loupe_key_relay_focus(self, _old: QWidget | None, focused: QWidget | None) -> None:
-        relay = self._loupe_key_relay
-        if relay is None:
-            return
-        previous = getattr(self, "_loupe_focus_widget", None)
-        if previous is not None and isValid(previous):
-            try:
-                previous.removeEventFilter(relay)
-            except RuntimeError:
-                pass
-        self._loupe_focus_widget = None
-        if focused is None or not isValid(focused):
-            return
-        # Do not attach to QtWebEngine internals; the web reference has its own
-        # keyboard handling and must not drive the cine loupe.
-        if "WebEngine" in focused.metaObject().className():
-            return
-        if self._graphics is not None and focused in (self._graphics, self._graphics.viewport()):
-            return
-        focused.installEventFilter(relay)
-        self._loupe_focus_widget = focused
+        """Re-attach the relay to the newly focused control."""
+        update_loupe_key_relay_focus(self, _old, focused)
 
     def _remove_loupe_key_relay(self) -> None:
-        relay = self._loupe_key_relay
-        self._loupe_key_relay = None
-        app = QApplication.instance()
-        connection = getattr(self, "_loupe_focus_connection", None)
-        if connection is not None and app is not None:
-            try:
-                app.focusChanged.disconnect(connection)
-            except (RuntimeError, TypeError):
-                pass
-        self._loupe_focus_connection = None
-        for target in (getattr(self, "_loupe_focus_widget", None), getattr(self, "_loupe_window_target", None)):
-            if target is not None and isValid(target) and relay is not None and isValid(relay):
-                try:
-                    target.removeEventFilter(relay)
-                except RuntimeError:
-                    pass
-        self._loupe_focus_widget = None
-        self._loupe_window_target = None
-        if relay is None:
-            return
-        relay._viewer = None
-        # deleteLater races the between-test gc.collect() and double-frees.
-        if isValid(relay):
-            shiboken_delete(relay)
+        """Detach the relay from every target and free it (no deleteLater race)."""
+        remove_loupe_key_relay(self)
 
     def _loupe_key_from_app(self, watched, event) -> bool:  # type: ignore[no-untyped-def]  # mypy does not check this file (outside tool.mypy.files)
         return self._keyboard_dispatcher.app_key_event(watched, event)
@@ -1077,65 +1045,17 @@ class ViewerWidget(QWidget):
 
     def _build_cine_transport(self) -> None:
         """Build the shared cine timeline through its transport owner."""
-        self._phase_annotation = PhaseAnnotationController(
-            parent=self,
-            current_frame_provider=lambda: self.transport.timeline_slider.value(),
-        )
-        self._phase_annotation.frame_selected.connect(self._on_phase_frame_selected)
-        self._phase_annotation.marker_moved.connect(self._on_phase_marker_moved)
-        self._phase_annotation.marker_reset_requested.connect(self._on_phase_marker_reset)
-        self.transport = ViewerTransport(
-            parent=self,
-            loop=self.findChild(LoopControls),
-            phase_strip=self._phase_annotation.strip,
-            phase_label=self._phase_annotation.label,
-        )
-        self.transport.play_pause_requested.connect(self.play_pause_requested.emit)
-        self.transport.frame_selected.connect(self._relay_frame_selected)
-        self.transport.scroll_frame_selected.connect(self.scroll_frame_selected.emit)
-        self.transport.fps_override_requested.connect(self.fps_override_requested.emit)
-        # Reserve the width of the longest phase caption so the label never
-        # appears/disappears and pushes the «Frame: …» counter sideways.
-        self._phase_annotation.fix_caption_width()
+        build_cine_transport(self)
 
     def _relay_frame_selected(self, value: int) -> None:
         """Keep the historical guard: programmatic state sync is silent."""
-        if not self._syncing_state:
-            self.frame_selected.emit(value)
+        relay_frame_selected(self, value)
 
     def _rebuild_contour_pens(self, preferences: UserPreferences) -> None:
-        manual_width = preferences.contour_pen_manual_width
-        ai_width = preferences.contour_pen_ai_width
-        simpson_width = preferences.contour_pen_simpson_width
-        self._contour_pen_manual = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.manual"], width=manual_width)
-        self._contour_pen_ai = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.auto"], width=ai_width)
-        self._contour_pen_ai_pending = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.contour.auto"], width=ai_width, style=Qt.PenStyle.DashLine
-        )
-        self._contour_pen_model = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.model"], width=simpson_width)
-        ma_width = max(1.0, manual_width * 0.5)
-        self._contour_pen_ma = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.contour.manual"], width=ma_width, style=Qt.PenStyle.DashLine
-        )
+        rebuild_contour_pens(self, preferences)
 
     def _refresh_rendered_contour_pens(self) -> None:
-        if self._active_contour_item is not None:
-            self._active_contour_item.setPen(self._contour_pen_manual)
-        if self._active_ma_chord_item is not None:
-            self._active_ma_chord_item.setPen(self._contour_pen_ma)
-        for contour_index, contour in enumerate(self.contour_state.visible):
-            if contour_index >= len(self._contour_items):
-                continue
-            pen = self._contour_pen_for(contour)
-            self._contour_items[contour_index].setPen(pen)
-            if contour_index < len(self._contour_ma_items):
-                ma_item = self._contour_ma_items[contour_index]
-                if ma_item is not None:
-                    ma_item.setPen(self._contour_pen_ma)
-            if contour_index < len(self._contour_nodes):
-                for node in self._contour_nodes[contour_index]:
-                    node.setPen(pen)
-                    node.setBrush(pg.mkBrush(pen.color()))
+        refresh_rendered_contour_pens(self)
 
     def _caliper_pen(self, color: str, *, style: Qt.PenStyle = Qt.PenStyle.SolidLine):
         return pg.mkPen(color, width=self._caliper_line_width, style=style)
@@ -2044,27 +1964,8 @@ class ViewerWidget(QWidget):
         return handle_contour_click(self, point)
 
     def _finish_model_contour(self, *, apex: tuple[float, float]) -> bool:
-        if self.contour_state.active_mitral_annulus is None:
-            return False
-        septal, lateral = self.contour_state.active_mitral_annulus
-        try:
-            contour = fit_contour_from_landmarks(
-                septal=septal,
-                lateral=lateral,
-                apex=apex,
-                phase=self.contour_state.active_phase or "ED",
-                view=self.contour_state.active_view,
-                chamber=self.contour_state.active_chamber,
-            )
-            contour = replace(contour, frame_index=self._contour_frame_index())
-        except ValueError:
-            self.contour_landmark_rejected.emit("invalid")
-            return False
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        self._auto_snap_new_contour(contour)
-        self.contour_completed.emit(contour)
-        return True
+        """Finish the model-reconstruction draw at the apex landmark."""
+        return finish_model_contour(self, apex=apex)
 
     def refine_active_open_contour(self) -> tuple[bool, str]:
         """Smooth manual/model LV open-arc nodes on the current frame (R key)."""
@@ -2560,18 +2461,7 @@ class ViewerWidget(QWidget):
         *,
         closed: bool = False,
     ) -> tuple[list[float], list[float]]:
-        points = list(contour.points)
-        if not points:
-            return [], []
-        if is_planimeter_polygon(contour) or (contour.is_open_arc and len(points) >= 2):
-            if closed and points:
-                points = [*points, points[0]]
-            return [point[0] for point in points], [point[1] for point in points]
-        if closed and points:
-            points = sample_spline(points + [points[0]], num_samples=max(len(points) * 8, 128))
-        elif len(points) >= 3:
-            points = sample_spline(points, num_samples=max(len(points) * 8, 128))
-        return [point[0] for point in points], [point[1] for point in points]
+        return contour_xy(contour, closed=closed)
 
     def _rbf_highlight_color(self, contour: Contour) -> str:
         if contour.source == "model":
@@ -2756,58 +2646,12 @@ class ViewerWidget(QWidget):
         self,
         cursor: tuple[float, float],
     ) -> tuple[int, int, np.ndarray, float] | None:
-        if self._contour_editing_blocked() or not self.contour_state.visible:
-            return None
-
-        range_width, viewport_w = self._view_metrics_for_rbf()
-        best: tuple[float, int, int, np.ndarray, float] | None = None
-        for contour_index, contour in enumerate(self.contour_state.visible):
-            if len(contour.points) < 2:
-                continue
-            pinned = self._pinned_indices_for_contour(contour)
-            grab_index = nearest_control_point_index(
-                contour.points,
-                cursor,
-                pinned_indices=pinned,
-            )
-            weights, _arc_distance, tier = rbf_influence_weights(
-                contour.points,
-                cursor,
-                grab_index,
-                range_width,
-                viewport_w,
-                pinned_indices=pinned,
-            )
-            if tier is None:
-                continue
-            if best is None or _arc_distance < best[0]:
-                best = (_arc_distance, contour_index, grab_index, weights, tier)
-        if best is None:
-            return None
-        _, contour_index, grab_index, weights, _tier = best
-        return contour_index, grab_index, weights, _tier
+        """Best (contour_index, grab_index, weights, tier) under the cursor, if any."""
+        return compute_hover_target(self, cursor)
 
     def _handle_contour_zone_press(self, ev) -> bool:
-        if ev.button() != Qt.MouseButton.LeftButton:
-            return False
-        if self._contour_editing_blocked() or self._drag_session is not None:
-            return False
-        cursor = self._map_view_event(ev)
-        if cursor is None:
-            return False
-
-        target = self._compute_hover_target(cursor)
-        if target is None:
-            return False
-
-        contour_index, grab_index, _weights, tier = target
-        self._zone_drag_active = True
-        self._start_drag_session(contour_index, cursor[0], cursor[1], grab_index, tier)
-        self._begin_drag_overlay(contour_index)
-        self._hover_contour_index = contour_index
-        self._hover_grab_index = grab_index
-        self._hover_tier = tier
-        return True
+        """Left press near a contour starts the drag session; anything else is refused."""
+        return handle_contour_zone_press(self, ev)
 
     def _handle_contour_zone_drag(self, ev) -> bool:
         if not self._zone_drag_active or self._drag_session is None:
@@ -3103,26 +2947,7 @@ class ViewerWidget(QWidget):
         *,
         during_drag: bool = False,
     ) -> None:
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            return
-        if contour_index >= len(self._contour_items):
-            return
-        contour = self.contour_state.visible[contour_index]
-        closed = not contour.is_open_arc
-        if during_drag:
-            if not contour.is_open_arc and is_planimeter_polygon(contour) and contour.points:
-                closed_points = [*contour.points, contour.points[0]]
-                x_values = [point[0] for point in closed_points]
-                y_values = [point[1] for point in closed_points]
-            else:
-                x_values = [point[0] for point in contour.points]
-                y_values = [point[1] for point in contour.points]
-        else:
-            x_values, y_values = self._contour_xy(contour, closed=closed)
-        self._contour_items[contour_index].setData(x_values, y_values)
-        # Update Simpson lines if this is a confirmed LV contour
-        if not during_drag and contour.chamber.upper() == "LV" and contour.is_open_arc and not contour.review_pending:
-            self._update_simpson_lines(contour_index, contour)
+        refresh_rendered_contour_geometry(self, contour_index, during_drag=during_drag)
 
     def _resolve_contour_phase(self) -> str:
         return "ED"
@@ -3414,25 +3239,8 @@ class ViewerWidget(QWidget):
         self._protocol_active_provider = provider
 
     def _init_controller_providers(self) -> None:
-        """Narrow providers replacing the untyped `_controller_ref` poked onto the
-        widget by MainWindow/PresenterView (issue 420 follow-up, slice 1): each
-        callback is exactly the one piece of the application controller this
-        widget needs, set explicitly instead of discovered through hasattr.
-        """
-        self._last_segment_roi_provider: Callable[[], tuple[float, float, float, float] | None] | None = None
-        self._fusion_result_provider: Callable[[], Any] | None = None
-        self._la_assist_request: Callable[..., None] | None = None
-        self._la_assist_ready_signal: Any | None = None
-        self._la_assist_connected = False
-        #: Key-event routing (shortcut matching and dispatch order) lives in
-        #: ``viewer.keyboard_dispatch.KeyboardDispatcher``; the widget keeps
-        #: only the Qt overrides as delegates.
-        self._keyboard_dispatcher = KeyboardDispatcher(self)
-        #: Two-step comparison-tool workflows (``viewer.compare_press``).
-        self._compare_press_controller = ComparisonPressController(self)
-        self._calibration_press_controller = CalibrationPressController()
-        self._vessel_tools_controller = VesselToolsController(self)
-        self._export_controller = ExportController(self)
+        """Reset the provider slots and construct the widget-scoped controllers."""
+        init_controller_providers(self)
 
     def set_last_segment_roi_provider(
         self,

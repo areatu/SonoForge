@@ -13,6 +13,8 @@ the same names, order and count.
 
 from __future__ import annotations
 
+from typing import Any
+
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget
@@ -458,3 +460,40 @@ class ViewerTransport(QObject):
             self._scroll_debounce_timer.timeout.disconnect()
         except (RuntimeError, TypeError):
             pass
+
+
+def build_cine_transport(v: Any) -> None:
+    """Build the shared cine timeline through its transport owner.
+
+    ``v`` is the ViewerWidget: it owns the widgets, the phase annotation
+    controller and the historical signal relays.
+    """
+    from echo_personal_tool.presentation.loop_controls import LoopControls
+    from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
+
+    v._phase_annotation = PhaseAnnotationController(
+        parent=v,
+        current_frame_provider=lambda: v.transport.timeline_slider.value(),
+    )
+    v._phase_annotation.frame_selected.connect(v._on_phase_frame_selected)
+    v._phase_annotation.marker_moved.connect(v._on_phase_marker_moved)
+    v._phase_annotation.marker_reset_requested.connect(v._on_phase_marker_reset)
+    v.transport = ViewerTransport(
+        parent=v,
+        loop=v.findChild(LoopControls),
+        phase_strip=v._phase_annotation.strip,
+        phase_label=v._phase_annotation.label,
+    )
+    v.transport.play_pause_requested.connect(v.play_pause_requested.emit)
+    v.transport.frame_selected.connect(v._relay_frame_selected)
+    v.transport.scroll_frame_selected.connect(v.scroll_frame_selected.emit)
+    v.transport.fps_override_requested.connect(v.fps_override_requested.emit)
+    # Reserve the width of the longest phase caption so the label never
+    # appears/disappears and pushes the «Frame: …» counter sideways.
+    v._phase_annotation.fix_caption_width()
+
+
+def relay_frame_selected(v: Any, value: int) -> None:
+    """Keep the historical guard: programmatic state sync is silent."""
+    if not v._syncing_state:
+        v.frame_selected.emit(value)
