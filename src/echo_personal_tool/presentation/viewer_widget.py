@@ -98,6 +98,7 @@ from echo_personal_tool.presentation.viewer.caliper_drag import (
     select_caliper,
     update_results_overlay_for_caliper_drag,
 )
+from echo_personal_tool.presentation.viewer.caliper_pens import refresh_caliper_line_pens
 from echo_personal_tool.presentation.viewer.compare_press import (
     ComparisonPressController,
     build_comparison_d_overlay,
@@ -1015,24 +1016,7 @@ class ViewerWidget(QWidget):
         return pg.mkPen(color, width=self._caliper_line_width, style=style)
 
     def _refresh_caliper_line_pens(self) -> None:
-        if self._linear_caliper_line_item is not None:
-            self._linear_caliper_line_item.setPen(self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper"]))
-        if self._linear_caliper_marker_item is not None:
-            self._linear_caliper_marker_item.setPen(self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper"]))
-        for item in self._persistent_linear_graphics:
-            line_item, start_node, end_node = item[0], item[1], item[2]
-            pen = self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper.doppler"])
-            line_item.setPen(pen)
-            start_node.setPen(pen)
-            end_node.setPen(pen)
-        if self._calibration_line_item is not None:
-            self._calibration_line_item.setPen(
-                self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper.doppler"])
-            )
-        if self._calibration_marker_item is not None:
-            self._calibration_marker_item.setPen(
-                self._caliper_pen(dark_theme.get_theme_tokens()["overlay.caliper.doppler"])
-            )
+        refresh_caliper_line_pens(self)
 
     def _apply_window_level_preferences(self, preferences: UserPreferences) -> None:
         window, level, dr = resolve_wl_values(preferences)
