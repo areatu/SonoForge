@@ -89,7 +89,6 @@ from echo_personal_tool.imaging.display import (
     to_display_rgb,
     to_grayscale_array,
 )
-from echo_personal_tool.keyboard_shortcuts import shortcut_label
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
 from echo_personal_tool.presentation.calibration_snap import snap_y_to_nearest_tick
@@ -157,6 +156,14 @@ from echo_personal_tool.presentation.viewer.contour_snap import (
     apply_magnetic_snap_to_contour,
     auto_snap_new_contour,
     snap_open_arc_endpoints,
+)
+from echo_personal_tool.presentation.viewer.contour_start import (
+    start_closed_contour,
+    start_contour_drawing,
+    start_generic_area_contour,
+    start_generic_volume_contour,
+    start_model_contour,
+    start_trace_contour,
 )
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
 from echo_personal_tool.presentation.viewer.crosshair import (
@@ -281,11 +288,6 @@ CALIBRATION_SUCCESS_OVERLAY_KEY = "viewer.calibration.auto_ok"
 _FREEHAND_ROLLBACK_POINTS = 8
 
 #: Freehand-trace prompt per chamber; the atrial prompt is the fallback.
-_TRACE_PROMPT_KEYS = {
-    "LV": "viewer.lv_trace_prompt",
-    "LA": "viewer.la_trace_prompt",
-    RV_FREE_WALL_CHAMBER: "viewer.rv_fw_trace_prompt",
-}
 
 
 def _hint_bar_style() -> str:
@@ -2185,37 +2187,7 @@ class ViewerWidget(QWidget):
         chamber: str = "LV",
     ) -> bool:
         """Freehand manual contour: line-only stroke, release pauses, Enter finishes."""
-        if self._current_frame is None:
-            return False
-        if self._active_contour_item is not None:
-            return False
-
-        self.cancel_active_tool()
-        self.contour_state.active_view = view
-        self.contour_state.active_phase = phase or self._resolve_contour_phase()
-        self.contour_state.active_chamber = chamber
-        self.contour_state.mode_active = True
-        self.contour_state.reset_clicks()
-        self.contour_state.mode_kind = "manual"
-        self.contour_state.stage = "trace"
-        self.contour_state.active_mitral_septal = None
-        self.contour_state.active_mitral_annulus = None
-        self.contour_state.active_apex_landmark = None
-        self.contour_state.active_arc_points = []
-        self.contour_state.freehand_points = []
-        self.contour_state.freehand_recording = True
-        self.contour_state.freehand_open_arc = True
-        pen = self._contour_pen_manual
-        # No per-sample marker: a continuous stroke reads as one line while
-        # tracing; only the finished, decimated nodes become draggable handles.
-        self._active_contour_item = pg.PlotDataItem(pen=pen)
-        self._active_contour_item.setZValue(20)
-        self._view.addItem(self._active_contour_item)
-        self._clear_contour_hover()
-        self._set_contour_nodes_pickable(False)
-        prompt_key = _TRACE_PROMPT_KEYS.get(chamber.upper(), "viewer.atrial_trace_prompt")
-        self._measurement_label.setText(tr(prompt_key, finish_key=shortcut_label("finish_tool")))
-        return True
+        return start_trace_contour(self, phase=phase, view=view, chamber=chamber)
 
     def start_model_contour(
         self,
@@ -2224,13 +2196,7 @@ class ViewerWidget(QWidget):
         view: str = "A4C",
         chamber: str = "LV",
     ) -> bool:
-        return self._start_contour_drawing(
-            mode_kind="model",
-            pen=self._contour_pen_model,
-            phase=phase,
-            view=view,
-            chamber=chamber,
-        )
+        return start_model_contour(self, phase=phase, view=view, chamber=chamber)
 
     def start_closed_contour(
         self,
@@ -2239,49 +2205,15 @@ class ViewerWidget(QWidget):
         phase: str | None = None,
         view: str = "A4C",
     ) -> bool:
-        return self._start_contour_drawing(
-            mode_kind="closed",
-            pen=self._contour_pen_manual,
-            phase=phase,
-            view=view,
-            chamber=chamber,
-        )
+        return start_closed_contour(self, chamber=chamber, phase=phase, view=view)
 
     def start_generic_area_contour(self) -> bool:
         """Closed polygon planimeter (Площадь1, Площадь2, …)."""
-        if not self._start_contour_drawing(
-            mode_kind="closed",
-            pen=self._contour_pen_manual,
-            phase="GEN",
-            view="A4C",
-            chamber=GENERIC_AREA_CHAMBER,
-        ):
-            return False
-        if self.contour_state.area_tool_mode == "freehand":
-            self.contour_state.freehand_recording = True
-            self.contour_state.freehand_points = []
-            self._measurement_label.setText(tr("viewer.area_freehand_prompt"))
-        else:
-            self._measurement_label.setText(tr("viewer.area_contour_prompt"))
-        return True
+        return start_generic_area_contour(self)
 
     def start_generic_volume_contour(self) -> bool:
         """Closed polygon → Simpson volume (Объем1, Объем2, …)."""
-        if not self._start_contour_drawing(
-            mode_kind="closed",
-            pen=self._contour_pen_manual,
-            phase="GEN",
-            view="A4C",
-            chamber=GENERIC_VOLUME_CHAMBER,
-        ):
-            return False
-        if self.contour_state.area_tool_mode == "freehand":
-            self.contour_state.freehand_recording = True
-            self.contour_state.freehand_points = []
-            self._measurement_label.setText(tr("viewer.volume_freehand_prompt"))
-        else:
-            self._measurement_label.setText(tr("viewer.volume_contour_prompt"))
-        return True
+        return start_generic_volume_contour(self)
 
     def _start_contour_drawing(
         self,
@@ -2292,36 +2224,7 @@ class ViewerWidget(QWidget):
         view: str = "A4C",
         chamber: str = "LV",
     ) -> bool:
-        if self._current_frame is None:
-            return False
-        if self._active_contour_item is not None:
-            return False
-
-        self.cancel_active_tool()
-        self.contour_state.active_view = view
-        self.contour_state.active_phase = phase or self._resolve_contour_phase()
-        self.contour_state.active_chamber = chamber
-        self.contour_state.mode_active = True
-        self.contour_state.reset_clicks()
-        self.contour_state.mode_kind = mode_kind
-        self.contour_state.freehand_open_arc = False
-        self.contour_state.stage = "polygon" if mode_kind == "closed" else "ma_septal"
-        self.contour_state.active_mitral_septal = None
-        self.contour_state.active_mitral_annulus = None
-        self.contour_state.active_apex_landmark = None
-        self.contour_state.active_arc_points = []
-        active_pen = self._contour_pen_manual
-        self._active_contour_item = pg.PlotDataItem(
-            pen=active_pen,
-            symbol="o",
-            symbolSize=6,
-            symbolBrush=active_pen.color(),
-        )
-        self._active_contour_item.setZValue(20)
-        self._view.addItem(self._active_contour_item)
-        self._clear_contour_hover()
-        self._set_contour_nodes_pickable(False)
-        return True
+        return start_contour_drawing(self, mode_kind=mode_kind, pen=pen, phase=phase, view=view, chamber=chamber)
 
     def set_contour_from_domain(self, contour: Contour) -> None:
         self.contour_state.upsert(self._tag_contour_instance(contour))
@@ -2430,9 +2333,7 @@ class ViewerWidget(QWidget):
         frame_index: int,
     ) -> None:
         """Request LA AI assist for the current manual contour."""
-        request_la_assist_for_manual(
-            self, septal=septal, lateral=lateral, apex=apex, frame_index=frame_index
-        )
+        request_la_assist_for_manual(self, septal=septal, lateral=lateral, apex=apex, frame_index=frame_index)
 
     def _on_la_assist_contour_ready(self, contour) -> None:
         """Replace current LA contour with AI-assisted version."""
