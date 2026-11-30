@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import math
 import os
-import time
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
@@ -129,11 +128,12 @@ from echo_personal_tool.presentation.viewer.context import (
     ViewerContext,
     sync_viewer_context,
 )
-from echo_personal_tool.presentation.viewer.contour_finish import (
-    MIN_POINT_SPACING_PX as _CONTOUR_MIN_POINT_SPACING_PX,
-)
-from echo_personal_tool.presentation.viewer.contour_finish import (
-    MIN_POINTS_TO_CLOSE as _CONTOUR_MIN_POINTS_TO_CLOSE,
+from echo_personal_tool.presentation.viewer.contour_click import (
+    handle_contour_click,
+    handle_contour_mouse_click,
+    is_close_first_point_click,
+    is_duplicate_point,
+    is_repeat_click,
 )
 from echo_personal_tool.presentation.viewer.contour_finish import (
     dedupe_closed_polygon,
@@ -342,12 +342,6 @@ _MAGNETIC_RELEASE_MAX_RADIAL_PX = 15.0
 # Qt flags a double-click by time alone, ignoring distance; a fast second point
 # used to close the contour. The gesture is recognised here with its own spatial
 # condition, so a click that is not a deliberate finish still adds a point.
-#: Max time between two clicks of a deliberate finish double-click.
-_CONTOUR_FINISH_MAX_INTERVAL_MS = 400.0
-#: Max on-screen distance between the two clicks of a finish double-click.
-_CONTOUR_FINISH_MAX_SCREEN_PX = 12.0
-#: Clicking this close to the first point closes the polygon instead of adding.
-_CONTOUR_CLOSE_FIRST_POINT_PX = 16.0
 #: A polygon needs at least this many points before any gesture can close it.
 #: Clicks closer than this (image px) to the previous point are ignored, so a
 #: trembling hand cannot create zero-length edges that break the area math.
@@ -2196,57 +2190,8 @@ class ViewerWidget(QWidget):
         self._render_contours_for_current_frame()
 
     def handle_contour_click(self, point: tuple[float, float]) -> bool:
-        if not self.contour_state.mode_active or self._active_contour_item is None:
-            return False
-
-        click = (float(point[0]), float(point[1]))
-        if self.contour_state.stage == "ma_septal":
-            self.contour_state.active_mitral_septal = click
-            self.contour_state.stage = "ma_lateral"
-        elif self.contour_state.stage == "ma_lateral":
-            if self.contour_state.active_mitral_septal is None:
-                return False
-            self.contour_state.active_mitral_annulus = (self.contour_state.active_mitral_septal, click)
-            self._show_active_ma_chord()
-            self.contour_state.stage = "apex"
-        elif self.contour_state.stage == "apex":
-            self.contour_state.active_apex_landmark = click
-            self._update_active_contour_item()
-            if self.contour_state.mode_kind == "model":
-                finished = self._finish_model_contour(apex=click)
-            else:
-                finished = self._finish_manual_contour(apex=click)
-            if not finished:
-                self.contour_state.stage = "apex"
-            return True
-        elif self.contour_state.stage == "arc":
-            self.contour_state.active_arc_points.append(click)
-        elif self.contour_state.stage == "polygon":
-            self.contour_state.active_arc_points.append(click)
-            if (
-                self._magnetic_snap_enabled
-                and not self._is_unassisted_freehand_trace()
-                and len(self.contour_state.active_arc_points) >= 5
-            ):
-                edge_map = self.get_edge_map()
-                if edge_map is not None:
-                    from echo_personal_tool.domain.services.contour_edge_snap import (
-                        outward_normal_at_index_closed,
-                        snap_magnetic_point,
-                    )
-
-                    idx = len(self.contour_state.active_arc_points) - 1
-                    normal = outward_normal_at_index_closed(self.contour_state.active_arc_points, idx)
-                    snapped = snap_magnetic_point(
-                        edge_map,
-                        self.contour_state.active_arc_points[idx][0],
-                        self.contour_state.active_arc_points[idx][1],
-                        normal,
-                    )
-                    if snapped is not None:
-                        self.contour_state.active_arc_points[idx] = snapped
-        self._update_active_contour_item()
-        return True
+        """Route a view-space click by the armed drawing stage."""
+        return handle_contour_click(self, point)
 
     def _finish_model_contour(self, *, apex: tuple[float, float]) -> bool:
         if self.contour_state.active_mitral_annulus is None:
@@ -2746,34 +2691,12 @@ class ViewerWidget(QWidget):
         *,
         qt_double: bool,
     ) -> bool:
-        """True when this click lands on the previous one (a real double-click).
-
-        Qt's ``double()`` flag is time-only, so it also fires when the user
-        clicks two *different* contour points quickly. Requiring the clicks to
-        be within :data:`_CONTOUR_FINISH_MAX_SCREEN_PX` of each other is what
-        separates "close the contour" from "next point, fast".
-        """
-        previous = self.contour_state.last_click_screen
-        previous_ms = self.contour_state.last_click_ms
-        if previous is None or previous_ms is None or screen_point is None:
-            # Without a reference click the gesture cannot be verified — never
-            # close a contour on a guess.
-            return False
-        elapsed = (time.monotonic() * 1000.0) - previous_ms
-        if elapsed > _CONTOUR_FINISH_MAX_INTERVAL_MS:
-            return False
-        distance = math.hypot(screen_point[0] - previous[0], screen_point[1] - previous[1])
-        return distance <= _CONTOUR_FINISH_MAX_SCREEN_PX
+        """True when this click lands on the previous one (a real double-click)."""
+        return is_repeat_click(self, screen_point, qt_double=qt_double)
 
     def _is_close_first_point_click(self, screen_point: tuple[float, float] | None) -> bool:
         """True when the click lands on the first polygon point (click-to-close)."""
-        if screen_point is None or self.contour_state.first_point_screen is None:
-            return False
-        if len(self.contour_state.active_arc_points) < _CONTOUR_MIN_POINTS_TO_CLOSE:
-            return False
-        first = self.contour_state.first_point_screen
-        distance = math.hypot(screen_point[0] - first[0], screen_point[1] - first[1])
-        return distance <= _CONTOUR_CLOSE_FIRST_POINT_PX
+        return is_close_first_point_click(self, screen_point)
 
     def _set_contour_nodes_pickable(self, enabled: bool) -> None:
         buttons = Qt.MouseButton.LeftButton if enabled else Qt.MouseButton.NoButton
@@ -3486,83 +3409,8 @@ class ViewerWidget(QWidget):
         return spacing
 
     def _handle_contour_mouse_click(self, ev) -> bool:
-        if not self.contour_state.mode_active:
-            return False
-
-        if ev.button() == Qt.MouseButton.RightButton:
-            # Right-click = undo the last point instead of losing the whole contour.
-            if self._undo_last_contour_point():
-                ev.accept()
-                return True
-            return False
-
-        if ev.button() != Qt.MouseButton.LeftButton:
-            return False
-
-        # Point placed (click): the hold drops unless the persistent (second
-        # point in a linear caliper) mode is armed — owned by the controller.
-        self._magnifier_controller.notify_point_placed()
-        ev.accept()
-        qt_double = bool(ev.double())
-        screen_point = self._event_screen_point(ev)
-        repeat_click = self._is_repeat_click(screen_point, qt_double=qt_double)
-
-        if self.contour_state.freehand_recording and (
-            self.contour_state.area_tool_mode == "freehand" or self.contour_state.freehand_open_arc
-        ):
-            # A repeat click in place is the finish gesture. Otherwise an
-            # open-arc trace also lets a plain click drop a single node.
-            self.contour_state.remember_click(screen_point)
-            if repeat_click and len(self.contour_state.freehand_points) >= _CONTOUR_MIN_POINTS_TO_CLOSE:
-                self._finish_active_freehand_contour()
-                return True
-            if self.contour_state.freehand_open_arc:
-                point = self._view.mapSceneToView(ev.scenePos())
-                view_point = (float(point.x()), float(point.y()))
-                if (
-                    not self.contour_state.freehand_points
-                    or self._distance(self.contour_state.freehand_points[-1], view_point)
-                    > _CONTOUR_MIN_POINT_SPACING_PX
-                ):
-                    self.contour_state.freehand_points.append(view_point)
-                    self._update_freehand_preview()
-            return True
-
-        point = self._view.mapSceneToView(ev.scenePos())
-        view_point = (float(point.x()), float(point.y()))
-        placed_points = self.contour_state.active_arc_points if self.contour_state.stage == "polygon" else None
-
-        if placed_points is not None:
-            if self._is_close_first_point_click(screen_point):
-                # Click on the first point closes the polygon (no duplicate point).
-                self.finish_contour()
-                return True
-            if repeat_click and len(placed_points) >= _CONTOUR_MIN_POINTS_TO_CLOSE:
-                # Deliberate double-click in one spot: finish, do not add the
-                # duplicate point that Qt folded into this event.
-                self.finish_contour()
-                return True
-            if self._is_duplicate_point(view_point, screen_point):
-                # Same spot twice — keep the polygon clean, but remember the
-                # click so a following one still counts as a finish gesture.
-                self.contour_state.remember_click(screen_point)
-                return True
-            if len(placed_points) == 0:
-                self.contour_state.first_point_screen = screen_point
-            self.contour_state.last_point_screen = screen_point
-            self.contour_state.remember_click(screen_point)
-            self.handle_contour_click(view_point)
-            return True
-
-        # Landmark stages (LV/LA contour: MA septal → MA lateral → apex → arc).
-        # Only a double-click *in one spot* finishes; a Qt "double" that lands
-        # elsewhere is the next landmark placed quickly.
-        if repeat_click:
-            self.finish_contour()
-            return True
-        self.contour_state.remember_click(screen_point)
-        self.handle_contour_click(view_point)
-        return True
+        """Qt-level dispatch: right-click undoes, left-click routes by stage."""
+        return handle_contour_mouse_click(self, ev)
 
     def _is_duplicate_point(
         self,
@@ -3570,15 +3418,7 @@ class ViewerWidget(QWidget):
         screen_point: tuple[float, float] | None,
     ) -> bool:
         """True when the click repeats the previous point (trembling hand)."""
-        if not self.contour_state.active_arc_points:
-            return False
-        last = self.contour_state.active_arc_points[-1]
-        if math.hypot(view_point[0] - last[0], view_point[1] - last[1]) <= _CONTOUR_MIN_POINT_SPACING_PX:
-            return True
-        if screen_point is None or self.contour_state.last_point_screen is None:
-            return False
-        previous = self.contour_state.last_point_screen
-        return math.hypot(screen_point[0] - previous[0], screen_point[1] - previous[1]) <= _CONTOUR_MIN_POINT_SPACING_PX
+        return is_duplicate_point(self, view_point, screen_point)
 
     def _undo_last_contour_point(self) -> bool:
         """Remove the most recently placed point of the active contour."""
