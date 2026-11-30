@@ -195,6 +195,12 @@ from echo_personal_tool.presentation.viewer.drag_paint import (
     drag_contour_point,
     flush_drag_paint,
 )
+from echo_personal_tool.presentation.viewer.drag_release import (
+    handle_contour_drag_release,
+    handle_contour_drag_release_from_global,
+    handle_contour_zone_drag,
+    handle_contour_zone_release,
+)
 from echo_personal_tool.presentation.viewer.drag_session import (
     clear_drag_session,
     locked_drag_weights,
@@ -2471,49 +2477,16 @@ class ViewerWidget(QWidget):
         return handle_contour_zone_press(self, ev)
 
     def _handle_contour_zone_drag(self, ev) -> bool:
-        if not self._zone_drag_active or self._drag_session is None:
-            return False
-        if ev.button() != Qt.MouseButton.LeftButton:
-            return False
-        return True
+        return handle_contour_zone_drag(self, ev)
 
     def _handle_contour_drag_release(self, ev) -> bool:
-        if self._drag_session is None:
-            return False
-        if ev.button() != Qt.MouseButton.LeftButton:
-            return False
-        cursor = self._map_view_event(ev)
-        if cursor is None:
-            self._cancel_contour_drag()
-            return True
-        contour_index, _, _, grab_index, _ = self._drag_session
-        self._finalize_contour_point_drag(
-            contour_index,
-            grab_index,
-            cursor[0],
-            cursor[1],
-        )
-        return True
+        return handle_contour_drag_release(self, ev)
 
     def _handle_contour_drag_release_from_global(self, global_pos) -> None:
-        if self._drag_session is None:
-            return
-        cursor = self._cursor_from_global(global_pos)
-        if cursor is None:
-            self._cancel_contour_drag()
-            return
-        contour_index, _, _, grab_index, _ = self._drag_session
-        self._finalize_contour_point_drag(
-            contour_index,
-            grab_index,
-            cursor[0],
-            cursor[1],
-        )
+        handle_contour_drag_release_from_global(self, global_pos)
 
     def _handle_contour_zone_release(self, ev) -> bool:
-        if not self._zone_drag_active or self._drag_session is None:
-            return False
-        return self._handle_contour_drag_release(ev)
+        return handle_contour_zone_release(self, ev)
 
     def _apply_rbf_drag_step(
         self,
