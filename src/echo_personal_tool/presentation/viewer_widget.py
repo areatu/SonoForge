@@ -291,6 +291,7 @@ from echo_personal_tool.presentation.viewer.loupe_key_relay import (
     update_loupe_key_relay_focus,
 )
 from echo_personal_tool.presentation.viewer.magnifier_controller import MagnifierController
+from echo_personal_tool.presentation.viewer.measurement_state import initialize_measurement_state
 from echo_personal_tool.presentation.viewer.mmode_controller import (
     MModeCalibrationKind,
     MModeController,
@@ -471,6 +472,23 @@ class ViewerWidget(QWidget):
     _calibration_press_controller: CalibrationPressController
     _vessel_tools_controller: VesselToolsController
     _export_controller: ExportController
+
+    #: Measurement/undo slots initialised in
+    #: ``viewer.measurement_state.initialize_measurement_state``.
+    _stored_linear_measurements: dict[tuple[str, int], LinearMeasurement]
+    _persistent_linear_graphics: list[tuple[pg.PlotDataItem, pg.ScatterPlotItem]]
+    _active_caliper_label_item: pg.TextItem | None
+    _persistent_caliper_label_items: list[pg.TextItem]
+    _caliper_sequence: list[str]
+    _caliper_sequence_size: int
+    _last_caliper_sequence_labels: tuple[str, ...]
+    _undo_redo: UndoRedoManager
+    _caliper_drag_active: bool
+    _caliper_drag_key: tuple[str, int] | None
+    _caliper_drag_node: int | None
+    _caliper_drag_original: LinearMeasurement | None
+    _caliper_drag_persistent_items: list | None
+    _selected_caliper_key: tuple[str, int] | None
 
     def __init__(self, parent: QWidget | None = None, *, loop_controls: bool = True) -> None:
         super().__init__(parent)
@@ -777,24 +795,7 @@ class ViewerWidget(QWidget):
         self._graphics.setFocusPolicy(Qt.FocusPolicy.WheelFocus)
 
     def _initialize_measurement_state(self) -> None:
-        """Initialize per-viewer measurement and undo state outside the long constructor."""
-        self._stored_linear_measurements: dict[tuple[str, int], LinearMeasurement] = {}
-        self._persistent_linear_graphics: list[tuple[pg.PlotDataItem, pg.ScatterPlotItem]] = []
-        self._active_caliper_label_item: pg.TextItem | None = None
-        self._persistent_caliper_label_items: list[pg.TextItem] = []
-        self._caliper_sequence: list[str] = []
-        self._caliper_sequence_size = 0
-        #: Labels of the last started sequence.  The completion signal carries
-        #: no payload, and the window has to know whether the finished chain
-        #: was the LV diastole or the general organ-volume triplet.
-        self._last_caliper_sequence_labels: tuple[str, ...] = ()
-        self._undo_redo: UndoRedoManager = UndoRedoManager()
-        self._caliper_drag_active: bool = False
-        self._caliper_drag_key: tuple[str, int] | None = None
-        self._caliper_drag_node: int | None = None
-        self._caliper_drag_original: LinearMeasurement | None = None
-        self._caliper_drag_persistent_items: list | None = None
-        self._selected_caliper_key: tuple[str, int] | None = None
+        initialize_measurement_state(self)
 
     def _on_scene_mouse_moved(self, scene_pos) -> None:
         handle_scene_mouse_moved(self, scene_pos)
