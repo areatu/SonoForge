@@ -11,11 +11,16 @@ domain fit/resample helpers run for real.
 from __future__ import annotations
 
 from types import SimpleNamespace
+from types import SimpleNamespace as _NS
 
 import pytest
 
 from echo_personal_tool.domain.models import Contour
-from echo_personal_tool.presentation.viewer.contour_finish import finish_manual_contour
+from echo_personal_tool.presentation.viewer.contour_finish import (
+    DEFAULT_NODE_COUNT,
+    finish_contour,
+    finish_manual_contour,
+)
 
 SEPTAL = (50.0, 60.0)
 LATERAL = (150.0, 60.0)
@@ -472,3 +477,103 @@ def test_the_open_arc_defaults_to_the_ed_phase(freehand: FreehandFakeViewer) -> 
     freehand.contour_state.active_chamber = "LV"
     finish_freehand_open_arc(freehand)
     assert freehand.completed[0].phase == "ED"
+
+
+class FinishDispatchViewer:
+    """Fake for the finish_contour stage dispatch (seam 46)."""
+
+    def __init__(self, *, phase: str | None = "ED") -> None:
+        self.contour_state = _NS(
+            mode_active=True,
+            stage="arc",
+            active_mitral_annulus=(SEPTAL, LATERAL),
+            active_arc_points=[(100.0, 150.0), (100.0, 160.0)],
+            active_phase=phase,
+            active_view="A4C",
+            active_chamber="LV",
+        )
+        self._active_contour_item = object()
+        self.contour_completed = _NS(emit=lambda c: self.completed.append(c))
+        self.completed: list[Contour] = []
+        self.cleared = 0
+        self.set_domain: list[Contour] = []
+        self.freehand_finished = 0
+        self.closed_finished = 0
+
+    def _contour_frame_index(self) -> int:
+        return 5
+
+    def _clear_active_contour_drawing(self) -> None:
+        self.cleared += 1
+
+    def set_contour_from_domain(self, contour: Contour) -> None:
+        self.set_domain.append(contour)
+
+    def _finish_freehand_open_arc(self) -> bool:
+        self.freehand_finished += 1
+        return True
+
+    def _finish_closed_contour(self) -> bool:
+        self.closed_finished += 1
+        return True
+
+
+def test_the_trace_stage_dispatches_to_the_freehand_finish() -> None:
+    owner = FinishDispatchViewer()
+    owner.contour_state.stage = "trace"
+    assert finish_contour(owner) is True
+    assert owner.freehand_finished == 1
+    assert owner.set_domain == []
+
+
+def test_the_polygon_stage_dispatches_to_the_closed_finish() -> None:
+    owner = FinishDispatchViewer()
+    owner.contour_state.stage = "polygon"
+    assert finish_contour(owner) is True
+    assert owner.closed_finished == 1
+
+
+def test_a_finish_needs_an_active_draw_and_an_item() -> None:
+    owner = FinishDispatchViewer()
+    owner.contour_state.mode_active = False
+    assert finish_contour(owner) is False
+    owner.contour_state.mode_active = True
+    owner._active_contour_item = None
+    assert finish_contour(owner) is False
+
+
+def test_the_arc_stage_needs_the_annulus_and_a_point() -> None:
+    owner = FinishDispatchViewer()
+    owner.contour_state.active_mitral_annulus = None
+    assert finish_contour(owner) is False
+    owner.contour_state.active_mitral_annulus = (SEPTAL, LATERAL)
+    owner.contour_state.active_arc_points = []
+    assert finish_contour(owner) is False
+
+
+def test_the_arc_stage_resamples_and_commits_the_contour() -> None:
+    owner = FinishDispatchViewer()
+    assert finish_contour(owner) is True
+    (contour,) = owner.set_domain
+    assert contour.num_nodes == DEFAULT_NODE_COUNT
+    assert len(contour.points) == DEFAULT_NODE_COUNT
+    assert contour.mitral_annulus == (SEPTAL, LATERAL)
+    assert contour.apex_landmark == (100.0, 150.0)  # first placed arc node
+    assert contour.phase == "ED" and contour.view == "A4C" and contour.chamber == "LV"
+    assert contour.frame_index == 5
+    assert owner.cleared == 1
+    assert owner.completed == [contour]
+
+
+def test_a_missing_phase_falls_back_to_the_generic_one() -> None:
+    owner = FinishDispatchViewer(phase=None)
+    assert finish_contour(owner) is True
+    assert owner.set_domain[0].phase == "GEN"
+
+
+def test_the_resampled_arc_runs_from_the_septal_to_the_lateral_anchor() -> None:
+    owner = FinishDispatchViewer()
+    finish_contour(owner)
+    contour = owner.set_domain[0]
+    assert contour.points[0] == pytest.approx(SEPTAL, abs=1.0)
+    assert contour.points[-1] == pytest.approx(LATERAL, abs=1.0)

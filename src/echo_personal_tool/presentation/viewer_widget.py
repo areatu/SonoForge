@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import math
 import os
-import time
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
@@ -79,11 +78,6 @@ from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_
 from echo_personal_tool.domain.services.mbs_lite_service import (
     fit_contour_from_landmarks,
 )
-from echo_personal_tool.domain.services.mmode_extractor import extract_mmode_column
-from echo_personal_tool.imaging.display import (
-    to_display_rgb,
-    to_grayscale_array,
-)
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
 from echo_personal_tool.presentation.calibration_snap import snap_y_to_nearest_tick
@@ -129,15 +123,17 @@ from echo_personal_tool.presentation.viewer.context import (
     ViewerContext,
     sync_viewer_context,
 )
-from echo_personal_tool.presentation.viewer.contour_finish import (
-    MIN_POINT_SPACING_PX as _CONTOUR_MIN_POINT_SPACING_PX,
-)
-from echo_personal_tool.presentation.viewer.contour_finish import (
-    MIN_POINTS_TO_CLOSE as _CONTOUR_MIN_POINTS_TO_CLOSE,
+from echo_personal_tool.presentation.viewer.contour_click import (
+    handle_contour_click,
+    handle_contour_mouse_click,
+    is_close_first_point_click,
+    is_duplicate_point,
+    is_repeat_click,
 )
 from echo_personal_tool.presentation.viewer.contour_finish import (
     dedupe_closed_polygon,
     finish_closed_contour,
+    finish_contour,
     finish_freehand_contour,
     finish_freehand_open_arc,
     finish_manual_contour,
@@ -147,6 +143,7 @@ from echo_personal_tool.presentation.viewer.contour_refine import (
     on_optical_flow_refined,
     refine_active_open_contour,
 )
+from echo_personal_tool.presentation.viewer.contour_render import create_contour_render
 from echo_personal_tool.presentation.viewer.contour_snap import (
     apply_magnetic_snap_to_contour,
     auto_snap_new_contour,
@@ -183,6 +180,7 @@ from echo_personal_tool.presentation.viewer.drawing_preview import (
 )
 from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardial_contours
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
+from echo_personal_tool.presentation.viewer.frame_display import show_frame, show_frame_fast
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.frame_overlays import refresh_frame_overlays
 from echo_personal_tool.presentation.viewer.ghost_overlay import render_ghost_overlay
@@ -263,12 +261,13 @@ from echo_personal_tool.presentation.viewer.overlay_labels import (
     position_view_badge,
 )
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
-from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
+from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool
 from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
+from echo_personal_tool.presentation.viewer.transport_state import set_transport_state
 from echo_personal_tool.presentation.viewer.user_preferences import (
     _results_overlay_style,
     apply_user_preferences,
@@ -342,12 +341,6 @@ _MAGNETIC_RELEASE_MAX_RADIAL_PX = 15.0
 # Qt flags a double-click by time alone, ignoring distance; a fast second point
 # used to close the contour. The gesture is recognised here with its own spatial
 # condition, so a click that is not a deliberate finish still adds a point.
-#: Max time between two clicks of a deliberate finish double-click.
-_CONTOUR_FINISH_MAX_INTERVAL_MS = 400.0
-#: Max on-screen distance between the two clicks of a finish double-click.
-_CONTOUR_FINISH_MAX_SCREEN_PX = 12.0
-#: Clicking this close to the first point closes the polygon instead of adding.
-_CONTOUR_CLOSE_FIRST_POINT_PX = 16.0
 #: A polygon needs at least this many points before any gesture can close it.
 #: Clicks closer than this (image px) to the previous point are ignored, so a
 #: trembling hand cannot create zero-length edges that break the area math.
@@ -1399,77 +1392,7 @@ class ViewerWidget(QWidget):
     @_prof
     def show_frame(self, pixels: np.ndarray) -> None:
         """Render a 2D grayscale (H, W) or color BGR (H, W, 3) array."""
-        self._vessel_sensitivity.hide()
-        frame = np.asarray(pixels)
-        frame = self._phi_filter.apply(frame, self._phi_mask_source_path())
-        media_format = (
-            self._current_state.instance.media_format
-            if self._current_state is not None and self._current_state.instance is not None
-            else None
-        )
-        # Cache display mode per INSTANCE (file), not per frame.
-        instance_uid = None
-        if self._current_state is not None and self._current_state.instance is not None:
-            instance_uid = self._current_state.instance.sop_instance_uid
-        instance_key = instance_uid or id(frame)
-        if self._pixel_pool.frame_confirms_color(instance_key, frame):
-            self._is_color_frame, self._window_level_enabled = True, False
-            self._pixel_pool.display_mode_key = instance_key
-        elif self._pixel_pool.display_mode_key != instance_key:
-            self._is_color_frame, self._window_level_enabled = self._pixel_pool.resolve_display_mode(frame)
-            self._pixel_pool.display_mode_key = instance_key
-            # Invalidate cached levels when switching to a new file/instance
-            self.display.invalidate_cached_levels()
-        channel_order = "rgb" if media_format == "dicom" else "bgr"
-        self._current_frame = to_grayscale_array(frame)
-        if self._despeckle_enabled:
-            from echo_personal_tool.imaging.display import despeckle_frame
-
-            self._current_frame = despeckle_frame(self._current_frame)
-
-        if self._color_display_active:
-            self._color_source_rgb = to_display_rgb(frame, channel_order=channel_order)
-            self._image_item.setImage(self._color_source_rgb, autoLevels=False)
-            if self._window_level_enabled:
-                self.display.update_levels()
-            else:
-                self._image_item.setLevels((0, 255))
-        else:
-            self._color_source_rgb = None
-            gray = self._current_frame
-            self._image_item.setImage(gray, autoLevels=False)
-            if self._window_level_enabled:
-                self.display.update_levels()
-            else:
-                vmin = float(gray.min()) if gray.size else 0.0
-                vmax = float(gray.max()) if gray.size else 255.0
-                if vmin == vmax:
-                    vmax = vmin + 1.0
-                self._image_item.setLevels((vmin, vmax))
-            new_path = (
-                Path(self._current_state.instance.path)
-                if self._current_state and self._current_state.instance and self._current_state.instance.path
-                else None
-            )
-            self.display.set_current_path(new_path)
-        self.display.set_enabled(self._window_level_enabled)
-        if self._current_frame is not None:
-            height, width = self._current_frame.shape[:2]
-            self._view.setRange(xRange=(0, width), yRange=(0, height), padding=0)
-            self._refresh_frame_panel_layout()
-            self.doppler.configure_axis_for_frame()
-            self._invalidate_edge_map_cache()
-            if self.mmode.line_item is not None and self.mmode.line_item.is_complete:
-                start, end = self.mmode.line_item.get_endpoints()
-                # Convert view coords (invertY=True) to image coords (Y=0 at top)
-                h = self._current_frame.shape[0]
-                start_img = (start[0], h - start[1])
-                end_img = (end[0], h - end[1])
-                col = extract_mmode_column(self._current_frame, start_img, end_img, num_samples=256)
-                frame_idx = self._current_state.current_frame_index if self._current_state else 0
-                self.mmode_column_ready.emit(col, frame_idx)
-        self._update_debug_overlay()
-        self.zoom.apply_mode()
+        show_frame(self, pixels)
 
     def cycle_zoom_mode(self) -> None:
         self.zoom.cycle_mode()
@@ -1489,69 +1412,7 @@ class ViewerWidget(QWidget):
     @_prof
     def show_frame_fast(self, pixels: np.ndarray) -> None:
         """Fast render for playback: skip layout/doppler/panel detection."""
-        frame = np.asarray(pixels)
-        frame = self._phi_filter.apply(frame, self._phi_mask_source_path())
-        media_format = (
-            self._current_state.instance.media_format
-            if self._current_state is not None and self._current_state.instance is not None
-            else None
-        )
-        # Cache display mode per INSTANCE (file), not per frame.
-        # Using id(frame) caused re-detection every frame → color/grayscale flickering.
-        instance_uid = None
-        if self._current_state is not None and self._current_state.instance is not None:
-            instance_uid = self._current_state.instance.sop_instance_uid
-        instance_key = instance_uid or id(frame)
-        if self._pixel_pool.frame_confirms_color(instance_key, frame):
-            self._is_color_frame, self._window_level_enabled = True, False
-            self._pixel_pool.display_mode_key = instance_key
-        elif self._pixel_pool.display_mode_key != instance_key:
-            self._is_color_frame, self._window_level_enabled = self._pixel_pool.resolve_display_mode(frame)
-            self._pixel_pool.display_mode_key = instance_key
-            # Invalidate cached levels when switching to a new file
-            self.display.invalidate_cached_levels()
-        channel_order = "rgb" if media_format == "dicom" else "bgr"
-
-        # _cached_levels_key belongs to the display owner: stamping it per frame
-        # made the W/L cache permanently fresh or stale (two key orders disagreed).
-        # No cache keyed on the frame's memory address either: decoded/PHI-masked
-        # frames are temporaries, so recycled addresses false-hit.
-        if self._color_display_active:
-            self._color_source_rgb = to_display_rgb(frame, channel_order=channel_order)
-            self._current_frame = to_grayscale_array(frame)
-            self._image_item.setImage(self._color_source_rgb, autoLevels=False)
-            if self._window_level_enabled:
-                self.display.update_levels()
-            else:
-                self._image_item.setLevels((0, 255))
-        else:
-            self._color_source_rgb = None
-            self._current_frame = fast_grayscale(frame, channel_order)
-            if self._despeckle_enabled:
-                from echo_personal_tool.imaging.display import despeckle_frame
-
-                self._current_frame = despeckle_frame(self._current_frame)
-            if self._window_level_enabled:
-                # W/L path: the display owner will call setImage with the LUT result.
-                # Skip redundant 1st setImage to avoid double GPU texture upload.
-                self.display.update_levels()
-            else:
-                self._image_item.setImage(self._current_frame, autoLevels=False)
-                vmin = float(self._current_frame.min()) if self._current_frame.size else 0.0
-                vmax = float(self._current_frame.max()) if self._current_frame.size else 255.0
-                if vmin == vmax:
-                    vmax = vmin + 1.0
-                self._image_item.setLevels((vmin, vmax))
-        self.display.sync_external_enabled()
-        if self._current_frame is not None and self.mmode.line_item is not None and self.mmode.line_item.is_complete:
-            start, end = self.mmode.line_item.get_endpoints()
-            # Convert view coords (invertY=True) to image coords (Y=0 at top)
-            h = self._current_frame.shape[0]
-            start_img = (start[0], h - start[1])
-            end_img = (end[0], h - end[1])
-            col = extract_mmode_column(self._current_frame, start_img, end_img, num_samples=256)
-            frame_idx = self._current_state.current_frame_index if self._current_state else 0
-            self.mmode_column_ready.emit(col, frame_idx)
+        show_frame_fast(self, pixels)
 
     @_prof
     def refresh_after_scroll(self) -> None:
@@ -1602,31 +1463,14 @@ class ViewerWidget(QWidget):
         frame_time_ms: float | None,
         is_playing: bool,
     ) -> None:
-        """Update only the transport widgets (slider, counters, play button).
-
-        Used by the Multiview panes, which drive frames through their own loader
-        instead of a ``ViewerState``.  No measurement or contour state is
-        touched, so a pane never inherits the annotations of another clip.
-        """
-        try:
-            total = max(0, int(total_frames))
-            target = min(max(0, int(frame_index)), max(0, total - 1))
-            self.transport.apply_frame_time(
-                frame_index=frame_index,
-                total_frames=total,
-                frame_time_ms=frame_time_ms,
-                is_playing=is_playing,
-            )
-            self._phase_annotation.set_total_frames(total)
-            self._phase_annotation.set_current_frame(target)
-            loop = self.findChild(LoopControls)
-            if loop is not None:
-                loop.set_total_frames(total)
-                loop.set_current_frame(target)
-            self._phase_annotation.update_caption(frame=target)
-        except RuntimeError:
-            # Widget already destroyed during window teardown.
-            return
+        """Update only the transport widgets (slider, counters, play button)."""
+        set_transport_state(
+            self,
+            frame_index=frame_index,
+            total_frames=total_frames,
+            frame_time_ms=frame_time_ms,
+            is_playing=is_playing,
+        )
 
     def current_state(self) -> ViewerState | None:
         """The state last passed to :meth:`set_state`; ``None`` before the first one."""
@@ -2196,57 +2040,8 @@ class ViewerWidget(QWidget):
         self._render_contours_for_current_frame()
 
     def handle_contour_click(self, point: tuple[float, float]) -> bool:
-        if not self.contour_state.mode_active or self._active_contour_item is None:
-            return False
-
-        click = (float(point[0]), float(point[1]))
-        if self.contour_state.stage == "ma_septal":
-            self.contour_state.active_mitral_septal = click
-            self.contour_state.stage = "ma_lateral"
-        elif self.contour_state.stage == "ma_lateral":
-            if self.contour_state.active_mitral_septal is None:
-                return False
-            self.contour_state.active_mitral_annulus = (self.contour_state.active_mitral_septal, click)
-            self._show_active_ma_chord()
-            self.contour_state.stage = "apex"
-        elif self.contour_state.stage == "apex":
-            self.contour_state.active_apex_landmark = click
-            self._update_active_contour_item()
-            if self.contour_state.mode_kind == "model":
-                finished = self._finish_model_contour(apex=click)
-            else:
-                finished = self._finish_manual_contour(apex=click)
-            if not finished:
-                self.contour_state.stage = "apex"
-            return True
-        elif self.contour_state.stage == "arc":
-            self.contour_state.active_arc_points.append(click)
-        elif self.contour_state.stage == "polygon":
-            self.contour_state.active_arc_points.append(click)
-            if (
-                self._magnetic_snap_enabled
-                and not self._is_unassisted_freehand_trace()
-                and len(self.contour_state.active_arc_points) >= 5
-            ):
-                edge_map = self.get_edge_map()
-                if edge_map is not None:
-                    from echo_personal_tool.domain.services.contour_edge_snap import (
-                        outward_normal_at_index_closed,
-                        snap_magnetic_point,
-                    )
-
-                    idx = len(self.contour_state.active_arc_points) - 1
-                    normal = outward_normal_at_index_closed(self.contour_state.active_arc_points, idx)
-                    snapped = snap_magnetic_point(
-                        edge_map,
-                        self.contour_state.active_arc_points[idx][0],
-                        self.contour_state.active_arc_points[idx][1],
-                        normal,
-                    )
-                    if snapped is not None:
-                        self.contour_state.active_arc_points[idx] = snapped
-        self._update_active_contour_item()
-        return True
+        """Route a view-space click by the armed drawing stage."""
+        return handle_contour_click(self, point)
 
     def _finish_model_contour(self, *, apex: tuple[float, float]) -> bool:
         if self.contour_state.active_mitral_annulus is None:
@@ -2306,37 +2101,8 @@ class ViewerWidget(QWidget):
         on_optical_flow_refined(self, contour_index, refined_points)
 
     def finish_contour(self) -> bool:
-        if not self.contour_state.mode_active or self._active_contour_item is None:
-            return False
-        if self.contour_state.stage == "trace":
-            return self._finish_freehand_open_arc()
-        if self.contour_state.stage == "polygon":
-            return self._finish_closed_contour()
-        if (
-            self.contour_state.stage != "arc"
-            or self.contour_state.active_mitral_annulus is None
-            or len(self.contour_state.active_arc_points) < 1
-        ):
-            return False
-
-        septal, lateral = self.contour_state.active_mitral_annulus
-        raw_arc = [septal, *self.contour_state.active_arc_points, lateral]
-        resampled = resample_open_arc(raw_arc, num_nodes=DEFAULT_NODE_COUNT)
-        apex_landmark = self.contour_state.active_arc_points[0] if self.contour_state.active_arc_points else None
-        contour = Contour(
-            phase=self.contour_state.active_phase or "GEN",
-            view=self.contour_state.active_view,
-            chamber=self.contour_state.active_chamber,
-            mitral_annulus=self.contour_state.active_mitral_annulus,
-            apex_landmark=apex_landmark,
-            points=resampled,
-            num_nodes=DEFAULT_NODE_COUNT,
-            frame_index=self._contour_frame_index(),
-        )
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        self.contour_completed.emit(contour)
-        return True
+        """Finish the active draw by stage: trace, polygon or landmark arc."""
+        return finish_contour(self)
 
     @staticmethod
     def _dedupe_closed_polygon(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -2746,34 +2512,12 @@ class ViewerWidget(QWidget):
         *,
         qt_double: bool,
     ) -> bool:
-        """True when this click lands on the previous one (a real double-click).
-
-        Qt's ``double()`` flag is time-only, so it also fires when the user
-        clicks two *different* contour points quickly. Requiring the clicks to
-        be within :data:`_CONTOUR_FINISH_MAX_SCREEN_PX` of each other is what
-        separates "close the contour" from "next point, fast".
-        """
-        previous = self.contour_state.last_click_screen
-        previous_ms = self.contour_state.last_click_ms
-        if previous is None or previous_ms is None or screen_point is None:
-            # Without a reference click the gesture cannot be verified — never
-            # close a contour on a guess.
-            return False
-        elapsed = (time.monotonic() * 1000.0) - previous_ms
-        if elapsed > _CONTOUR_FINISH_MAX_INTERVAL_MS:
-            return False
-        distance = math.hypot(screen_point[0] - previous[0], screen_point[1] - previous[1])
-        return distance <= _CONTOUR_FINISH_MAX_SCREEN_PX
+        """True when this click lands on the previous one (a real double-click)."""
+        return is_repeat_click(self, screen_point, qt_double=qt_double)
 
     def _is_close_first_point_click(self, screen_point: tuple[float, float] | None) -> bool:
         """True when the click lands on the first polygon point (click-to-close)."""
-        if screen_point is None or self.contour_state.first_point_screen is None:
-            return False
-        if len(self.contour_state.active_arc_points) < _CONTOUR_MIN_POINTS_TO_CLOSE:
-            return False
-        first = self.contour_state.first_point_screen
-        distance = math.hypot(screen_point[0] - first[0], screen_point[1] - first[1])
-        return distance <= _CONTOUR_CLOSE_FIRST_POINT_PX
+        return is_close_first_point_click(self, screen_point)
 
     def _set_contour_nodes_pickable(self, enabled: bool) -> None:
         buttons = Qt.MouseButton.LeftButton if enabled else Qt.MouseButton.NoButton
@@ -2786,31 +2530,7 @@ class ViewerWidget(QWidget):
         contour: Contour,
         contour_index: int,
     ) -> tuple[pg.PlotDataItem, pg.PlotDataItem | None, list[_ContourNodeItem]]:
-        pen = self._contour_pen_for(contour)
-        line_item = pg.PlotDataItem(pen=pen)
-        line_item.setZValue(20)
-        x_values, y_values = self._contour_xy(contour, closed=not contour.is_open_arc)
-        line_item.setData(x_values, y_values)
-        self._view.addItem(line_item)
-
-        ma_item: pg.PlotDataItem | None = None
-        if contour.is_open_arc and contour.mitral_annulus is not None:
-            septal, lateral = contour.mitral_annulus
-            ma_item = pg.PlotDataItem(pen=self._contour_pen_ma)
-            ma_item.setZValue(19)
-            ma_item.setData([septal[0], lateral[0]], [septal[1], lateral[1]])
-            self._view.addItem(ma_item)
-
-        # Simpson visualization for confirmed LV contours
-        if contour.chamber.upper() == "LV" and contour.is_open_arc and not contour.review_pending:
-            self._append_simpson_lines(contour)
-
-        node_items: list[_ContourNodeItem] = []
-        for point_index, point in enumerate(contour.points):
-            node = _ContourNodeItem(self, contour_index, point_index, point, pen)
-            self._view.addItem(node)
-            node_items.append(node)
-        return line_item, ma_item, node_items
+        return create_contour_render(self, contour, contour_index)
 
     def _append_simpson_lines(self, contour: Contour) -> None:
         append_simpson_lines(self, contour)
@@ -3486,83 +3206,8 @@ class ViewerWidget(QWidget):
         return spacing
 
     def _handle_contour_mouse_click(self, ev) -> bool:
-        if not self.contour_state.mode_active:
-            return False
-
-        if ev.button() == Qt.MouseButton.RightButton:
-            # Right-click = undo the last point instead of losing the whole contour.
-            if self._undo_last_contour_point():
-                ev.accept()
-                return True
-            return False
-
-        if ev.button() != Qt.MouseButton.LeftButton:
-            return False
-
-        # Point placed (click): the hold drops unless the persistent (second
-        # point in a linear caliper) mode is armed — owned by the controller.
-        self._magnifier_controller.notify_point_placed()
-        ev.accept()
-        qt_double = bool(ev.double())
-        screen_point = self._event_screen_point(ev)
-        repeat_click = self._is_repeat_click(screen_point, qt_double=qt_double)
-
-        if self.contour_state.freehand_recording and (
-            self.contour_state.area_tool_mode == "freehand" or self.contour_state.freehand_open_arc
-        ):
-            # A repeat click in place is the finish gesture. Otherwise an
-            # open-arc trace also lets a plain click drop a single node.
-            self.contour_state.remember_click(screen_point)
-            if repeat_click and len(self.contour_state.freehand_points) >= _CONTOUR_MIN_POINTS_TO_CLOSE:
-                self._finish_active_freehand_contour()
-                return True
-            if self.contour_state.freehand_open_arc:
-                point = self._view.mapSceneToView(ev.scenePos())
-                view_point = (float(point.x()), float(point.y()))
-                if (
-                    not self.contour_state.freehand_points
-                    or self._distance(self.contour_state.freehand_points[-1], view_point)
-                    > _CONTOUR_MIN_POINT_SPACING_PX
-                ):
-                    self.contour_state.freehand_points.append(view_point)
-                    self._update_freehand_preview()
-            return True
-
-        point = self._view.mapSceneToView(ev.scenePos())
-        view_point = (float(point.x()), float(point.y()))
-        placed_points = self.contour_state.active_arc_points if self.contour_state.stage == "polygon" else None
-
-        if placed_points is not None:
-            if self._is_close_first_point_click(screen_point):
-                # Click on the first point closes the polygon (no duplicate point).
-                self.finish_contour()
-                return True
-            if repeat_click and len(placed_points) >= _CONTOUR_MIN_POINTS_TO_CLOSE:
-                # Deliberate double-click in one spot: finish, do not add the
-                # duplicate point that Qt folded into this event.
-                self.finish_contour()
-                return True
-            if self._is_duplicate_point(view_point, screen_point):
-                # Same spot twice — keep the polygon clean, but remember the
-                # click so a following one still counts as a finish gesture.
-                self.contour_state.remember_click(screen_point)
-                return True
-            if len(placed_points) == 0:
-                self.contour_state.first_point_screen = screen_point
-            self.contour_state.last_point_screen = screen_point
-            self.contour_state.remember_click(screen_point)
-            self.handle_contour_click(view_point)
-            return True
-
-        # Landmark stages (LV/LA contour: MA septal → MA lateral → apex → arc).
-        # Only a double-click *in one spot* finishes; a Qt "double" that lands
-        # elsewhere is the next landmark placed quickly.
-        if repeat_click:
-            self.finish_contour()
-            return True
-        self.contour_state.remember_click(screen_point)
-        self.handle_contour_click(view_point)
-        return True
+        """Qt-level dispatch: right-click undoes, left-click routes by stage."""
+        return handle_contour_mouse_click(self, ev)
 
     def _is_duplicate_point(
         self,
@@ -3570,15 +3215,7 @@ class ViewerWidget(QWidget):
         screen_point: tuple[float, float] | None,
     ) -> bool:
         """True when the click repeats the previous point (trembling hand)."""
-        if not self.contour_state.active_arc_points:
-            return False
-        last = self.contour_state.active_arc_points[-1]
-        if math.hypot(view_point[0] - last[0], view_point[1] - last[1]) <= _CONTOUR_MIN_POINT_SPACING_PX:
-            return True
-        if screen_point is None or self.contour_state.last_point_screen is None:
-            return False
-        previous = self.contour_state.last_point_screen
-        return math.hypot(screen_point[0] - previous[0], screen_point[1] - previous[1]) <= _CONTOUR_MIN_POINT_SPACING_PX
+        return is_duplicate_point(self, view_point, screen_point)
 
     def _undo_last_contour_point(self) -> bool:
         """Remove the most recently placed point of the active contour."""
