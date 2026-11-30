@@ -199,7 +199,11 @@ from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graph
 from echo_personal_tool.presentation.viewer.frame_display import show_frame, show_frame_fast
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.frame_overlays import refresh_frame_overlays
-from echo_personal_tool.presentation.viewer.ghost_overlay import render_ghost_overlay
+from echo_personal_tool.presentation.viewer.ghost_overlay import (
+    cycle_neighbor_ghost,
+    get_fusion_result,
+    render_ghost_overlay,
+)
 from echo_personal_tool.presentation.viewer.graphics_items import (
     ContourViewBox,
     ResultsOverlayLabel,
@@ -2290,25 +2294,11 @@ class ViewerWidget(QWidget):
 
     def cycle_neighbor_ghost(self, direction: int = 1) -> None:
         """Cycle which neighbor ghost is shown."""
-        result = self._get_fusion_result()
-        if result is None or not result.neighbor_contours:
-            return
-        keys = sorted(result.neighbor_contours.keys())
-        if not keys:
-            return
-        current_pos = 0
-        if self._ghost_neighbor_index in keys:
-            current_pos = keys.index(self._ghost_neighbor_index)
-        new_pos = (current_pos + direction) % len(keys)
-        self._ghost_neighbor_index = keys[new_pos]
-        self._ghost_mode = "neighbor"
-        self._render_ghost_overlay()
+        cycle_neighbor_ghost(self, direction)
 
     def _get_fusion_result(self):
         """Get temporal fusion result from the controller (if a provider was wired)."""
-        if self._fusion_result_provider is not None:
-            return self._fusion_result_provider()
-        return None
+        return get_fusion_result(self)
 
     def _clear_ghost_overlay(self) -> None:
         for item in self._ghost_items:
