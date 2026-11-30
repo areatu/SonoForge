@@ -68,7 +68,6 @@ from echo_personal_tool.domain.services.contour_geometry import (
     rbf_influence_weights,
     resample_open_arc,
     resample_open_arc_landmarks,
-    sample_spline,
     tiered_influence_weights,
 )
 from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
@@ -139,7 +138,13 @@ from echo_personal_tool.presentation.viewer.contour_refine import (
     on_optical_flow_refined,
     refine_active_open_contour,
 )
-from echo_personal_tool.presentation.viewer.contour_render import create_contour_render
+from echo_personal_tool.presentation.viewer.contour_render import (
+    contour_xy,
+    create_contour_render,
+    rebuild_contour_pens,
+    refresh_rendered_contour_geometry,
+    refresh_rendered_contour_pens,
+)
 from echo_personal_tool.presentation.viewer.contour_snap import (
     apply_magnetic_snap_to_contour,
     auto_snap_new_contour,
@@ -1035,38 +1040,10 @@ class ViewerWidget(QWidget):
         relay_frame_selected(self, value)
 
     def _rebuild_contour_pens(self, preferences: UserPreferences) -> None:
-        manual_width = preferences.contour_pen_manual_width
-        ai_width = preferences.contour_pen_ai_width
-        simpson_width = preferences.contour_pen_simpson_width
-        self._contour_pen_manual = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.manual"], width=manual_width)
-        self._contour_pen_ai = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.auto"], width=ai_width)
-        self._contour_pen_ai_pending = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.contour.auto"], width=ai_width, style=Qt.PenStyle.DashLine
-        )
-        self._contour_pen_model = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.model"], width=simpson_width)
-        ma_width = max(1.0, manual_width * 0.5)
-        self._contour_pen_ma = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.contour.manual"], width=ma_width, style=Qt.PenStyle.DashLine
-        )
+        rebuild_contour_pens(self, preferences)
 
     def _refresh_rendered_contour_pens(self) -> None:
-        if self._active_contour_item is not None:
-            self._active_contour_item.setPen(self._contour_pen_manual)
-        if self._active_ma_chord_item is not None:
-            self._active_ma_chord_item.setPen(self._contour_pen_ma)
-        for contour_index, contour in enumerate(self.contour_state.visible):
-            if contour_index >= len(self._contour_items):
-                continue
-            pen = self._contour_pen_for(contour)
-            self._contour_items[contour_index].setPen(pen)
-            if contour_index < len(self._contour_ma_items):
-                ma_item = self._contour_ma_items[contour_index]
-                if ma_item is not None:
-                    ma_item.setPen(self._contour_pen_ma)
-            if contour_index < len(self._contour_nodes):
-                for node in self._contour_nodes[contour_index]:
-                    node.setPen(pen)
-                    node.setBrush(pg.mkBrush(pen.color()))
+        refresh_rendered_contour_pens(self)
 
     def _caliper_pen(self, color: str, *, style: Qt.PenStyle = Qt.PenStyle.SolidLine):
         return pg.mkPen(color, width=self._caliper_line_width, style=style)
@@ -2472,18 +2449,7 @@ class ViewerWidget(QWidget):
         *,
         closed: bool = False,
     ) -> tuple[list[float], list[float]]:
-        points = list(contour.points)
-        if not points:
-            return [], []
-        if is_planimeter_polygon(contour) or (contour.is_open_arc and len(points) >= 2):
-            if closed and points:
-                points = [*points, points[0]]
-            return [point[0] for point in points], [point[1] for point in points]
-        if closed and points:
-            points = sample_spline(points + [points[0]], num_samples=max(len(points) * 8, 128))
-        elif len(points) >= 3:
-            points = sample_spline(points, num_samples=max(len(points) * 8, 128))
-        return [point[0] for point in points], [point[1] for point in points]
+        return contour_xy(contour, closed=closed)
 
     def _rbf_highlight_color(self, contour: Contour) -> str:
         if contour.source == "model":
@@ -2969,26 +2935,7 @@ class ViewerWidget(QWidget):
         *,
         during_drag: bool = False,
     ) -> None:
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            return
-        if contour_index >= len(self._contour_items):
-            return
-        contour = self.contour_state.visible[contour_index]
-        closed = not contour.is_open_arc
-        if during_drag:
-            if not contour.is_open_arc and is_planimeter_polygon(contour) and contour.points:
-                closed_points = [*contour.points, contour.points[0]]
-                x_values = [point[0] for point in closed_points]
-                y_values = [point[1] for point in closed_points]
-            else:
-                x_values = [point[0] for point in contour.points]
-                y_values = [point[1] for point in contour.points]
-        else:
-            x_values, y_values = self._contour_xy(contour, closed=closed)
-        self._contour_items[contour_index].setData(x_values, y_values)
-        # Update Simpson lines if this is a confirmed LV contour
-        if not during_drag and contour.chamber.upper() == "LV" and contour.is_open_arc and not contour.review_pending:
-            self._update_simpson_lines(contour_index, contour)
+        refresh_rendered_contour_geometry(self, contour_index, during_drag=during_drag)
 
     def _resolve_contour_phase(self) -> str:
         return "ED"
