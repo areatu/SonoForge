@@ -184,6 +184,7 @@ from echo_personal_tool.presentation.view_recognition_ui import ViewRecognitionU
 from echo_personal_tool.presentation.viewer.compare_tools import start_hint
 from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget, spacing_for_points
+from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
@@ -6224,131 +6225,7 @@ class MainWindow(QMainWindow):
             self._show_status(f"Load a frame first or cancel the active tool ({shortcut_label('cancel_tool')})")
 
     def _on_contour_completed(self, contour: object) -> None:
-        if not isinstance(contour, Contour):
-            return
-        complete_archive(self._controller, self._viewer.contours())
-        chamber = contour.chamber.upper()
-        if chamber not in {"LV", "LA", "RA", "RV", "AREA", "VOL"}:
-            return
-        extra_lines: tuple[str, ...] = ()
-        if chamber in {"AREA", "VOL"}:
-            if self._viewer._comparison_state.kind in {"area", "ar_jet_area"}:
-                self._viewer._handle_area_compare_contour(contour)
-                self._sync_results_overlay(self._controller.state_manager.snapshot)
-                return
-            if self._viewer._comparison_state.kind == "stenosis_area":
-                self._viewer._handle_stenosis_area_contour(contour)
-                self._sync_results_overlay(self._controller.state_manager.snapshot)
-                return
-            spacing, calibrated = spacing_for_points(self._viewer.current_state(), contour.points)
-            from echo_personal_tool.domain.services.planimeter_formatter import (
-                format_planimeter_overlay_line,
-            )
-
-            line = format_planimeter_overlay_line(
-                contour,
-                spacing,
-                spacing_calibrated=calibrated,
-            )
-            if line:
-                self._show_status(tr("status.ready_done", line=line))
-            self._viewer._refresh_frame_overlays()
-            self._sync_results_overlay(self._controller.state_manager.snapshot)
-            return
-        if not contour.is_open_arc:
-            return
-
-        if chamber == "LV" and contour.phase.upper() == "ED":
-            mode = "mbs" if contour.source in {"model", "ai"} else "manual"
-            view = contour.view.upper()
-            es_action = MeasurementAction.MBS_SIMPSON if mode == "mbs" else MeasurementAction.MANUAL_SIMPSON
-            self._tool_panel.measure.highlight_action(es_action, view=view, phase="ES")
-            view_label = "4C" if view == "A4C" else "2C"
-            es_name = "ESV Auto" if mode == "mbs" else "LVEF Simpson ESV"
-            extra_lines = (tr("status.press_es", es_name=es_name, view_label=view_label),)
-            status = tr("status.press_es", es_name=es_name, view_label=view_label)
-            # Same chain for the volumes: after the ED contour the next click on
-            # the systolic frame starts the ES contour, so «КДО · 4-кам.» and
-            # «КСО · 4-кам.» live next to each other in Quick/Favorites (ТЗ п. 2).
-            if not self._viewer.is_protocol_active():
-                self._viewer.arm_next_contour(
-                    chamber="LV",
-                    view=view,
-                    phase="ES",
-                    model=mode == "mbs",
-                )
-                status = tr(
-                    "status.next_click_es",
-                    es_name=es_name,
-                    view_label=view_label,
-                )
-                extra_lines = (status,)
-            if self._controller.state_manager.snapshot.effective_pixel_spacing is None:
-                status += tr("status.lv_no_pixel_spacing", calibration_key=shortcut_label("calibration_toggle"))
-            self._show_status(status)
-        elif chamber == "LV" and contour.phase.upper() == "ES":
-            self._tool_panel.measure.clear_action_highlight()
-        elif chamber == "LA" and contour.phase.upper() == "ES":
-            if self._lav_bi_active and contour.view.upper() == "A4C":
-                self._tool_panel.measure.highlight_action(MeasurementAction.LAV_BI)
-                extra_lines = (
-                    *extra_lines,
-                    tr("status.lavbi_go_2c"),
-                )
-            elif contour.view.upper() == "A2C":
-                self._lav_bi_active = False
-                self._tool_panel.measure.clear_action_highlight()
-
-            spacing, spacing_calibrated = spacing_for_points(self._viewer.current_state(), contour.points)
-            from echo_personal_tool.domain.calculations.lvef_simpson import format_contour_overlay
-
-            line = format_contour_overlay(
-                contour,
-                spacing,
-                spacing_calibrated=spacing_calibrated,
-                finish_key=shortcut_label("finish_tool"),
-            )
-            self._show_status(line)
-            snapshot = self._controller.state_manager.snapshot.measurement_snapshot
-            if snapshot is not None:
-                extra_lines = (
-                    *extra_lines,
-                    *chamber_volume_status_lines(snapshot, chamber="LA", view=contour.view),
-                )
-        elif chamber == "RA" and contour.phase.upper() == "ES":
-            spacing, spacing_calibrated = spacing_for_points(self._viewer.current_state(), contour.points)
-            from echo_personal_tool.domain.calculations.lvef_simpson import format_contour_overlay
-
-            line = format_contour_overlay(
-                contour, spacing, spacing_calibrated=spacing_calibrated, finish_key=shortcut_label("finish_tool")
-            )
-            self._show_status(line)
-            snapshot = self._controller.state_manager.snapshot.measurement_snapshot
-            if snapshot is not None:
-                extra_lines = (
-                    *extra_lines,
-                    *chamber_volume_status_lines(snapshot, chamber="RA", view=contour.view),
-                )
-        elif chamber == "RV":
-            spacing, spacing_calibrated = spacing_for_points(self._viewer.current_state(), contour.points)
-            from echo_personal_tool.domain.calculations.rv_fac import format_rv_area_overlay_line
-
-            line = format_rv_area_overlay_line(contour, spacing, spacing_calibrated=spacing_calibrated)
-            self._show_status(line)
-            phase = contour.phase.upper()
-            if phase == "ED":
-                self._rv_fac_awaiting_es = True
-                self._tool_panel.measure.highlight_action(MeasurementAction.RV_FAC)
-                extra_lines = (*extra_lines, tr("status.press_fac"))
-            elif phase == "ES":
-                self._rv_fac_awaiting_es = False
-                self._tool_panel.measure.clear_action_highlight()
-                overlay_snap = self._controller.compute_overlay_snapshot(self._controller.state_manager.snapshot)
-                if overlay_snap is not None and overlay_snap.rv_fac_percent is not None:
-                    extra_lines = (*extra_lines, f"FAC: {_fmt('rv.fac', overlay_snap.rv_fac_percent, '%')} %")
-
-        self._viewer._refresh_frame_overlays(extra_lines=extra_lines)
-        self._sync_results_overlay(self._controller.state_manager.snapshot)
+        on_contour_completed(self, contour)
 
     def _on_rv_basal(self) -> None:
         if self._viewer.start_linear_caliper_for("RV basal"):
