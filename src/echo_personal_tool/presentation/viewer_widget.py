@@ -37,15 +37,13 @@ from echo_personal_tool.application.diagnostics import profiled as _prof
 from echo_personal_tool.application.dicom_io import (
     try_parse_dicom_frame_panels,
 )
-from echo_personal_tool.application.localization import tr, tr_plural
+from echo_personal_tool.application.localization import tr
 from echo_personal_tool.application.measurement_undo_redo import UndoRedoManager
 from echo_personal_tool.application.user_preferences import (
     UserPreferences,
     resolve_wl_values,
 )
 from echo_personal_tool.domain.calculations.planimeter import (
-    GENERIC_AREA_CHAMBER,
-    GENERIC_VOLUME_CHAMBER,
     is_planimeter_polygon,
 )
 from echo_personal_tool.domain.models import Contour
@@ -82,9 +80,6 @@ from echo_personal_tool.domain.services.mbs_lite_service import (
     fit_contour_from_landmarks,
 )
 from echo_personal_tool.domain.services.mmode_extractor import extract_mmode_column
-from echo_personal_tool.domain.services.planimeter_formatter import (
-    planimeter_progress_text,
-)
 from echo_personal_tool.imaging.display import (
     to_display_rgb,
     to_grayscale_array,
@@ -179,6 +174,12 @@ from echo_personal_tool.presentation.viewer.dispose import dispose_viewer_resour
 from echo_personal_tool.presentation.viewer.doppler_controller import (
     DopplerController,
     DopplerViewerPort,
+)
+from echo_personal_tool.presentation.viewer.drawing_preview import (
+    preview_open_arc_points,
+    update_active_contour_item,
+    update_freehand_preview,
+    update_planimeter_progress_label,
 )
 from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardial_contours
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
@@ -3600,11 +3601,7 @@ class ViewerWidget(QWidget):
         return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
 
     def _update_freehand_preview(self) -> None:
-        if self._active_contour_item is None or not self.contour_state.freehand_points:
-            return
-        xs = [p[0] for p in self.contour_state.freehand_points]
-        ys = [p[1] for p in self.contour_state.freehand_points]
-        self._active_contour_item.setData(xs, ys)
+        update_freehand_preview(self)
 
     def _show_active_ma_chord(self) -> None:
         if self.contour_state.active_mitral_annulus is None:
@@ -3622,87 +3619,14 @@ class ViewerWidget(QWidget):
         lateral: tuple[float, float],
         apex: tuple[float, float],
     ) -> list[tuple[float, float]]:
-        from echo_personal_tool.domain.services.mbs_lite_service import fit_contour_from_landmarks
-
-        try:
-            contour = fit_contour_from_landmarks(
-                septal=septal,
-                lateral=lateral,
-                apex=apex,
-                phase=self.contour_state.active_phase or "ED",
-                view=self.contour_state.active_view,
-                chamber=self.contour_state.active_chamber,
-            )
-        except ValueError:
-            return []
-        return list(contour.points)
+        return preview_open_arc_points(self, septal, lateral, apex)
 
     def _update_active_contour_item(self) -> None:
-        if self._active_contour_item is None:
-            return
-        markers: list[tuple[float, float]] = []
-        spline_points: list[tuple[float, float]] = []
-        if self.contour_state.stage == "ma_septal" and self.contour_state.active_mitral_septal is not None:
-            markers = [self.contour_state.active_mitral_septal]
-        elif self.contour_state.stage == "ma_lateral":
-            if self.contour_state.active_mitral_septal is not None:
-                markers = [self.contour_state.active_mitral_septal]
-        elif self.contour_state.stage == "apex" and self.contour_state.active_mitral_annulus is not None:
-            septal, lateral = self.contour_state.active_mitral_annulus
-            markers = [septal, lateral]
-            if self.contour_state.active_apex_landmark is not None:
-                markers.append(self.contour_state.active_apex_landmark)
-                spline_points = self._preview_open_arc_points(
-                    septal,
-                    lateral,
-                    self.contour_state.active_apex_landmark,
-                )
-        elif self.contour_state.stage == "arc" and self.contour_state.active_mitral_annulus is not None:
-            septal, lateral = self.contour_state.active_mitral_annulus
-            markers = [septal, *self.contour_state.active_arc_points, lateral]
-            if len(markers) >= 2:
-                spline_points = sample_spline(markers, num_samples=64) if len(markers) >= 3 else markers
-        elif self.contour_state.stage == "polygon" and self.contour_state.active_arc_points:
-            markers = list(self.contour_state.active_arc_points)
-            spline_points = markers
-        if spline_points:
-            x_values = [point[0] for point in spline_points]
-            y_values = [point[1] for point in spline_points]
-            self._active_contour_item.setData(x_values, y_values)
-        elif markers:
-            x_values = [point[0] for point in markers]
-            y_values = [point[1] for point in markers]
-            self._active_contour_item.setData(x_values, y_values)
-        else:
-            self._active_contour_item.setData([], [])
-        self._update_planimeter_progress_label()
+        update_active_contour_item(self)
 
     def _update_planimeter_progress_label(self) -> None:
-        """Show the provisional area/volume while the polygon is still open.
-
-        The planimeter is a comparison tool as often as it is an absolute one,
-        so the operator needs the number *while* drawing — not only after the
-        contour is closed and can no longer be corrected cheaply.
-        """
-        if self.contour_state.stage != "polygon" or not self.contour_state.active_arc_points:
-            return
-        chamber = (self.contour_state.active_chamber or "").upper()
-        if chamber not in {GENERIC_AREA_CHAMBER, GENERIC_VOLUME_CHAMBER}:
-            return
-        if len(self.contour_state.active_arc_points) < _CONTOUR_MIN_POINTS_TO_CLOSE:
-            self._measurement_label.setText(tr_plural("viewer.area_points_needed", _CONTOUR_MIN_POINTS_TO_CLOSE))
-            return
-        spacing, calibrated = spacing_for_points(self._current_state, self.contour_state.active_arc_points)
-        probe = Contour(
-            phase=self.contour_state.active_phase or "GEN",
-            view=self.contour_state.active_view,
-            chamber=chamber,
-            points=list(self.contour_state.active_arc_points),
-            frame_index=self._contour_frame_index(),
-        )
-        text = planimeter_progress_text(probe, spacing, spacing_calibrated=calibrated)
-        if text is not None:
-            self._measurement_label.setText(text)
+        """Show the provisional area/volume while the polygon is still open."""
+        update_planimeter_progress_label(self)
 
     def _handle_calibration_mouse_press(self, ev) -> bool:
         return self._calibration_press_controller.handle_mouse_press(self, ev)
