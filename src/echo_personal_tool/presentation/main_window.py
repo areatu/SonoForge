@@ -81,11 +81,9 @@ from echo_personal_tool.domain.services.phase_source import store_forced_phase_s
 from echo_personal_tool.keyboard_shortcuts import (
     configure_shortcuts,
     event_matches_shortcut,
-    favorite_shortcut_index,
     install_qshortcuts,
     main_window_shortcuts,
     shortcut_label,
-    shortcuts_for_profile,
 )
 from echo_personal_tool.presentation.anonymization_filter import frame_masker
 from echo_personal_tool.presentation.auto_ef_dialog import launch_auto_ef
@@ -186,6 +184,7 @@ from echo_personal_tool.presentation.view_recognition_ui import ViewRecognitionU
 from echo_personal_tool.presentation.viewer.compare_tools import start_hint
 from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget, spacing_for_points
+from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
     RESIZE_ZONES,
@@ -6476,150 +6475,4 @@ class MainWindow(QMainWindow):
     )
 
     def _handle_key_press(self, event: QKeyEvent) -> bool:
-        v = self._active_viewer or self._viewer
-        if v.is_label_picker_visible() and v.handle_label_picker_key(event):
-            return True
-        if self._multiview_enabled():
-            active_shortcut_ids = {shortcut.id for shortcut in shortcuts_for_profile(self._profile_name)}
-            if any(
-                shortcut_id in active_shortcut_ids and event_matches_shortcut(event, shortcut_id)
-                for shortcut_id in self._MULTIVIEW_BLOCKED_SHORTCUTS
-            ) and self._multiview_tool_blocked("hotkey"):
-                event.accept()
-                return True
-        elif (
-            self._tool_panel.is_v2
-            and not event.isAutoRepeat()
-            and (favorite_index := favorite_shortcut_index(event)) is not None
-            and self._tool_panel.activate_favorite(favorite_index)
-        ):
-            # The favourites' visible 1–9 badges must work while the user is
-            # focused on the image, not only after tabbing into the panel.
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "panel_search") and not event.isAutoRepeat():
-            if getattr(self._tool_panel, "is_v2", False):
-                self._focus_panel_search()
-                event.accept()
-                return True
-        if event_matches_shortcut(event, "play_pause", exact_modifiers=False):
-            if self._controller.state_manager.snapshot.decode_in_progress:
-                event.accept()
-                return True
-            if self._multiview_enabled():
-                # Space drives shared playback in sync modes and the active
-                # pane's own playback in independent mode (spec §5.3).
-                self._multiview.toggle_play(self._multiview.session.active_pane)
-            else:
-                self._controller.toggle_playback()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "caliper"):
-            v.toggle_linear_caliper()
-            self._sync_tool_button_active()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "calibration_toggle"):
-            # One implementation for the key and the button (D-09 TP).
-            self._toggle_calibration_tool()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "calibration_clear"):
-            self._controller.clear_manual_calibration()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "cycle_caliper_label"):
-            v.cycle_caliper_label()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "manual_contour"):
-            if v.start_contour():
-                self._show_hint("Manual contour: click MA septal, lateral, then arc")
-            else:
-                self._show_status("Load a frame first (or finish the active contour)")
-            self._sync_tool_button_active()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "model_contour"):
-            if v.doppler.get_tool_mode() != "none":
-                v.doppler.set_tool_mode("peak")
-                self._show_hint(f"Doppler peak ({shortcut_label('model_contour')})")
-            elif v.start_model_contour():
-                self._show_hint("MBS-lite: click MA septal, lateral, then apex")
-            else:
-                self._show_status("Load a frame first (or finish the active contour)")
-            self._sync_tool_button_active()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "doppler_interval"):
-            self._start_doppler_interval_tool()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "vti_trace"):
-            if self._ensure_doppler_ready(require_time=True):
-                self._on_doppler_trace_tool("VTI")
-            self._sync_tool_button_active()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "refine_contour"):
-            self._refine_active_contour()
-            event.accept()
-            return True
-        if self._profile_capabilities.ai_segmentation and event_matches_shortcut(event, "auto_segment"):
-            self._request_auto_segment_shortcut()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "finish_tool", exact_modifiers=False):
-            trace_active = v.doppler.get_tool_mode() == "trace"
-            if trace_active and v.doppler.finish_trace():
-                self._sync_tool_button_active()
-                event.accept()
-                return True
-            if v.finish_contour():
-                self._sync_tool_button_active()
-                event.accept()
-                return True
-        if (
-            event_matches_shortcut(event, "delete_selection", exact_modifiers=False)
-            and event.key() == Qt.Key.Key_Backspace
-            and v.rollback_freehand_segment()
-        ):
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "delete_selection", exact_modifiers=False):
-            if v._delete_selected_caliper():
-                self._show_status(tr("status.caliper_deleted"))
-                event.accept()
-                return True
-            if v.delete_contour_for_current_phase():
-                self._controller.on_contours_changed(v.contours())
-                self._show_status(tr("status.contour_deleted"))
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "cancel_tool", exact_modifiers=False):
-            self._cancel_active_tool()
-            self._sync_tool_button_active()
-            event.accept()
-            return True
-        # Ghost overlay keys (temporal fusion).
-        if event_matches_shortcut(event, "ghost_toggle"):
-            mode = v.toggle_ghost_mode()
-            self._show_hint(f"Ghost: {mode}")
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "ghost_neighbor"):
-            v.set_ghost_mode("neighbor")
-            self._show_hint("Ghost: neighbor")
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "ghost_previous", exact_modifiers=False):
-            v.cycle_neighbor_ghost(-1)
-            self._show_hint(f"Ghost: neighbor {v.ghost_mode}")
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "ghost_next", exact_modifiers=False):
-            v.cycle_neighbor_ghost(1)
-            self._show_hint(f"Ghost: neighbor {v.ghost_mode}")
-            event.accept()
-            return True
-        return False
+        return handle_key_press(self, event)
