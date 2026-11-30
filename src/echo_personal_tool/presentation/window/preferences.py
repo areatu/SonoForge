@@ -13,9 +13,11 @@ back-reference to the shell module.
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 from PySide6.QtCore import QSignalBlocker
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 
 from echo_personal_tool.application.user_preferences import UserPreferences
@@ -27,8 +29,8 @@ def apply_user_preferences_inner(
     w: Any,
     preferences: UserPreferences,
     *,
-    save_user_preferences,
-    apply_clinical_theme,
+    save_user_preferences: Callable[..., None],
+    apply_clinical_theme: Callable[..., None],
 ) -> None:
     # Presenter mode may overlay the projector preset: the caller's
     # object is kept as the base, the effective copy is applied.
@@ -71,7 +73,7 @@ def apply_user_preferences_inner(
     # live language changes update tab titles and close-button tooltips.
     w._tab_coordinator.refresh_strip()
     w._reload_ui_language()
-    app = QApplication.instance()
+    app = cast("QGuiApplication", QApplication.instance())
     if app is not None:
         app.setFont(ui_font(pixel_size=preferences.ui_font_size))
     # A full theme pass rebuilds and re-polishes the whole shell (the Win10
