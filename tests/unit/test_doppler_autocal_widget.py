@@ -63,7 +63,7 @@ def test_baseline_click_auto_suggests_span_not_applied(qtbot, monkeypatch):
 
     # Patch the function in the module where it is imported (viewer_widget.py)
     with patch(
-        "echo_personal_tool.presentation.viewer_widget.try_auto_doppler_velocity_calibration",
+        "echo_personal_tool.presentation.viewer.ports.try_auto_doppler_velocity_calibration",
         side_effect=mock_auto,
     ):
         ev = _MockMouseEvent(button=Qt.MouseButton.LeftButton)
@@ -96,7 +96,7 @@ def test_baseline_click_no_ticks_falls_back(qtbot, monkeypatch):
 
     # Patch the function in the module where it is imported (viewer_widget.py)
     with patch(
-        "echo_personal_tool.presentation.viewer_widget.try_auto_doppler_velocity_calibration",
+        "echo_personal_tool.presentation.viewer.ports.try_auto_doppler_velocity_calibration",
         side_effect=mock_auto,
     ):
         ev = _MockMouseEvent(button=Qt.MouseButton.LeftButton)
@@ -137,7 +137,7 @@ def test_baseline_click_suggestion_becomes_dialog_default(qtbot, monkeypatch):
 
     # Patch the function in the module where it is imported (viewer_widget.py)
     with patch(
-        "echo_personal_tool.presentation.viewer_widget.try_auto_doppler_velocity_calibration",
+        "echo_personal_tool.presentation.viewer.ports.try_auto_doppler_velocity_calibration",
         side_effect=mock_auto,
     ):
         ev = _MockMouseEvent(button=Qt.MouseButton.LeftButton)

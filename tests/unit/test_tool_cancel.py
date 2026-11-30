@@ -15,8 +15,8 @@ from types import SimpleNamespace
 import pytest
 
 from echo_personal_tool.presentation.viewer.armed_next import ArmedNextChain
-from echo_personal_tool.presentation.viewer.graphics_items import _ComparisonState
 from echo_personal_tool.presentation.viewer.crosshair import clear_crosshair
+from echo_personal_tool.presentation.viewer.graphics_items import _ComparisonState
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
 
 
