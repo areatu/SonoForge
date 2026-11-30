@@ -58,13 +58,14 @@ def _viewer(frame: np.ndarray, **kw) -> SimpleNamespace:
             pool_calls.__setitem__("resolved", pool_calls["resolved"] + 1) or kw.get("resolve_result", (False, False))
         ),
     )
-    display_calls: dict = {"invalidate": 0, "levels": 0, "paths": [], "enabled": []}
+    display_calls: dict = {"invalidate": 0, "levels": 0, "paths": [], "enabled": [], "synced": []}
     v.display_calls = display_calls
     v.display = SimpleNamespace(
         invalidate_cached_levels=lambda: display_calls.__setitem__("invalidate", display_calls["invalidate"] + 1),
         update_levels=lambda: display_calls.__setitem__("levels", display_calls["levels"] + 1),
         set_current_path=lambda path: display_calls["paths"].append(path),
         set_enabled=lambda flag: display_calls["enabled"].append(flag),
+        sync_external_enabled=lambda: display_calls["synced"].append(1),
     )
     v._is_color_frame = False
     v._window_level_enabled = bool(kw.get("window_level", False))
@@ -194,3 +195,69 @@ def test_without_state_the_path_is_none() -> None:
     show_frame(v, frame)
     assert v.display_calls["paths"] == [None]
     assert v.hidden == [1]
+
+
+def test_the_fast_gray_path_uses_data_levels() -> None:
+    from echo_personal_tool.presentation.viewer.frame_display import show_frame_fast
+
+    frame = np.zeros((8, 10), dtype=np.uint8)
+    frame[1, 1] = 90
+    v = _viewer(frame)
+    show_frame_fast(v, frame)
+    assert v._image_item.images[-1][0].shape == (8, 10)
+    assert v._image_item.levels[-1] == (0.0, 90.0)
+    assert v.display_calls["levels"] == 0  # not the W/L owner path
+
+
+def test_the_fast_window_level_path_skips_the_first_setimage() -> None:
+    from echo_personal_tool.presentation.viewer.frame_display import show_frame_fast
+
+    frame = np.zeros((8, 10), dtype=np.uint8)
+    v = _viewer(frame, window_level=True, resolve_result=(False, True), pool_key="same")
+    images_before = len(v._image_item.images)
+    show_frame_fast(v, frame)
+    assert len(v._image_item.images) == images_before  # LUT upload owned by the display
+    assert v.display_calls["levels"] == 1
+
+
+def test_the_fast_color_path_sets_rgb_and_gray() -> None:
+    from echo_personal_tool.presentation.viewer.frame_display import show_frame_fast
+
+    frame = np.zeros((4, 4, 3), dtype=np.uint8)
+    v = _viewer(frame, color_display=True)
+    show_frame_fast(v, frame)
+    assert v._color_source_rgb.shape == (4, 4, 3)
+    assert v._current_frame is not None
+    assert v._image_item.levels == [(0, 255)]
+
+
+def test_the_fast_path_syncs_the_external_wl_toggle() -> None:
+    from echo_personal_tool.presentation.viewer.frame_display import show_frame_fast
+
+    frame = np.zeros((4, 4), dtype=np.uint8)
+    v = _viewer(frame)
+    show_frame_fast(v, frame)
+    assert v.display_calls["synced"] == [1]
+
+
+def test_the_fast_path_emits_the_mmode_column() -> None:
+    from echo_personal_tool.presentation.viewer.frame_display import show_frame_fast
+
+    frame = np.zeros((20, 20), dtype=np.uint8)
+    line = SimpleNamespace(is_complete=True, get_endpoints=lambda: ((1.0, 2.0), (5.0, 6.0)))
+    v = _viewer(frame, mmode_line=line, frame_index=7)
+    show_frame_fast(v, frame)
+    ((col, frame_idx),) = v.mmode_column_ready_calls
+    assert col.shape[0] == 256
+    assert frame_idx == 7
+
+
+def test_the_fast_path_invalidates_levels_on_instance_change() -> None:
+    from echo_personal_tool.presentation.viewer.frame_display import show_frame_fast
+
+    frame = np.zeros((4, 4), dtype=np.uint8)
+    v = _viewer(frame, pool_key="other-file")
+    show_frame_fast(v, frame)
+    assert v.pool_calls["resolved"] == 1
+    assert v.display_calls["invalidate"] == 1
+    assert v._pixel_pool.display_mode_key == "uid-1"

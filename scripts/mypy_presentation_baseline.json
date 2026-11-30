@@ -270,13 +270,13 @@
       "union-attr": 3
     },
     "src/echo_personal_tool/presentation/viewer/frame_display.py": {
-      "arg-type": 1
+      "arg-type": 2
     },
     "src/echo_personal_tool/presentation/viewer/graphics_items.py": {
       "misc": 3
     },
     "src/echo_personal_tool/presentation/viewer_widget.py": {
-      "arg-type": 5,
+      "arg-type": 4,
       "assignment": 5,
       "attr-defined": 4,
       "misc": 1,

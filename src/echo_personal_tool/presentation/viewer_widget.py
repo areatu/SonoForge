@@ -78,11 +78,6 @@ from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_
 from echo_personal_tool.domain.services.mbs_lite_service import (
     fit_contour_from_landmarks,
 )
-from echo_personal_tool.domain.services.mmode_extractor import extract_mmode_column
-from echo_personal_tool.imaging.display import (
-    to_display_rgb,
-    to_grayscale_array,
-)
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
 from echo_personal_tool.presentation.calibration_snap import snap_y_to_nearest_tick
@@ -183,7 +178,7 @@ from echo_personal_tool.presentation.viewer.drawing_preview import (
 )
 from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardial_contours
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
-from echo_personal_tool.presentation.viewer.frame_display import show_frame
+from echo_personal_tool.presentation.viewer.frame_display import show_frame, show_frame_fast
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.frame_overlays import refresh_frame_overlays
 from echo_personal_tool.presentation.viewer.ghost_overlay import render_ghost_overlay
@@ -264,7 +259,7 @@ from echo_personal_tool.presentation.viewer.overlay_labels import (
     position_view_badge,
 )
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
-from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_grayscale
+from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool
 from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
@@ -1414,69 +1409,7 @@ class ViewerWidget(QWidget):
     @_prof
     def show_frame_fast(self, pixels: np.ndarray) -> None:
         """Fast render for playback: skip layout/doppler/panel detection."""
-        frame = np.asarray(pixels)
-        frame = self._phi_filter.apply(frame, self._phi_mask_source_path())
-        media_format = (
-            self._current_state.instance.media_format
-            if self._current_state is not None and self._current_state.instance is not None
-            else None
-        )
-        # Cache display mode per INSTANCE (file), not per frame.
-        # Using id(frame) caused re-detection every frame → color/grayscale flickering.
-        instance_uid = None
-        if self._current_state is not None and self._current_state.instance is not None:
-            instance_uid = self._current_state.instance.sop_instance_uid
-        instance_key = instance_uid or id(frame)
-        if self._pixel_pool.frame_confirms_color(instance_key, frame):
-            self._is_color_frame, self._window_level_enabled = True, False
-            self._pixel_pool.display_mode_key = instance_key
-        elif self._pixel_pool.display_mode_key != instance_key:
-            self._is_color_frame, self._window_level_enabled = self._pixel_pool.resolve_display_mode(frame)
-            self._pixel_pool.display_mode_key = instance_key
-            # Invalidate cached levels when switching to a new file
-            self.display.invalidate_cached_levels()
-        channel_order = "rgb" if media_format == "dicom" else "bgr"
-
-        # _cached_levels_key belongs to the display owner: stamping it per frame
-        # made the W/L cache permanently fresh or stale (two key orders disagreed).
-        # No cache keyed on the frame's memory address either: decoded/PHI-masked
-        # frames are temporaries, so recycled addresses false-hit.
-        if self._color_display_active:
-            self._color_source_rgb = to_display_rgb(frame, channel_order=channel_order)
-            self._current_frame = to_grayscale_array(frame)
-            self._image_item.setImage(self._color_source_rgb, autoLevels=False)
-            if self._window_level_enabled:
-                self.display.update_levels()
-            else:
-                self._image_item.setLevels((0, 255))
-        else:
-            self._color_source_rgb = None
-            self._current_frame = fast_grayscale(frame, channel_order)
-            if self._despeckle_enabled:
-                from echo_personal_tool.imaging.display import despeckle_frame
-
-                self._current_frame = despeckle_frame(self._current_frame)
-            if self._window_level_enabled:
-                # W/L path: the display owner will call setImage with the LUT result.
-                # Skip redundant 1st setImage to avoid double GPU texture upload.
-                self.display.update_levels()
-            else:
-                self._image_item.setImage(self._current_frame, autoLevels=False)
-                vmin = float(self._current_frame.min()) if self._current_frame.size else 0.0
-                vmax = float(self._current_frame.max()) if self._current_frame.size else 255.0
-                if vmin == vmax:
-                    vmax = vmin + 1.0
-                self._image_item.setLevels((vmin, vmax))
-        self.display.sync_external_enabled()
-        if self._current_frame is not None and self.mmode.line_item is not None and self.mmode.line_item.is_complete:
-            start, end = self.mmode.line_item.get_endpoints()
-            # Convert view coords (invertY=True) to image coords (Y=0 at top)
-            h = self._current_frame.shape[0]
-            start_img = (start[0], h - start[1])
-            end_img = (end[0], h - end[1])
-            col = extract_mmode_column(self._current_frame, start_img, end_img, num_samples=256)
-            frame_idx = self._current_state.current_frame_index if self._current_state else 0
-            self.mmode_column_ready.emit(col, frame_idx)
+        show_frame_fast(self, pixels)
 
     @_prof
     def refresh_after_scroll(self) -> None:
