@@ -304,6 +304,7 @@ files = [
     "src/echo_personal_tool/presentation/viewer/context.py",
     "src/echo_personal_tool/presentation/viewer/contour_click.py",
     "src/echo_personal_tool/presentation/viewer/contour_finish.py",
+    "src/echo_personal_tool/presentation/viewer/contour_hover.py",
     "src/echo_personal_tool/presentation/viewer/contour_refine.py",
     "src/echo_personal_tool/presentation/viewer/contour_snap.py",
     "src/echo_personal_tool/presentation/viewer/contour_start.py",

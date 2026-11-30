@@ -67,7 +67,6 @@ from echo_personal_tool.domain.services.contour_geometry import (
     MIN_DELTA_NORM,
     apex_point,
     apply_gaussian_displacement,
-    nearest_control_point_index,
     rbf_influence_weights,
     resample_open_arc,
     resample_open_arc_landmarks,
@@ -138,6 +137,7 @@ from echo_personal_tool.presentation.viewer.contour_finish import (
     finish_freehand_open_arc,
     finish_manual_contour,
 )
+from echo_personal_tool.presentation.viewer.contour_hover import compute_hover_target, handle_contour_zone_press
 from echo_personal_tool.presentation.viewer.contour_refine import (
     apply_optical_flow_refinement,
     on_optical_flow_refined,
@@ -2756,58 +2756,12 @@ class ViewerWidget(QWidget):
         self,
         cursor: tuple[float, float],
     ) -> tuple[int, int, np.ndarray, float] | None:
-        if self._contour_editing_blocked() or not self.contour_state.visible:
-            return None
-
-        range_width, viewport_w = self._view_metrics_for_rbf()
-        best: tuple[float, int, int, np.ndarray, float] | None = None
-        for contour_index, contour in enumerate(self.contour_state.visible):
-            if len(contour.points) < 2:
-                continue
-            pinned = self._pinned_indices_for_contour(contour)
-            grab_index = nearest_control_point_index(
-                contour.points,
-                cursor,
-                pinned_indices=pinned,
-            )
-            weights, _arc_distance, tier = rbf_influence_weights(
-                contour.points,
-                cursor,
-                grab_index,
-                range_width,
-                viewport_w,
-                pinned_indices=pinned,
-            )
-            if tier is None:
-                continue
-            if best is None or _arc_distance < best[0]:
-                best = (_arc_distance, contour_index, grab_index, weights, tier)
-        if best is None:
-            return None
-        _, contour_index, grab_index, weights, _tier = best
-        return contour_index, grab_index, weights, _tier
+        """Best (contour_index, grab_index, weights, tier) under the cursor, if any."""
+        return compute_hover_target(self, cursor)
 
     def _handle_contour_zone_press(self, ev) -> bool:
-        if ev.button() != Qt.MouseButton.LeftButton:
-            return False
-        if self._contour_editing_blocked() or self._drag_session is not None:
-            return False
-        cursor = self._map_view_event(ev)
-        if cursor is None:
-            return False
-
-        target = self._compute_hover_target(cursor)
-        if target is None:
-            return False
-
-        contour_index, grab_index, _weights, tier = target
-        self._zone_drag_active = True
-        self._start_drag_session(contour_index, cursor[0], cursor[1], grab_index, tier)
-        self._begin_drag_overlay(contour_index)
-        self._hover_contour_index = contour_index
-        self._hover_grab_index = grab_index
-        self._hover_tier = tier
-        return True
+        """Left press near a contour starts the drag session; anything else is refused."""
+        return handle_contour_zone_press(self, ev)
 
     def _handle_contour_zone_drag(self, ev) -> bool:
         if not self._zone_drag_active or self._drag_session is None:
