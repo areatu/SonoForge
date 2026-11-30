@@ -86,7 +86,6 @@ from echo_personal_tool.domain.services.contour_geometry import (
 from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
 from echo_personal_tool.domain.services.mbs_lite_service import (
     fit_contour_from_landmarks,
-    refine_open_arc_contour,
 )
 from echo_personal_tool.domain.services.mmode_extractor import extract_mmode_column
 from echo_personal_tool.domain.services.planimeter_formatter import (
@@ -155,6 +154,11 @@ from echo_personal_tool.presentation.viewer.contour_finish import (
     finish_freehand_contour,
     finish_freehand_open_arc,
     finish_manual_contour,
+)
+from echo_personal_tool.presentation.viewer.contour_refine import (
+    apply_optical_flow_refinement,
+    on_optical_flow_refined,
+    refine_active_open_contour,
 )
 from echo_personal_tool.presentation.viewer.contour_snap import (
     apply_magnetic_snap_to_contour,
@@ -2528,39 +2532,7 @@ class ViewerWidget(QWidget):
 
     def refine_active_open_contour(self) -> tuple[bool, str]:
         """Smooth manual/model LV open-arc nodes on the current frame (R key)."""
-        if self._current_frame is None:
-            return False, ""
-        frame_index = self._contour_frame_index()
-        instance_uid = self.current_instance_uid()
-        for contour_index, contour in enumerate(self.contour_state.visible):
-            if (
-                contour.source not in {"manual", "model", "ai"}
-                or not contour.is_open_arc
-                or contour.mitral_annulus is None
-                or contour.frame_index != frame_index
-                or (
-                    instance_uid is not None
-                    and contour.sop_instance_uid is not None
-                    and contour.sop_instance_uid != instance_uid
-                )
-            ):
-                continue
-            refined, mode = refine_open_arc_contour(
-                self._current_frame,
-                contour,
-                display_levels=self.display.effective_levels(),
-            )
-            refined = replace(
-                refined, auto_edited=contour.auto_edited or contour.auto_generated or contour.source != "manual"
-            )
-            self.contour_state.visible[contour_index] = refined
-            self.contour_state.upsert(refined)
-            self._render_contours_for_current_frame()
-            self._refresh_frame_overlays()
-            if not self._syncing_state:
-                self.contours_changed.emit(self.contours())
-            return True, mode
-        return False, ""
+        return refine_active_open_contour(self)
 
     def refine_active_model_contour(self) -> tuple[bool, str]:
         """Backward-compatible alias for refine_active_open_contour."""
@@ -2623,53 +2595,11 @@ class ViewerWidget(QWidget):
 
     def _apply_optical_flow_refinement(self, contour_index: int) -> None:
         """Launch optical flow refinement for a contour in a background thread."""
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            return
-        contour = self.contour_state.visible[contour_index]
-        if contour.unassisted:
-            return
-        if self._current_state is None or self._current_state.instance is None:
-            return
-        instance = self._current_state.instance
-        if instance.path is None:
-            return
-        # Only refine open-arc contours (LV/LA)
-        if not contour.is_open_arc or len(contour.points) < 4:
-            return
-
-        from PySide6.QtCore import QThreadPool
-
-        from echo_personal_tool.application.workers.optical_flow_refine_worker import (
-            OpticalFlowRefineWorker,
-        )
-
-        worker = OpticalFlowRefineWorker(
-            source_path=instance.path,
-            media_format=instance.media_format,
-            contour_points=list(contour.points),
-            current_frame_idx=self._current_state.current_frame_index or 0,
-            total_frames=instance.number_of_frames,
-            frame_time_ms=instance.frame_time_ms,
-        )
-        worker.signals.finished.connect(
-            lambda points, idx=contour_index: self._on_optical_flow_refined(idx, points),
-            Qt.ConnectionType.QueuedConnection,
-        )
-        QThreadPool.globalInstance().start(worker)
+        apply_optical_flow_refinement(self, contour_index)
 
     def _on_optical_flow_refined(self, contour_index: int, refined_points: list) -> None:
         """Apply optical flow refined points to the contour."""
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            return
-        contour = self.contour_state.visible[contour_index]
-        if len(refined_points) != len(contour.points):
-            return
-        # Update contour points
-        contour.points[:] = refined_points
-        self.contour_state.upsert(contour)
-        # Re-render
-        self._render_contours_for_current_frame()
-        self.contours_changed.emit(self.contours())
+        on_optical_flow_refined(self, contour_index, refined_points)
 
     def finish_contour(self) -> bool:
         if not self.contour_state.mode_active or self._active_contour_item is None:
