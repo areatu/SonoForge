@@ -16,6 +16,7 @@ from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.presentation.viewer.contour_hover import (
     compute_hover_target,
     handle_contour_zone_press,
+    update_contour_hover,
 )
 
 pytestmark = pytest.mark.gui
@@ -144,3 +145,63 @@ def test_zone_press_without_a_target_does_not_start() -> None:
     assert handle_contour_zone_press(v, FakeEv(LMB)) is False
     assert v.zone_sessions == []
     assert v._zone_drag_active is False
+
+
+class HighlightViewer(FakeViewer):
+    """Adds the highlight surface update_contour_hover touches."""
+
+    def __init__(self, contours, *, blocked: bool = False) -> None:
+        super().__init__(contours, blocked=blocked)
+        self.cleared_hover = 0
+        self.cleared_highlights: list[int] = []
+        self.highlight_calls: list[tuple] = []
+        self.colors: list[str] = []
+
+    def _clear_contour_hover(self) -> None:
+        self.cleared_hover += 1
+
+    def _clear_contour_node_highlights(self, contour_index: int) -> None:
+        self.cleared_highlights.append(contour_index)
+
+    def _update_contour_node_highlights(self, contour_index, weights, *, color: str) -> None:
+        self.highlight_calls.append((contour_index, tuple(weights)))
+        self.colors.append(color)
+
+    def _rbf_highlight_color(self, contour) -> str:
+        return "#ffaa00"
+
+
+def test_hover_update_without_a_target_clears_the_highlights() -> None:
+    v = HighlightViewer([_far_contour()])
+    assert update_contour_hover(v, (50.0, 1.0)) is False
+    assert v.cleared_hover == 1
+
+
+def test_hover_update_highlights_the_nearest_contour() -> None:
+    near = _line_contour(y=0.0)
+    v = HighlightViewer([near])
+    assert update_contour_hover(v, (50.0, 1.0)) is True
+    assert v._hover_contour_index == 0
+    assert v._hover_grab_index == 5
+    assert v.colors == ["#ffaa00"]
+    ((contour_index, weights),) = v.highlight_calls
+    assert contour_index == 0
+    assert len(weights) == len(near.points)
+
+
+def test_hover_update_clears_the_previous_contour_highlights() -> None:
+    near = _line_contour(y=0.0)
+    other = _line_contour(y=60.0)
+    v = HighlightViewer([near, other])
+    v._hover_contour_index = 1  # previously hovering the other contour
+    assert update_contour_hover(v, (50.0, 1.0)) is True
+    assert v.cleared_highlights == [1]
+    assert v._hover_contour_index == 0
+
+
+def test_hover_update_keeps_highlights_on_the_same_contour() -> None:
+    near = _line_contour(y=0.0)
+    v = HighlightViewer([near])
+    v._hover_contour_index = 0  # already hovering this contour
+    assert update_contour_hover(v, (60.0, 1.0)) is True
+    assert v.cleared_highlights == []  # no clear-then-redraw flicker

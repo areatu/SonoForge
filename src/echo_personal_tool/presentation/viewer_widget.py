@@ -135,7 +135,11 @@ from echo_personal_tool.presentation.viewer.contour_finish import (
     finish_manual_contour,
     finish_model_contour,
 )
-from echo_personal_tool.presentation.viewer.contour_hover import compute_hover_target, handle_contour_zone_press
+from echo_personal_tool.presentation.viewer.contour_hover import (
+    compute_hover_target,
+    handle_contour_zone_press,
+    update_contour_hover,
+)
 from echo_personal_tool.presentation.viewer.contour_refine import (
     apply_optical_flow_refinement,
     on_optical_flow_refined,
@@ -2627,20 +2631,8 @@ class ViewerWidget(QWidget):
         return self._update_contour_hover(cursor)
 
     def _update_contour_hover(self, cursor: tuple[float, float]) -> bool:
-        target = self._compute_hover_target(cursor)
-        if target is None:
-            self._clear_contour_hover()
-            return False
-
-        contour_index, _grab_index, weights, tier = target
-        if self._hover_contour_index not in (None, contour_index):
-            self._clear_contour_node_highlights(self._hover_contour_index)
-        self._hover_contour_index = contour_index
-        self._hover_grab_index = _grab_index
-        self._hover_tier = tier
-        color = self._rbf_highlight_color(self.contour_state.visible[contour_index])
-        self._update_contour_node_highlights(contour_index, weights, color=color)
-        return True
+        """Refresh the node highlights for the contour under the cursor."""
+        return update_contour_hover(self, cursor)
 
     def _compute_hover_target(
         self,
