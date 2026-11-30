@@ -151,7 +151,8 @@ class AutoViewTab(QWidget):
             return
         folder = Path(value)
         base = "".join(c if c.isalnum() or c in "-_." else "_" for c in folder.name)[:64] or "data"
-        existing = {self.roots.item(r, 0).text() for r in range(self.roots.rowCount()) if self.roots.item(r, 0)}
+        cells = (self.roots.item(r, 0) for r in range(self.roots.rowCount()))
+        existing = {cell.text() for cell in cells if cell is not None}
         name, suffix = base, 2
         while name in existing:
             name, suffix = f"{base}_{suffix}", suffix + 1
