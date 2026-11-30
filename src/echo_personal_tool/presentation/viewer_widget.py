@@ -50,8 +50,6 @@ from echo_personal_tool.domain.calculations.planimeter import (
     GENERIC_AREA_CHAMBER,
     GENERIC_VOLUME_CHAMBER,
     is_planimeter_polygon,
-    next_area_label,
-    next_volume_label,
 )
 from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.domain.models.contour import RV_FREE_WALL_CHAMBER
@@ -80,7 +78,6 @@ from echo_personal_tool.domain.services.contour_geometry import (
     MIN_DELTA_NORM,
     apex_point,
     apply_gaussian_displacement,
-    freehand_open_arc_contour,
     nearest_control_point_index,
     rbf_influence_weights,
     resample_open_arc,
@@ -157,6 +154,8 @@ from echo_personal_tool.presentation.viewer.contour_finish import (
 from echo_personal_tool.presentation.viewer.contour_finish import (
     dedupe_closed_polygon,
     finish_closed_contour,
+    finish_freehand_contour,
+    finish_freehand_open_arc,
     finish_manual_contour,
 )
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
@@ -250,9 +249,6 @@ from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsContr
 from echo_personal_tool.presentation.viewer.wheel_navigation import handle_wheel
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
-from echo_personal_tool.presentation.viewer_measurement_helpers import (
-    with_measurement_identity,
-)
 from echo_personal_tool.resources.bundled_fonts import FONT_FAMILY_MONO
 
 if TYPE_CHECKING:
@@ -2733,57 +2729,7 @@ class ViewerWidget(QWidget):
         return True
 
     def _finish_freehand_contour(self) -> bool:
-        if len(self.contour_state.freehand_points) < 3:
-            self._clear_active_contour_drawing()
-            return False
-
-        from echo_personal_tool.domain.services.contour_edge_snap import (
-            snap_closed_polygon,
-        )
-        from echo_personal_tool.domain.services.polygon_reduce import reduce_polygon_points
-
-        unassisted = self._is_unassisted_freehand_trace()
-        reduced = reduce_polygon_points(self.contour_state.freehand_points, epsilon=3.0, closed=False)
-        if len(reduced) > 30:
-            reduced = reduce_polygon_points(reduced, epsilon=5.0, closed=False)
-        if len(reduced) > 30:
-            reduced = reduce_polygon_points(reduced, epsilon=8.0, closed=False)
-        if len(reduced) > 30:
-            step = max(1, -(-len(reduced) // 30))
-            reduced = reduced[::step]
-        if reduced[0] != reduced[-1]:
-            reduced.append(reduced[0])
-
-        if self._magnetic_snap_enabled and not unassisted:
-            edge_map = self.get_edge_map()
-            if edge_map is not None:
-                reduced = snap_closed_polygon(reduced, edge_map)
-
-        chamber = self.contour_state.active_chamber
-        chamber_key = chamber.upper()
-        measurement_label = None
-        if chamber_key == GENERIC_AREA_CHAMBER:
-            measurement_label = next_area_label(tuple(self.contour_state.stored))
-        elif chamber_key == GENERIC_VOLUME_CHAMBER:
-            measurement_label = next_volume_label(tuple(self.contour_state.stored))
-
-        contour = Contour(
-            phase=self.contour_state.active_phase or "GEN",
-            view=self.contour_state.active_view,
-            chamber=chamber,
-            points=reduced,
-            frame_index=self._contour_frame_index(),
-            measurement_label=measurement_label,
-            unassisted=unassisted,
-        )
-        self.contour_state.freehand_recording = False
-        self.contour_state.freehand_points = []
-        contour = with_measurement_identity(contour)
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        self._open_label_picker_for_contour(contour)
-        self.contour_completed.emit(contour)
-        return True
+        return finish_freehand_contour(self)
 
     def _finish_active_freehand_contour(self) -> bool:
         """Finish the running freehand stroke for whichever contour kind is active."""
@@ -2792,38 +2738,8 @@ class ViewerWidget(QWidget):
         return self._finish_freehand_contour()
 
     def _finish_freehand_open_arc(self) -> bool:
-        """Build an open-arc contour from a freehand trace (Variant B).
-
-        The trace is the endocardium; the mitral annulus chord is the automatic
-        closing line between the first (septal) and last (lateral) points.
-        Simpson volume is independent of which end is septal, so only the strain
-        numbering needs the trace to start at the septum (the prompt says so).
-        """
-        from echo_personal_tool.domain.services.polygon_reduce import reduce_polygon_points
-
-        unassisted = self._is_unassisted_freehand_trace()
-        points = self._dedupe_closed_polygon(list(self.contour_state.freehand_points))
-        if len(points) < _CONTOUR_MIN_POINTS_TO_CLOSE:
-            self._measurement_label.setText(tr_plural("viewer.area_points_needed", _CONTOUR_MIN_POINTS_TO_CLOSE))
-            return False
-
-        reduced = reduce_polygon_points(points, epsilon=3.0, closed=False)
-        if len(reduced) < 3:
-            reduced = points
-        contour = freehand_open_arc_contour(
-            reduced,
-            chamber=self.contour_state.active_chamber,
-            phase=self.contour_state.active_phase or "ED",
-            view=self.contour_state.active_view,
-            frame_index=self._contour_frame_index(),
-            unassisted=unassisted,
-        )
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        if not unassisted and contour.is_open_arc:
-            self._auto_snap_new_contour(contour)
-        self.contour_completed.emit(contour)
-        return True
+        """Build an open-arc contour from a freehand trace (Variant B)."""
+        return finish_freehand_open_arc(self)
 
     def arm_next_caliper(self, label: str) -> None:
         """Make the next click on the image start the caliper *label*."""

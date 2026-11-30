@@ -325,3 +325,150 @@ def test_a_missing_closed_phase_defaults_to_gen(closed: ClosedFakeViewer) -> Non
     closed.contour_state.active_phase = None
     finish_closed_contour(closed)
     assert closed.completed[0].phase == "GEN"
+
+
+# ---------------------------------------------------------------------------
+# seam 32: freehand finishes (closed polygon and open arc)
+# ---------------------------------------------------------------------------
+
+from echo_personal_tool.presentation.viewer.contour_finish import (
+    finish_freehand_contour,
+    finish_freehand_open_arc,
+)
+
+
+class FreehandFakeViewer(FakeViewer):
+    """Widget stand-in for the freehand commit paths."""
+
+    def __init__(self, chamber: str = "AREA", phase: str = "GEN", view: str = "A4C") -> None:
+        super().__init__(chamber, phase, view)
+        self.contour_state.freehand_points: list[tuple[float, float]] = [
+            (10.0, 10.0),
+            (60.0, 10.5),
+            (110.0, 12.0),
+            (110.0, 110.0),
+            (10.0, 110.0),
+        ]
+        self.contour_state.freehand_recording = True
+        self.contour_state.freehand_open_arc = False
+        self.contour_state.stored: tuple = ()
+        self._magnetic_snap_enabled = False
+        self.edge_map = None
+        self.unassisted = False
+        self.label_texts: list[str] = []
+        self._measurement_label = SimpleNamespace(setText=lambda text: self.label_texts.append(text))
+        self.picker_opened: list[Contour] = []
+
+    def _is_unassisted_freehand_trace(self) -> bool:
+        return self.unassisted
+
+    def get_edge_map(self) -> object | None:
+        return self.edge_map
+
+    def _open_label_picker_for_contour(self, contour: Contour) -> None:
+        self.picker_opened.append(contour)
+
+
+@pytest.fixture()
+def freehand() -> FreehandFakeViewer:
+    return FreehandFakeViewer()
+
+
+def test_a_too_short_freehand_stroke_cancels_the_drawing(freehand: FreehandFakeViewer) -> None:
+    freehand.contour_state.freehand_points = [(10.0, 10.0), (20.0, 20.0)]
+    assert finish_freehand_contour(freehand) is False
+    assert freehand.cleared == 1
+    assert freehand.completed == []
+
+
+def test_the_freehand_polygon_commits(freehand: FreehandFakeViewer) -> None:
+    assert finish_freehand_contour(freehand) is True
+    contour = freehand.completed[0]
+    assert contour.chamber == "AREA"
+    assert contour.is_open_arc is False
+    assert contour.frame_index == 5
+    assert len(contour.points) <= 30
+
+
+def test_the_freehand_polygon_is_closed_with_a_repeat_of_the_first_point(
+    freehand: FreehandFakeViewer,
+) -> None:
+    finish_freehand_contour(freehand)
+    contour = freehand.completed[0]
+    assert contour.points[0] == contour.points[-1]
+
+
+def test_the_freehand_state_is_reset_after_the_commit(freehand: FreehandFakeViewer) -> None:
+    finish_freehand_contour(freehand)
+    assert freehand.contour_state.freehand_recording is False
+    assert freehand.contour_state.freehand_points == []
+
+
+def test_the_freehand_polygon_carries_a_measurement_identity(freehand: FreehandFakeViewer) -> None:
+    finish_freehand_contour(freehand)
+    assert freehand.completed[0].measurement_id != ""
+    assert freehand.completed[0].measurement_label == "Площадь1"
+
+
+def test_an_unassisted_trace_marks_the_contour(freehand: FreehandFakeViewer) -> None:
+    freehand.unassisted = True
+    finish_freehand_contour(freehand)
+    assert freehand.completed[0].unassisted is True
+
+
+def test_an_unassisted_trace_skips_the_snap(freehand: FreehandFakeViewer) -> None:
+    freehand._magnetic_snap_enabled = True
+    freehand.unassisted = True
+    finish_freehand_contour(freehand)
+    assert freehand.completed[0].points[0] == (10.0, 10.0)
+
+
+def test_the_committed_freehand_polygon_opens_the_label_picker(freehand: FreehandFakeViewer) -> None:
+    finish_freehand_contour(freehand)
+    assert freehand.picker_opened == freehand.completed
+    assert freehand.cleared == 1
+    assert freehand.set_domain == freehand.completed
+
+
+def test_a_too_short_open_arc_trace_is_rejected(freehand: FreehandFakeViewer) -> None:
+    freehand.contour_state.freehand_points = [(10.0, 10.0), (20.0, 20.0)]
+    assert finish_freehand_open_arc(freehand) is False
+    assert freehand.completed == []
+    assert len(freehand.label_texts) == 1
+
+
+def test_the_freehand_open_arc_commits_with_landmarks(freehand: FreehandFakeViewer) -> None:
+    freehand.contour_state.active_chamber = "LV"
+    freehand.contour_state.active_phase = "ED"
+    assert finish_freehand_open_arc(freehand) is True
+    contour = freehand.completed[0]
+    assert contour.is_open_arc is True
+    assert contour.mitral_annulus[0] == pytest.approx(contour.points[0])
+    assert contour.mitral_annulus[1] == pytest.approx(contour.points[-1])
+    assert contour.apex_landmark is not None
+
+
+def test_the_open_arc_auto_snaps_when_assisted(freehand: FreehandFakeViewer) -> None:
+    freehand.contour_state.active_chamber = "LV"
+    finish_freehand_open_arc(freehand)
+    assert len(freehand.auto_snapped) == 1
+
+
+def test_an_unassisted_open_arc_skips_the_auto_snap(freehand: FreehandFakeViewer) -> None:
+    freehand.contour_state.active_chamber = "LV"
+    freehand.unassisted = True
+    finish_freehand_open_arc(freehand)
+    assert freehand.auto_snapped == []
+
+
+def test_the_open_arc_keeps_the_trace_unassisted_flag(freehand: FreehandFakeViewer) -> None:
+    freehand.unassisted = True
+    finish_freehand_open_arc(freehand)
+    assert freehand.completed[0].unassisted is True
+
+
+def test_the_open_arc_defaults_to_the_ed_phase(freehand: FreehandFakeViewer) -> None:
+    freehand.contour_state.active_phase = None
+    freehand.contour_state.active_chamber = "LV"
+    finish_freehand_open_arc(freehand)
+    assert freehand.completed[0].phase == "ED"

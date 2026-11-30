@@ -25,6 +25,7 @@ from echo_personal_tool.domain.calculations.planimeter import (
 from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.domain.services.contour_geometry import (
     DEFAULT_NODE_COUNT,
+    freehand_open_arc_contour,
     resample_open_arc,
 )
 from echo_personal_tool.domain.services.mbs_lite_service import fit_contour_from_landmarks
@@ -106,6 +107,96 @@ def finish_closed_contour(v: Any) -> bool:
     v._clear_active_contour_drawing()
     v.set_contour_from_domain(contour)
     v._open_label_picker_for_contour(contour)
+    v.contour_completed.emit(contour)
+    return True
+
+
+def finish_freehand_contour(v: Any) -> bool:
+    """Commit a freehand trace as a closed polygon (generic area/volume)."""
+    from echo_personal_tool.domain.services.contour_edge_snap import (
+        snap_closed_polygon,
+    )
+    from echo_personal_tool.domain.services.polygon_reduce import reduce_polygon_points
+
+    if len(v.contour_state.freehand_points) < 3:
+        v._clear_active_contour_drawing()
+        return False
+
+    unassisted = v._is_unassisted_freehand_trace()
+    reduced = reduce_polygon_points(v.contour_state.freehand_points, epsilon=3.0, closed=False)
+    if len(reduced) > 30:
+        reduced = reduce_polygon_points(reduced, epsilon=5.0, closed=False)
+    if len(reduced) > 30:
+        reduced = reduce_polygon_points(reduced, epsilon=8.0, closed=False)
+    if len(reduced) > 30:
+        step = max(1, -(-len(reduced) // 30))
+        reduced = reduced[::step]
+    if reduced[0] != reduced[-1]:
+        reduced.append(reduced[0])
+
+    if v._magnetic_snap_enabled and not unassisted:
+        edge_map = v.get_edge_map()
+        if edge_map is not None:
+            reduced = snap_closed_polygon(reduced, edge_map)
+
+    chamber = v.contour_state.active_chamber
+    chamber_key = chamber.upper()
+    measurement_label = None
+    if chamber_key == GENERIC_AREA_CHAMBER:
+        measurement_label = next_area_label(tuple(v.contour_state.stored))
+    elif chamber_key == GENERIC_VOLUME_CHAMBER:
+        measurement_label = next_volume_label(tuple(v.contour_state.stored))
+
+    contour = Contour(
+        phase=v.contour_state.active_phase or "GEN",
+        view=v.contour_state.active_view,
+        chamber=chamber,
+        points=reduced,
+        frame_index=v._contour_frame_index(),
+        measurement_label=measurement_label,
+        unassisted=unassisted,
+    )
+    v.contour_state.freehand_recording = False
+    v.contour_state.freehand_points = []
+    contour = with_measurement_identity(contour)
+    v._clear_active_contour_drawing()
+    v.set_contour_from_domain(contour)
+    v._open_label_picker_for_contour(contour)
+    v.contour_completed.emit(contour)
+    return True
+
+
+def finish_freehand_open_arc(v: Any) -> bool:
+    """Build an open-arc contour from a freehand trace (Variant B).
+
+    The trace is the endocardium; the mitral annulus chord is the automatic
+    closing line between the first (septal) and last (lateral) points.
+    Simpson volume is independent of which end is septal, so only the strain
+    numbering needs the trace to start at the septum (the prompt says so).
+    """
+    from echo_personal_tool.domain.services.polygon_reduce import reduce_polygon_points
+
+    unassisted = v._is_unassisted_freehand_trace()
+    points = dedupe_closed_polygon(list(v.contour_state.freehand_points))
+    if len(points) < MIN_POINTS_TO_CLOSE:
+        v._measurement_label.setText(tr_plural("viewer.area_points_needed", MIN_POINTS_TO_CLOSE))
+        return False
+
+    reduced = reduce_polygon_points(points, epsilon=3.0, closed=False)
+    if len(reduced) < 3:
+        reduced = points
+    contour = freehand_open_arc_contour(
+        reduced,
+        chamber=v.contour_state.active_chamber,
+        phase=v.contour_state.active_phase or "ED",
+        view=v.contour_state.active_view,
+        frame_index=v._contour_frame_index(),
+        unassisted=unassisted,
+    )
+    v._clear_active_contour_drawing()
+    v.set_contour_from_domain(contour)
+    if not unassisted and contour.is_open_arc:
+        v._auto_snap_new_contour(contour)
     v.contour_completed.emit(contour)
     return True
 
