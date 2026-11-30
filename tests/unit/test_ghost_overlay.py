@@ -18,6 +18,18 @@ from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.presentation.viewer.ghost_overlay import render_ghost_overlay
 
 
+@pytest.fixture(autouse=True)
+def _qapp():
+    """pg.PlotDataItem constructs Qt objects: an app must exist, or the
+    worker aborts natively much later in an unrelated test file."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication([])
+    yield app
+
+
 def _closed() -> Contour:
     return Contour(
         phase="GEN",
