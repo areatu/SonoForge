@@ -185,6 +185,12 @@ from echo_personal_tool.presentation.viewer.doppler_controller import (
     DopplerController,
     DopplerViewerPort,
 )
+from echo_personal_tool.presentation.viewer.drag_overlay import (
+    begin_contour_node_drag,
+    begin_drag_overlay,
+    cancel_contour_drag,
+    end_drag_overlay,
+)
 from echo_personal_tool.presentation.viewer.drag_session import (
     clear_drag_session,
     locked_drag_weights,
@@ -2578,47 +2584,16 @@ class ViewerWidget(QWidget):
         x: float,
         y: float,
     ) -> None:
-        if self._contour_editing_blocked():
-            return
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            return
-        contour = self.contour_state.visible[contour_index]
-        if point_index < 0 or point_index >= len(contour.points):
-            return
-        locked_tier = self._resolve_locked_tier(contour_index, point_index, (x, y))
-        self._clear_contour_hover()
-        sx, sy = contour.points[point_index]
-        self._start_drag_session(contour_index, sx, sy, point_index, locked_tier)
-        self._begin_drag_overlay(contour_index)
+        begin_contour_node_drag(self, contour_index, point_index, x, y)
 
     def _begin_drag_overlay(self, contour_index: int) -> None:
-        """Mark contour as actively dragged; geometry updates hit visible items."""
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            return
-        self._drag_overlay_contour_index = contour_index
-        contour = self.contour_state.visible[contour_index]
-        if self._drag_session is None:
-            return
-        weights = self._locked_drag_weights(
-            contour,
-            self._drag_session[3],
-            self._drag_session[4],
-        )
-        self._update_contour_node_highlights(
-            contour_index,
-            weights,
-            color=self._rbf_highlight_color(contour),
-        )
+        begin_drag_overlay(self, contour_index)
 
     def _end_drag_overlay(self, contour_index: int) -> None:
-        self._drag_overlay_contour_index = None
-        del contour_index
+        end_drag_overlay(self, contour_index)
 
     def _cancel_contour_drag(self) -> None:
-        if self._drag_session is not None:
-            self._end_drag_overlay(self._drag_session[0])
-        self._clear_drag_session()
-        self._clear_contour_hover()
+        cancel_contour_drag(self)
 
     def _flush_drag_paint(self) -> None:
         scene = self._view.scene()
