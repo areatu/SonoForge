@@ -175,6 +175,10 @@ def update_manifest(
             "export_script": "scripts/export_view_recognition_onnx.py",
         }
     )
+    from echo_personal_tool.infrastructure.onnx_contract import apply_model_digests
+
+    # The tarball ships ``.onnx`` + ``.onnx.data``; pin both.
+    apply_model_digests(slot, onnx_path)
     slot.setdefault("onnx", {}).update(
         {
             "opset_version": OPSET,

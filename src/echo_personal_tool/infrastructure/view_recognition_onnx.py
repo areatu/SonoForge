@@ -11,7 +11,6 @@ verified against the manifest SHA256, and a clip is turned into a
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import sys
@@ -29,14 +28,24 @@ except ImportError:  # pragma: no cover - depends on installed extras
     ort = None
 
 from echo_personal_tool.domain.models.view_recognition import (
-    EXTENDED_KNOWN_VIEWS,
     KNOWN_VIEWS,
+    LEGACY7_VIEWS,
     RecognizedView,
+    fold_class_names,
+    fold_retired_view,
 )
 from echo_personal_tool.domain.services.view_recognition_inference import (
     ViewInferenceConfig,
     aggregate_predictions_with_ood,
     prepare_clip_for_view_model,
+)
+from echo_personal_tool.infrastructure.onnx_contract import (
+    UNVERIFIED,
+    WEIGHTS_UNVERIFIED,
+    ModelIntegrityError,
+    OnnxIoContract,
+    contract_problems,
+    integrity_status,
 )
 from echo_personal_tool.infrastructure.paths import models_dirs_for_read
 
@@ -44,11 +53,25 @@ from echo_personal_tool.infrastructure.paths import models_dirs_for_read
 #: collide with the segmentation models' ``inference`` / ``la_inference``.
 MANIFEST_SECTION = "view_recognition"
 
-#: Output order of the published ONNX asset. The active set can be shorter
-#: (SAX/TEE are not used); raw logits are subset to the active names before
-#: aggregation. A future export trained directly on the active set needs no
-#: subsetting because the column count then matches ``class_names``.
-_TRAINED_CLASS_NAMES: tuple[str, ...] = ("A4C", "A2C", "A3C", "PLAX", "SAX", "PSAX", "TEE")
+#: Output order of the published ONNX asset (trained before SAX/TEE were
+#: retired). Raw outputs are mapped onto the active names before aggregation:
+#: the ``SAX`` column is folded into ``PSAX`` (same window, two names) and
+#: ``TEE`` is dropped. A future export trained directly on the active set needs
+#: no mapping because the column count then matches ``class_names``.
+_TRAINED_CLASS_NAMES: tuple[str, ...] = LEGACY7_VIEWS
+
+#: Output order of models trained with the former ``extended9`` preset.
+_LEGACY_EXTENDED9: tuple[str, ...] = (
+    "PLAX",
+    "PSAX",
+    "A4C",
+    "RV_A4C",
+    "A2C",
+    "A3C",
+    "SUBCOSTAL",
+    "SAX",
+    "TEE",
+)
 
 
 def _default_models_dir() -> Path:
@@ -81,8 +104,8 @@ def _resolve_class_names(manifest: dict[str, Any] | None, default: Sequence[str]
         if isinstance(section, dict):
             raw = section.get("class_names")
             if isinstance(raw, (list, tuple)) and raw:
-                return tuple(str(name) for name in raw)
-    return tuple(default)
+                return fold_class_names([str(name) for name in raw])
+    return fold_class_names(list(default))
 
 
 def _resolve_model_path(models_dir: Path, manifest: dict[str, Any]) -> Path | None:
@@ -143,13 +166,45 @@ def _resolve_sha256(manifest: dict[str, Any]) -> str | None:
 
 def _verify_model_integrity(model_path: Path, expected_sha256: str | None) -> None:
     """Check SHA256 of the ONNX model against the manifest entry."""
-    if not expected_sha256:
-        return
-    actual = hashlib.sha256(model_path.read_bytes()).hexdigest()
-    if actual != expected_sha256:
-        raise RuntimeError(
-            f"Model integrity check failed for {model_path.name}: expected {expected_sha256[:16]}…, got {actual[:16]}…"
+    integrity_status(model_path, expected_sha256)
+
+
+def _active_entry(manifest: dict[str, Any] | None) -> dict[str, Any]:
+    if manifest is None:
+        return {}
+    section = manifest.get(MANIFEST_SECTION, {})
+    active_model = section.get("active_model") if isinstance(section, dict) else None
+    entry = (manifest.get("models", {}) or {}).get(str(active_model), {}) if active_model else {}
+    return entry if isinstance(entry, dict) else {}
+
+
+def _load_session(model_path: Path, entry: dict[str, Any]) -> tuple[Any | None, str, str]:
+    """Open a verified session, or explain why the classifier stays disabled.
+
+    Returns ``(session, integrity, problem)``. A digest or I/O-contract
+    mismatch disables the classifier instead of raising, so composition falls
+    back to the disabled recognizer and the problem is logged once.
+    """
+    expected = entry.get("sha256")
+    external = entry.get("external_data_sha256")
+    try:
+        status = integrity_status(
+            model_path,
+            str(expected) if expected else None,
+            external_sha256=str(external) if external else None,
         )
+        session = _create_session(model_path)
+        problems = contract_problems(session, OnnxIoContract.from_entry(entry))
+        if problems:
+            raise ModelIntegrityError(f"ONNX I/O contract mismatch for {model_path.name}: " + "; ".join(problems))
+    except ModelIntegrityError as exc:
+        problem = str(exc)
+        kind = "I/O contract mismatch" if "contract" in problem else "integrity check failed"
+        logger.warning("View recognition disabled: %s for %s", kind, model_path.name)
+        return None, "rejected", problem
+    if status in (UNVERIFIED, WEIGHTS_UNVERIFIED):
+        logger.warning("View recognition model %s integrity: %s", model_path.name, status)
+    return session, status, ""
 
 
 def _create_session(model_path: Path) -> Any:
@@ -196,12 +251,17 @@ class OnnxViewRecognizer:
             self._input_size = 224
             self._inference_config = ViewInferenceConfig(input_size=self._input_size)
 
+        #: Load-time integrity status (see ``onnx_contract``) and, when the
+        #: model was rejected, the reason shown in diagnostics.
+        self._integrity = ""
+        self._load_problem = ""
         if session is not None:
             self._session = session
+            self._integrity = "injected"
         elif ort is not None and self._model_path is not None and self._model_path.is_file():
-            expected_sha256 = _resolve_sha256(self._manifest) if self._manifest else None
-            _verify_model_integrity(self._model_path, expected_sha256)
-            self._session = _create_session(self._model_path)
+            self._session, self._integrity, self._load_problem = _load_session(
+                self._model_path, _active_entry(self._manifest)
+            )
         else:
             self._session = None
 
@@ -218,17 +278,32 @@ class OnnxViewRecognizer:
     def input_size(self) -> int:
         return self._input_size
 
+    @property
+    def class_names(self) -> tuple[str, ...]:
+        """Active class order (retired views already folded)."""
+        return self._class_names
+
+    @property
+    def integrity(self) -> str:
+        """Load-time integrity status of the classifier model."""
+        return self._integrity
+
+    @property
+    def load_problem(self) -> str:
+        """Why the model was rejected at load time ("" when it loaded)."""
+        return self._load_problem
+
     def recognize(self, frames: Sequence[np.ndarray]) -> RecognizedView:
         """Classify a cine clip's frames into a single :class:`RecognizedView`."""
         if self._session is None:
             raise RuntimeError("ONNX view-recognition model is not available")
         batch = prepare_clip_for_view_model(frames, config=self._inference_config)
         logits = self._run_logits(batch)
-        probs = self._select_active_columns(self._logits_to_probs(logits))
+        probs = self._select_active_columns(self._logits_to_probs(logits), merge="sum")
         cosine_sims: np.ndarray | None = None
         scale = self._inference_config.logit_scale
         if scale is not None and scale > 0.0:
-            cosine_sims = self._select_active_columns(logits / float(scale))
+            cosine_sims = self._select_active_columns(logits / float(scale), merge="max")
         return aggregate_predictions_with_ood(
             probs,
             self._class_names,
@@ -238,8 +313,14 @@ class OnnxViewRecognizer:
             min_confidence=self._inference_config.ood_min_confidence,
         )
 
-    def _select_active_columns(self, probs: np.ndarray) -> np.ndarray:
-        """Drop logits of classes that are not in the active manifest set."""
+    def _select_active_columns(self, probs: np.ndarray, *, merge: str = "sum") -> np.ndarray:
+        """Map model outputs onto the active class set.
+
+        Columns of classes outside the active set are dropped; columns of a
+        retired synonym (``SAX``) are merged into their active view
+        (``PSAX``) — probabilities are summed, cosine similarities take the
+        maximum (``merge="max"``).
+        """
         trained_names = _TRAINED_CLASS_NAMES
         explicit_order = False
         if self._manifest is not None:
@@ -251,16 +332,19 @@ class OnnxViewRecognizer:
                     explicit_order = True
         if not explicit_order and probs.shape[1] == len(self._class_names):
             return probs
-        if probs.shape[1] != len(trained_names) and probs.shape[1] == len(EXTENDED_KNOWN_VIEWS):
-            trained_names = EXTENDED_KNOWN_VIEWS
+        if probs.shape[1] != len(trained_names) and probs.shape[1] == len(_LEGACY_EXTENDED9):
+            trained_names = _LEGACY_EXTENDED9
         if probs.shape[1] != len(trained_names):
             raise RuntimeError("model output width does not match the trained class order")
-        indices: list[int] = []
+        folded = [fold_retired_view(name) for name in trained_names]
+        columns: list[np.ndarray] = []
         for name in self._class_names:
-            if name not in trained_names:
+            indices = [i for i, view in enumerate(folded) if view == name]
+            if not indices:
                 raise RuntimeError(f"class {name!r} is not in the published model output")
-            indices.append(trained_names.index(name))
-        return probs[:, indices]
+            block = probs[:, indices]
+            columns.append(block.max(axis=1) if merge == "max" else block.sum(axis=1))
+        return np.stack(columns, axis=1)
 
     def _run_logits(self, batch: np.ndarray) -> np.ndarray:
         outputs = self._session.run(

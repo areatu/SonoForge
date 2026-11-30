@@ -43,12 +43,12 @@ class TestCanonicalizeView:
             ("PLAX", "PLAX"),
             ("plax", "PLAX"),
             ("LVOT", "PLAX"),
-            ("SAX", "SAX"),
-            ("SHORT AXIS", "SAX"),
+            ("SAX", "PSAX"),
+            ("SHORT AXIS", "PSAX"),
             ("PSAX", "PSAX"),
-            ("PSSAX", "SAX"),
-            ("TEE", "TEE"),
-            ("Transesophageal", "TEE"),
+            ("PSSAX", "PSAX"),
+            ("TEE", "UNKNOWN"),
+            ("Transesophageal", "UNKNOWN"),
             ("RV_A4C", "RV_A4C"),
             ("RV-A4C", "RV_A4C"),
             ("RV4C", "RV_A4C"),
@@ -160,3 +160,34 @@ class TestViewDecisionModel:
         restored = ViewDecision.from_dict(decision.to_dict())
         assert restored.profile_id is None
         assert restored.source is ViewDecisionSource.AUTO
+
+
+class TestRetiredViews:
+    """SAX (synonym of PSAX) and TEE (20+ distinct views) are retired."""
+
+    def test_vocabularies_no_longer_offer_sax_or_tee(self) -> None:
+        for vocabulary in (KNOWN_VIEWS, EXTENDED_KNOWN_VIEWS, TTE_STANDARD_VIEWS, tuple(ALL_RECOGNIZABLE_VIEWS)):
+            assert "SAX" not in vocabulary
+            assert "TEE" not in vocabulary
+        assert "PSAX" in KNOWN_VIEWS
+
+    def test_stored_sax_sample_and_decision_load_as_psax(self) -> None:
+        sample = ViewRecognitionSample.from_dict({"sample_id": "s", "source_path": "/a", "view": "SAX"})
+        assert sample.view == "PSAX"
+        decision = ViewDecision.from_dict({"study_uid": "st", "series_uid": "se", "view": "SAX", "source": "manual"})
+        assert decision.view == "PSAX"
+
+    def test_tee_sample_stays_visible_for_cleanup(self) -> None:
+        # No silent deletion: the row keeps its label so the Auto-view tab can show it.
+        sample = ViewRecognitionSample.from_dict({"sample_id": "s", "source_path": "/a", "view": "TEE"})
+        assert sample.view == "TEE"
+
+    def test_legacy_class_names_are_folded(self) -> None:
+        raw = {
+            "schema_version": 2,
+            "class_names": ["A4C", "A2C", "A3C", "PLAX", "SAX", "PSAX", "TEE"],
+            "samples": [],
+        }
+        manifest = ViewRecognitionManifest.from_dict(raw)
+        assert manifest.class_names == ("A4C", "A2C", "A3C", "PLAX", "PSAX")
+        assert view_category("SAX") == "unknown"

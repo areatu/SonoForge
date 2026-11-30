@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -26,12 +25,20 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
+from bench.bench_quality import (
+    border_summary,
+    frame_quality,
+    print_limitations,
+    read_vendor,
+    write_summary,
+)
+
 from echo_personal_tool.domain.models.contour import Contour
 from echo_personal_tool.domain.services.bench_metrics import (
     aggregate_bench_results,
     annulus_endpoint_error,
-    mask_iou,
 )
+from echo_personal_tool.domain.services.eval_limitations import segmentation_limitations
 from echo_personal_tool.domain.services.gold_store import load_gold
 from echo_personal_tool.domain.services.la_segmentation_service import (
     explain_la_auto_reject_reason,
@@ -190,6 +197,8 @@ def run_bench(
         default_path = gold.get("instance_path", "")
         pixel_spacing = tuple(gold.get("pixel_spacing_mm", [0.15, 0.15]))
         ps = (float(pixel_spacing[0]), float(pixel_spacing[1])) if len(pixel_spacing) >= 2 else None
+        # Border distances in mm only with a recorded spacing (the 0.15 default is a guess).
+        measured_ps = ps if gold.get("pixel_spacing_mm") else None
 
         es_frames = [
             frame
@@ -227,6 +236,7 @@ def run_bench(
                 "phase": "ES",
                 "frame_index": frame_index,
                 "mask_pixels": mask_pixels,
+                "vendor": read_vendor(instance_path),
             }
 
             if contour is None:
@@ -273,15 +283,7 @@ def run_bench(
             row["reject"] = False
             row["reject_reason"] = None
 
-            gold_mask = np.zeros(frame.shape[:2], dtype=np.uint8)
-            gold_pts = np.array(es_frame.get("points", []), dtype=np.int32)
-            if len(gold_pts) >= 3:
-                import cv2
-
-                cv2.fillPoly(gold_mask, [gold_pts], 1)
-            pred_mask = _contour_to_mask(contour, frame.shape[:2])
-            iou = mask_iou(pred_mask, gold_mask)
-            row["iou"] = round(iou, 4)
+            row.update(frame_quality(contour.closed_polygon_points(), es_frame, frame.shape[:2], measured_ps))
 
             if contour.mitral_annulus and es_frame.get("mitral_annulus"):
                 gold_ann = es_frame["mitral_annulus"]
@@ -319,6 +321,7 @@ def run_bench(
 
     # Aggregate
     summary = aggregate_bench_results(rows)
+    summary.update(border_summary(rows))
 
     # LA-specific gates
     n = len(rows)
@@ -374,17 +377,32 @@ def run_bench(
         passed = reject_rate < 0.20
         print(f"  Reject < 20%:   {reject_rate:.1%}  {'PASS' if passed else 'FAIL'}")
 
-    # Write CSV
+    if summary.get("median_p2c_median_mm") is not None:
+        print(f"  Border median mm: {summary['median_p2c_median_mm']:.2f} (p95 {summary['median_p2c_p95_mm']:.2f})")
+
+    limitations = segmentation_limitations(rows, expected_views=("A4C",))
+    print_limitations(limitations)
+
+    # Write CSV + summary sidecar
     if output_path is not None:
+        fieldnames: list[str] = []
+        for item in rows:
+            fieldnames.extend(key for key in item if key not in fieldnames)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        fieldnames = list(rows[0].keys()) if rows else []
         with open(output_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer = csv.DictWriter(f, fieldnames=fieldnames, restval="")
             writer.writeheader()
             writer.writerows(rows)
         print(f"\nCSV: {output_path}")
+        summary_path = write_summary(
+            output_path,
+            summary=summary,
+            limitations=limitations,
+            extra={"engine": {"model_id": engine.model_id, "integrity": engine.integrity}},
+        )
+        print(f"Summary: {summary_path}")
 
-    return {"rows": rows, "summary": summary}
+    return {"rows": rows, "summary": summary, "limitations": [item.to_dict() for item in limitations]}
 
 
 def main() -> int:

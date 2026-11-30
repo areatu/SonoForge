@@ -68,9 +68,13 @@ from echo_personal_tool.infrastructure.view_recognition_dataset import (
 
 CLASS_NAMES = list(KNOWN_VIEWS)
 INPUT_SIZE = 224
+#: ``core5`` = apical + parasternal classes; ``tte7`` adds RV-focused A4C and
+#: subcostal. The former ``legacy7``/``extended9`` presets carried the retired
+#: SAX/TEE classes and are accepted as aliases of ``core5``/``tte7``.
 CLASS_PRESETS: dict[str, tuple[str, ...]] = {
-    "legacy7": KNOWN_VIEWS,
+    "core5": KNOWN_VIEWS,
     "tte7": TTE_STANDARD_VIEWS,
+    "legacy7": KNOWN_VIEWS,
     "extended9": EXTENDED_KNOWN_VIEWS,
 }
 
@@ -167,9 +171,9 @@ def _parse_args(argv: list[str] | None = None) -> TrainArgs:
     )
     parser.add_argument(
         "--class-preset",
-        choices=("manifest", "legacy7", "tte7", "extended9"),
+        choices=("manifest", "core5", "tte7", "legacy7", "extended9"),
         default="manifest",
-        help="active class list (manifest uses manifest.class_names)",
+        help="active class list (manifest uses manifest.class_names; legacy7/extended9 are aliases of core5/tte7)",
     )
     parser.add_argument(
         "--focal-gamma",
@@ -693,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
             build_dicom_clip_provider,
         )
 
-        clip_provider = build_dicom_clip_provider(DicomReaderImpl())
+        clip_provider = build_dicom_clip_provider(DicomReaderImpl(), root=args.manifest_path.parent)
     train(args, clip_provider)
     return 0
 

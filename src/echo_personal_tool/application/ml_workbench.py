@@ -43,9 +43,16 @@ def collection_settings() -> dict[str, Any]:
     return settings
 
 
-def configure_collection(*, enabled: bool, directory: Path, quota_bytes: int) -> None:
-    """Persist explicit consent; collection binds this configuration at restart."""
-    save_settings(enabled=enabled, directory=directory, quota_bytes=quota_bytes)
+def configure_collection(
+    *, enabled: bool, directory: Path, quota_bytes: int, auto_view_directory: Path | None = None
+) -> None:
+    """Persist explicit consent; collection binds this configuration at restart.
+
+    The Auto-view folder is read on every write, so it applies immediately.
+    """
+    save_settings(
+        enabled=enabled, directory=directory, quota_bytes=quota_bytes, auto_view_directory=auto_view_directory
+    )
 
 
 def workbench_available(profile: str) -> bool:

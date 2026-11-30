@@ -46,7 +46,10 @@ def test_view_category_covers_known_views() -> None:
 
 def test_clip_label_index_round_trip() -> None:
     assert clip_label_index("A4C", KNOWN_VIEWS) == 0
-    assert clip_label_index("TEE", KNOWN_VIEWS) == len(KNOWN_VIEWS) - 1
+    assert clip_label_index("PSAX", KNOWN_VIEWS) == len(KNOWN_VIEWS) - 1
+    # Retired classes are not part of the label space any more.
+    assert clip_label_index("TEE", KNOWN_VIEWS) == -1
+    assert clip_label_index("SAX", KNOWN_VIEWS) == -1
     assert clip_label_index("UNSEEN", KNOWN_VIEWS) == -1
 
 

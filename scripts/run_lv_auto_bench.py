@@ -21,17 +21,26 @@ from bench.bench_lvef import (
     _gold_frame_to_contour,
     _resolve_pixel_spacing,
 )
+from bench.bench_quality import (
+    border_summary,
+    frame_quality,
+    print_limitations,
+    read_vendor,
+    write_summary,
+)
+
 from echo_personal_tool.domain.models.contour import Contour
 from echo_personal_tool.domain.services.bench_metrics import (
     aggregate_bench_results,
     annulus_endpoint_error,
     lvef_reject_gate,
-    mask_iou,
     zero_edit_accept,
 )
+from echo_personal_tool.domain.services.contour_geometry import smooth_open_arc
+from echo_personal_tool.domain.services.ef_agreement import ef_error_decomposition, relative_bias
+from echo_personal_tool.domain.services.eval_limitations import Limitation, segmentation_limitations
 from echo_personal_tool.domain.services.gold_store import frame_instance_key, load_gold
 from echo_personal_tool.domain.services.segment_roi import (
-    echonet_crop_mode_for_media,
     resolve_segment_roi_xyxy,
 )
 from echo_personal_tool.domain.services.segmentation_service import (
@@ -39,7 +48,6 @@ from echo_personal_tool.domain.services.segmentation_service import (
     open_arc_from_cavity_mask,
     papillary_mask_cleanup,
 )
-from echo_personal_tool.domain.services.contour_geometry import smooth_open_arc
 from echo_personal_tool.infrastructure.dicom_frame_panels import try_parse_from_path
 from echo_personal_tool.infrastructure.dicom_reader import DicomReaderImpl
 from echo_personal_tool.infrastructure.onnx_engine import OnnxInferenceEngine
@@ -139,6 +147,42 @@ def _find_gold_frame(
     return None
 
 
+def _reference_lvef(study: dict, gold: dict) -> float | None:
+    """Clinically reported EF (%) for the derivation control, if recorded.
+
+    Looked up as ``reference_lvef`` in the bench manifest study entry first,
+    then in the gold JSON. It must be an *independent* value (the EF the
+    cardiologist reported), not one computed from the same gold contours.
+    """
+    for source in (study, gold):
+        value = source.get("reference_lvef")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and 0.0 < float(value) < 100.0:
+            return float(value)
+    return None
+
+
+def _ef_summary(rows: list[dict]) -> dict:
+    """EF error decomposition and volume bias over complete ED/ES pairs."""
+    pairs = [r for r in rows if r.get("pair_complete") and r.get("phase") == "ED"]
+    return {
+        "ef_error_decomposition": ef_error_decomposition(pairs),
+        "edv_relative_bias": relative_bias((r.get("edv_auto"), r.get("edv_gold")) for r in pairs),
+        "esv_relative_bias": relative_bias((r.get("esv_auto"), r.get("esv_gold")) for r in pairs),
+    }
+
+
+def _write_csv(output_path: Path, rows: list[dict]) -> None:
+    """CSV with the union of row keys (reject rows carry fewer columns)."""
+    fieldnames: list[str] = []
+    for row in rows:
+        fieldnames.extend(key for key in row if key not in fieldnames)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames, restval="")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def run_bench(
     manifest_path: Path,
     *,
@@ -181,8 +225,10 @@ def run_bench(
             continue
         gold = load_gold(gold_path)
 
-        # Resolve pixel spacing once per instance
+        # Resolve pixel spacing, scanner vendor and reference EF once per instance
         spacing = _resolve_pixel_spacing(gold, instance_path)
+        vendor = read_vendor(instance_path)
+        reference_lvef = _reference_lvef(study, gold)
 
         for phase_key, frame_key in [("ED", "ed_frame"), ("ES", "es_frame")]:
             frame_index = study.get(frame_key)
@@ -207,6 +253,7 @@ def run_bench(
                 "instance": instance_path.name,
                 "phase": phase_key,
                 "frame_index": frame_index,
+                "vendor": vendor,
             }
 
             if contour is None:
@@ -250,16 +297,8 @@ def run_bench(
                 rows.append(row)
                 continue
 
-            # Compute IoU
-            gold_mask = np.zeros(frame.shape[:2], dtype=np.uint8)
-            gold_pts = np.array(gold_frame["points"], dtype=np.int32)
-            if len(gold_pts) >= 3:
-                import cv2
-
-                cv2.fillPoly(gold_mask, [gold_pts], 1)
-            pred_mask = _contour_to_mask(contour, frame.shape[:2])
-            iou = mask_iou(pred_mask, gold_mask)
-            row["iou"] = round(iou, 4)
+            # Region (IoU/Dice) and border (point-to-curve, mm) metrics
+            row.update(frame_quality(contour.closed_polygon_points(), gold_frame, frame.shape[:2], spacing))
 
             # Annulus endpoint error
             if contour.mitral_annulus and gold_frame.get("mitral_annulus"):
@@ -293,6 +332,7 @@ def run_bench(
                 instance_key,
                 {
                     "spacing": spacing,
+                    "reference_lvef": reference_lvef,
                     "auto": {},
                     "gold": {},
                     "rows": {},
@@ -344,6 +384,9 @@ def run_bench(
             row["lvef_delta"] = pair_result["lvef_delta"]
             row["lvef_skip_reason"] = pair_result["lvef_skip_reason"]
             row["pair_complete"] = pair_result["lvef_skip_reason"] is None and pair_result["lvef_delta"] is not None
+            row["lvef_reference"] = pd["reference_lvef"]
+            for volume_key in ("edv_auto", "esv_auto", "edv_gold", "esv_gold"):
+                row[volume_key] = pair_result.get(volume_key)
 
     # --- Zero-edit + LVEF reject pass ---
     for row in rows:
@@ -358,6 +401,8 @@ def run_bench(
 
     # Aggregate
     summary = aggregate_bench_results(rows)
+    summary.update(border_summary(rows))
+    summary.update(_ef_summary(rows))
 
     # Gate A median: deduplicate lvef_delta by instance (use ED rows only to avoid 2x)
     deduped_deltas = [
@@ -383,6 +428,10 @@ def run_bench(
     print("\n--- Gate Check (release targets) ---")
     if median_iou is not None:
         print(f"  IoU > 0.82:        {median_iou:.4f}  {'PASS' if median_iou > 0.82 else 'FAIL'}")
+    if summary.get("median_dice") is not None:
+        print(f"  Dice (info):       {summary['median_dice']:.4f}")
+    if summary.get("median_p2c_median_mm") is not None:
+        print(f"  Border median mm:  {summary['median_p2c_median_mm']:.2f} (p95 {summary['median_p2c_p95_mm']:.2f})")
     if median_lvef is not None:
         print(f"  |ΔLVEF| < 5%:      {median_lvef:.2f}  {'PASS' if median_lvef < 5.0 else 'FAIL'}")
     else:
@@ -399,17 +448,37 @@ def run_bench(
         lvef_reject_rate = n_lvef_reject / (total_pairs * 2)  # both ED/ES rows
         print(f"  LVEF reject >15%:  {n_lvef_reject}/{len(rows)} frames ({lvef_reject_rate:.1%} of paired frames)")
 
-    # Write CSV
-    if output_path is not None:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        fieldnames = list(rows[0].keys()) if rows else []
-        with open(output_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=fieldnames)
-            writer.writeheader()
-            writer.writerows(rows)
-        print(f"\nCSV: {output_path}")
+    decomposition = summary["ef_error_decomposition"]
+    for label, key in (("model (auto vs expert)", "model"), ("derivation (expert vs ref)", "derivation")):
+        stats = decomposition.get(key)
+        if stats:
+            print(f"  EF {label}: bias {stats['bias']:+.2f}, LoA {stats['loa_low']:+.2f}..{stats['loa_high']:+.2f}")
 
-    return {"rows": rows, "summary": summary}
+    limitations = segmentation_limitations(rows, expected_views=("A4C", "A2C"))
+    if any(r.get("pair_complete") for r in rows):
+        limitations.append(
+            Limitation(
+                "monoplane_ef",
+                "info",
+                "EF is single-plane (A4C) Simpson; biplane EF and A2C contours are not evaluated here.",
+                "ФВ считается монопланово (A4C, Симпсон); бипланная ФВ и контуры A2C здесь не оцениваются.",
+            )
+        )
+    print_limitations(limitations)
+
+    # Write CSV + summary sidecar
+    if output_path is not None:
+        _write_csv(output_path, rows)
+        print(f"\nCSV: {output_path}")
+        summary_path = write_summary(
+            output_path,
+            summary=summary,
+            limitations=limitations,
+            extra={"engine": {"model_id": engine.model_id, "integrity": engine.integrity}},
+        )
+        print(f"Summary: {summary_path}")
+
+    return {"rows": rows, "summary": summary, "limitations": [item.to_dict() for item in limitations]}
 
 
 def main() -> int:

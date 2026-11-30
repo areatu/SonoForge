@@ -14,6 +14,7 @@ adapter would close an import cycle (#328).
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, cast
 
 from echo_personal_tool.application.preferences_contract import (
@@ -134,6 +135,55 @@ def gold_annotation_enabled() -> bool:
     return _read_bool(_settings_store().value("gold_annotation_enabled"), False)
 
 
+def gold_dataset_root() -> Path | None:
+    """Resolved, existing gold dataset directory, or ``None`` when unconfigured.
+
+    Mirrors the path resolution that :meth:`AppController.save_gold_annotation`
+    performs, so UI availability checks and the fan-out export agree on whether
+    a gold write is actually possible. Honours the ``ECHO_GOLD_PATH`` fallback.
+    """
+    import os
+
+    from echo_personal_tool.infrastructure.user_preferences import _settings_store
+
+    value = str(_settings_store().value("gold_dataset_path", ""))
+    if not value:
+        value = os.environ.get("ECHO_GOLD_PATH", "")
+    if not value:
+        return None
+    root = Path(value)
+    return root if root.is_dir() else None
+
+
+def auto_view_from_manual() -> bool:
+    """Remembered state of "add to Auto-view" in the view override dialog (default off)."""
+    from echo_personal_tool.infrastructure.user_preferences import _read_bool, _settings_store
+
+    return _read_bool(_settings_store().value("auto_view_from_manual"), False)
+
+
+def set_auto_view_from_manual(enabled: bool) -> None:
+    from echo_personal_tool.infrastructure.user_preferences import _settings_store
+
+    _settings_store().setValue("auto_view_from_manual", bool(enabled))
+
+
+def gold_export_status() -> tuple[bool, str]:
+    """Whether a gold write is possible now, plus a reason key when it is not.
+
+    The gate is identical to :meth:`AppController.save_gold_annotation`: the
+    ``gold_annotation_enabled`` flag (or ``ECHO_GOLD_EXPORT=1``) AND an existing
+    gold dataset directory. Returns ``(True, "")`` or ``(False, <i18n key>)``.
+    """
+    import os
+
+    if not gold_annotation_enabled() and os.environ.get("ECHO_GOLD_EXPORT", "") != "1":
+        return False, "ml.save_gold_disabled_setting"
+    if gold_dataset_root() is None:
+        return False, "ml.save_gold_disabled_path"
+    return True, ""
+
+
 __all__ = [
     "DEFAULT_CALIPER_LINE_WIDTH",
     "DEFAULT_CONTOUR_LINE_WIDTH",
@@ -191,7 +241,11 @@ __all__ = [
     "default_measurement_persistence_enabled",
     "default_measurements_at_rest_encrypted",
     "default_user_preferences",
+    "auto_view_from_manual",
     "gold_annotation_enabled",
+    "gold_dataset_root",
+    "gold_export_status",
+    "set_auto_view_from_manual",
     "load_user_preferences",
     "normalize_ui_scale",
     "resolve_wl_values",

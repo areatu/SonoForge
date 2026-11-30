@@ -30,6 +30,7 @@ from echo_personal_tool.domain.services.view_recognition_workflow import (
 )
 
 if TYPE_CHECKING:
+    from echo_personal_tool.application.confirmed_material import ConfirmedMaterial
     from echo_personal_tool.application.frame_cache import FrameCache
     from echo_personal_tool.application.workers.view_recognition_worker import (
         ViewRecognitionWorker,
@@ -183,6 +184,45 @@ class ViewRecognitionCoordinator(QObject):
         self._suggestions[key] = self._workflow.suggestion_from_decision(decision)
         self.decision_changed.emit(decision)
         return decision
+
+    def confirm_material_view(self, material: ConfirmedMaterial) -> None:
+        """Persist a view confirmed elsewhere (contour prompt) as MANUAL.
+
+        On the loaded clip this goes through :meth:`choose_view` so the badge
+        updates; for a clip that is no longer on screen the decision is stored
+        directly under the same clip key.
+        """
+        instance = self._current_instance()
+        if instance is not None and self._clip_uid(instance) == material.clip_uid:
+            self.choose_view(material.view)
+            return
+        self._workflow.apply_override(material.view, study_uid=material.study_uid, series_uid=material.clip_uid)
+
+    def auto_view_available(self) -> bool:
+        """Whether the loaded clip can be added to the Auto-view corpus now."""
+        from echo_personal_tool.application import auto_view_sink
+
+        instance = self._current_instance()
+        return instance is not None and instance.path is not None and auto_view_sink.auto_view_directory() is not None
+
+    def record_auto_view(self, view: str) -> bool:
+        """Write (or, for ``UNKNOWN``, remove) the loaded clip in the Auto-view corpus.
+
+        Returns ``True`` when the corpus was updated; failures never touch the
+        view decision that the caller has already persisted.
+        """
+        from echo_personal_tool.application import auto_view_sink
+        from echo_personal_tool.application.confirmed_material import material_from_instance
+
+        instance = self._current_instance()
+        if instance is None:
+            return False
+        material = material_from_instance(instance, self._resolve_study_uid(instance), view)
+        try:
+            auto_view_sink.record(material)
+        except (OSError, ValueError):
+            return False
+        return True
 
     def apply_decision(self, decision: ViewDecision) -> None:
         """Persist an externally built decision (UI / tests)."""

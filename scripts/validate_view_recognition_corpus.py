@@ -36,18 +36,29 @@ from echo_personal_tool.domain.services.view_recognition_corpus import (  # noqa
 )
 
 
-def _check_dicom_sources(samples) -> list[str]:
-    """Return per-sample problems for missing / unreadable source files."""
+def _check_dicom_sources(samples, manifest_dir: Path | None = None) -> list[str]:
+    """Return per-sample problems for missing / unreadable source files.
+
+    ``manifest_dir`` resolves relocatable sources (``@root/...`` via
+    ``roots.json``, or manifest-relative paths); absolute paths are unaffected.
+    """
     import pydicom
 
     from echo_personal_tool.infrastructure.dicom_validator import (
         InvalidDicomError,
         validate_dicom_header,
     )
+    from echo_personal_tool.infrastructure.view_recognition_dataset import load_roots, locate_source
 
     problems: list[str] = []
+    base = manifest_dir or Path.cwd()
+    roots = load_roots(base)
     for sample in samples:
-        path = Path(sample.source_path)
+        try:
+            path = locate_source(sample.source_path, base, roots)
+        except KeyError:
+            problems.append(f"{sample.sample_id}: data root not mapped in roots.json: {sample.source_path}")
+            continue
         if not path.is_file():
             problems.append(f"{sample.sample_id}: source file missing: {sample.source_path}")
             continue
@@ -87,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
 
     problems = validate_corpus(manifest.samples, class_names=manifest.class_names or KNOWN_VIEWS)
     if args.check_dicom:
-        problems.extend(_check_dicom_sources(manifest.samples))
+        problems.extend(_check_dicom_sources(manifest.samples, args.manifest.parent))
 
     summary = summarize_corpus(manifest.samples, class_names=manifest.class_names or KNOWN_VIEWS)
     print(f"manifest: {args.manifest}")

@@ -109,8 +109,9 @@ def test_annotations_override_protocol_name(tmp_path: Path) -> None:
     )
     samples, diagnostics = collect_samples(root, annotations_path=annotations)
     assert len(samples) == 1
-    # Dominant view from annotations wins over the unusable ProtocolName.
-    assert samples[0].view == "SAX"
+    # Dominant view from annotations wins over the unusable ProtocolName;
+    # the retired "SAX" spelling is canonicalised to PSAX.
+    assert samples[0].view == "PSAX"
     assert diagnostics == []
 
 

@@ -481,9 +481,11 @@ def update_manifest(onnx_path: Path, *, input_size: int = INPUT_SIZE) -> None:
             "export_script": "scripts/finetune_la_seg.py",
         }
     else:
-        models[MODEL_ID]["sha256"] = _sha256(onnx_path)
-        models[MODEL_ID]["file_size_bytes"] = onnx_path.stat().st_size
         models[MODEL_ID]["status"] = "exported"
+    from echo_personal_tool.infrastructure.onnx_contract import apply_model_digests
+
+    # Graph *and* external-weights sidecar: the graph digest alone does not cover the weights.
+    apply_model_digests(models[MODEL_ID], onnx_path)
 
     if "la_inference" not in manifest:
         manifest["la_inference"] = {

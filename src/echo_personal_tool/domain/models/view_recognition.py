@@ -22,9 +22,27 @@ from typing import Any
 
 import numpy as np
 
-#: Canonic view identifiers the legacy v1/v2 7-class classifier emits.
-#: ``UNKNOWN_VIEW`` is the fallback when the clip does not match a recognised view.
-KNOWN_VIEWS: tuple[str, ...] = ("A4C", "A2C", "A3C", "PLAX", "SAX", "PSAX", "TEE")
+#: Active view classes of the Auto-view classifier and the default class order
+#: of a corpus manifest. ``UNKNOWN_VIEW`` is the fallback when the clip does
+#: not match a recognised view.
+#:
+#: ``SAX`` and ``TEE`` were retired: ``SAX`` is only another name for the
+#: parasternal short axis (``PSAX``), and transoesophageal echo has 20+
+#: visually distinct views that one ``TEE`` class cannot represent.
+KNOWN_VIEWS: tuple[str, ...] = ("A4C", "A2C", "A3C", "PLAX", "PSAX")
+
+#: Output column order of the published v1 classifier asset (7 classes,
+#: trained before ``SAX``/``TEE`` were retired). Only adapters reading that
+#: asset's logits may use it; nothing new is labelled or trained with it.
+LEGACY7_VIEWS: tuple[str, ...] = ("A4C", "A2C", "A3C", "PLAX", "SAX", "PSAX", "TEE")
+
+#: Retired labels that are pure synonyms of an active view. Stored corpora,
+#: view decisions and legacy model outputs are folded onto the target.
+RETIRED_VIEW_SYNONYMS: dict[str, str] = {"SAX": "PSAX"}
+
+#: Labels no longer offered or trained. ``TEE`` has no synonym: such samples
+#: stay visible in the Auto-view tab so the user can delete or relabel them.
+RETIRED_VIEWS: frozenset[str] = frozenset({"SAX", "TEE"})
 
 #: Transthoracic standard view set including RV-focused apical 4-chamber and
 #: subcostal windows (issue #688 / ML.0b).
@@ -48,8 +66,6 @@ EXTENDED_KNOWN_VIEWS: tuple[str, ...] = (
     "A2C",
     "A3C",
     "SUBCOSTAL",
-    "SAX",
-    "TEE",
 )
 ALL_RECOGNIZABLE_VIEWS: frozenset[str] = frozenset(EXTENDED_KNOWN_VIEWS)
 UNKNOWN_VIEW: str = "UNKNOWN"
@@ -75,10 +91,8 @@ _VIEW_CATEGORY: dict[str, str] = {
     "A2C": "apical",
     "A3C": "apical",
     "PLAX": "parasternal_long",
-    "SAX": "parasternal_short",
     "PSAX": "parasternal_short",
     "SUBCOSTAL": "subcostal",
-    "TEE": "tee",
     UNKNOWN_VIEW: "unknown",
 }
 
@@ -106,11 +120,40 @@ _VIEW_ALIASES: dict[str, frozenset[str]] = {
     "A2C": frozenset({"a2c", "ap2", "2ch", "2cv", "2c", "2-chamber", "two-chamber"}),
     "A3C": frozenset({"a3c", "ap3", "3ch", "3cv", "3c", "3-chamber", "three-chamber"}),
     "PLAX": frozenset({"plax", "psla", "psax_l", "lvot", "parasternal_long", "parasternal long axis"}),
-    "SAX": frozenset({"sax", "pssax", "short_axis", "short axis", "short-axis", "sa", "mid_sax"}),
-    "PSAX": frozenset({"psax", "parasternal_short", "parasternal short axis", "parasternal-short"}),
+    "PSAX": frozenset(
+        {
+            "psax",
+            "parasternal_short",
+            "parasternal short axis",
+            "parasternal-short",
+            # Former ``SAX`` class: the same parasternal short-axis window.
+            "sax",
+            "pssax",
+            "short_axis",
+            "short axis",
+            "short-axis",
+            "sa",
+            "mid_sax",
+        }
+    ),
     "SUBCOSTAL": frozenset({"subcostal", "sub-costal", "subxiphoid", "sc", "sc4c", "subcostal 4c"}),
-    "TEE": frozenset({"tee", "tga", "transesophageal", "trans-esophageal"}),
 }
+
+
+def fold_retired_view(view: str) -> str:
+    """Map a retired synonym (``SAX``) onto its active view; others unchanged."""
+    return RETIRED_VIEW_SYNONYMS.get(view, view)
+
+
+def fold_class_names(names: Sequence[str]) -> tuple[str, ...]:
+    """Class order without retired views: synonyms folded, ``TEE`` dropped, no duplicates."""
+    folded: list[str] = []
+    for name in names:
+        view = fold_retired_view(str(name))
+        if view in RETIRED_VIEWS or view in folded:
+            continue
+        folded.append(view)
+    return tuple(folded)
 
 
 def view_category(view: str) -> str:
@@ -171,12 +214,22 @@ class ViewSampleMetadata:
     * ``view_tag`` — the burned-in / tag spelling the label was derived from
       (optional; may differ from ``protocol_name``).
     * ``acquisition_note`` — free-form labeller note (optional).
+    * ``study_uid`` / ``series_uid`` / ``sop_instance_uid`` — DICOM identity
+      of the source clip, so the labelled sample can be cross-referenced back
+      to the Training archive / Gold sinks without embedding pixels here.
+    * ``view_source`` — provenance of the view label: ``"manual"`` when a
+      human confirmed it via the badge/override, otherwise ``""`` (never an
+      automatically predicted view, which must not be written as ground truth).
     """
 
     protocol_name: str = ""
     vendor: str = ""
     view_tag: str = ""
     acquisition_note: str = ""
+    study_uid: str = ""
+    series_uid: str = ""
+    sop_instance_uid: str = ""
+    view_source: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -184,6 +237,10 @@ class ViewSampleMetadata:
             "vendor": self.vendor,
             "view_tag": self.view_tag,
             "acquisition_note": self.acquisition_note,
+            "study_uid": self.study_uid,
+            "series_uid": self.series_uid,
+            "sop_instance_uid": self.sop_instance_uid,
+            "view_source": self.view_source,
         }
 
     @classmethod
@@ -193,6 +250,10 @@ class ViewSampleMetadata:
             vendor=str(data.get("vendor", "")),
             view_tag=str(data.get("view_tag", "")),
             acquisition_note=str(data.get("acquisition_note", "")),
+            study_uid=str(data.get("study_uid", "")),
+            series_uid=str(data.get("series_uid", "")),
+            sop_instance_uid=str(data.get("sop_instance_uid", "")),
+            view_source=str(data.get("view_source", "")),
         )
 
 
@@ -224,7 +285,7 @@ class ViewRecognitionSample:
         return cls(
             sample_id=str(data["sample_id"]),
             source_path=str(data["source_path"]),
-            view=str(data["view"]),
+            view=fold_retired_view(str(data["view"])),
             split=str(data.get("split", "train")),
             metadata=metadata,
         )
@@ -255,7 +316,7 @@ class ViewRecognitionManifest:
         raw = data.get("samples", [])
         version = int(data.get("schema_version", 1))
         raw_classes = data.get("class_names")
-        class_names = tuple(str(v) for v in raw_classes) if raw_classes else KNOWN_VIEWS
+        class_names = fold_class_names([str(v) for v in raw_classes]) if raw_classes else KNOWN_VIEWS
         return cls(
             samples=tuple(ViewRecognitionSample.from_dict(s) for s in raw),
             schema_version=version,
@@ -305,7 +366,7 @@ class ViewDecision:
         return cls(
             study_uid=str(data["study_uid"]),
             series_uid=str(data["series_uid"]),
-            view=str(data["view"]),
+            view=fold_retired_view(str(data["view"])),
             source=ViewDecisionSource(str(data.get("source", "manual"))),
             confidence=float(data.get("confidence", 1.0)),
             profile_id=(str(data["profile_id"]) if data.get("profile_id") else None),

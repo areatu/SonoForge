@@ -179,7 +179,7 @@ def test_iter_samples_in_split_filters_in_order() -> None:
 
 
 def test_split_and_validate_extended_views_preserve_all_samples() -> None:
-    samples = _corpus(["A4C", "RV_A4C", "RV_A4C", "SUBCOSTAL", "SUBCOSTAL", "TEE"])
+    samples = _corpus(["A4C", "RV_A4C", "RV_A4C", "SUBCOSTAL", "SUBCOSTAL", "PLAX"])
     train, val = split_corpus(samples, val_ratio=0.5, seed=11, views=EXTENDED_KNOWN_VIEWS)
     assert len(train) + len(val) == len(samples)
     combined = [
