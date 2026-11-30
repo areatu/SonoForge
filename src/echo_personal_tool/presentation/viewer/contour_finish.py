@@ -10,15 +10,104 @@ and emit ``contour_completed``.
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
-from typing import Any
+from typing import Any, Final
 
+from echo_personal_tool.application.localization import tr, tr_plural
+from echo_personal_tool.domain.calculations.planimeter import (
+    GENERIC_AREA_CHAMBER,
+    GENERIC_VOLUME_CHAMBER,
+    closed_polygon_area_cm2,
+    next_area_label,
+    next_volume_label,
+)
 from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.domain.services.contour_geometry import (
     DEFAULT_NODE_COUNT,
     resample_open_arc,
 )
 from echo_personal_tool.domain.services.mbs_lite_service import fit_contour_from_landmarks
+from echo_personal_tool.presentation.viewer_measurement_helpers import with_measurement_identity
+
+#: A closed contour needs at least this many distinct points to be measured.
+MIN_POINTS_TO_CLOSE: Final = 3
+#: Consecutive points closer than this are collapsed by :func:`dedupe_closed_polygon`.
+MIN_POINT_SPACING_PX: Final = 0.5
+
+
+def dedupe_closed_polygon(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Drop consecutive repeats (and a repeat of the first point at the end).
+
+    Zero-length edges make the shoelace area unstable and confuse the
+    magnetic snap, so a polygon is cleaned before it is measured.
+    """
+    cleaned: list[tuple[float, float]] = []
+    for point in points:
+        if not cleaned:
+            cleaned.append(point)
+            continue
+        last = cleaned[-1]
+        if math.hypot(point[0] - last[0], point[1] - last[1]) > MIN_POINT_SPACING_PX:
+            cleaned.append(point)
+    while len(cleaned) > 1:
+        first, last = cleaned[0], cleaned[-1]
+        if math.hypot(first[0] - last[0], first[1] - last[1]) > MIN_POINT_SPACING_PX:
+            break
+        cleaned.pop()
+    return cleaned
+
+
+def finish_closed_contour(v: Any) -> bool:
+    """Commit a click-placed closed polygon (generic area/volume chambers)."""
+    from echo_personal_tool.domain.services.contour_edge_snap import snap_closed_polygon
+
+    points = dedupe_closed_polygon(list(v.contour_state.active_arc_points))
+    if len(points) < MIN_POINTS_TO_CLOSE:
+        # Not enough distinct points: keep the drawing so the operator can
+        # add the missing point instead of losing the whole contour.
+        v._measurement_label.setText(tr_plural("viewer.area_points_needed", MIN_POINTS_TO_CLOSE))
+        return False
+
+    if v._magnetic_snap_enabled:
+        edge_map = v.get_edge_map()
+        if edge_map is not None:
+            points = snap_closed_polygon(points, edge_map)
+
+    probe = Contour(
+        phase=v.contour_state.active_phase or "GEN",
+        view=v.contour_state.active_view,
+        chamber=v.contour_state.active_chamber,
+        points=list(points),
+        frame_index=v._contour_frame_index(),
+    )
+    if closed_polygon_area_cm2(probe, (1.0, 1.0)) is None:
+        # Collinear/degenerate polygon — the area would be meaningless.
+        v._measurement_label.setText(tr("viewer.area_degenerate_polygon"))
+        return False
+
+    chamber = v.contour_state.active_chamber
+    chamber_key = chamber.upper()
+    measurement_label = None
+    if chamber_key == GENERIC_AREA_CHAMBER:
+        measurement_label = next_area_label(tuple(v.contour_state.stored))
+    elif chamber_key == GENERIC_VOLUME_CHAMBER:
+        measurement_label = next_volume_label(tuple(v.contour_state.stored))
+
+    contour = Contour(
+        phase=v.contour_state.active_phase or "GEN",
+        view=v.contour_state.active_view,
+        chamber=chamber,
+        points=points,
+        frame_index=v._contour_frame_index(),
+        measurement_label=measurement_label,
+    )
+    contour = with_measurement_identity(contour)
+    v._clear_active_contour_drawing()
+    v.set_contour_from_domain(contour)
+    v._open_label_picker_for_contour(contour)
+    v.contour_completed.emit(contour)
+    return True
 
 
 def finish_manual_contour(v: Any, *, apex: tuple[float, float]) -> bool:

@@ -49,7 +49,6 @@ from echo_personal_tool.application.user_preferences import (
 from echo_personal_tool.domain.calculations.planimeter import (
     GENERIC_AREA_CHAMBER,
     GENERIC_VOLUME_CHAMBER,
-    closed_polygon_area_cm2,
     is_planimeter_polygon,
     next_area_label,
     next_volume_label,
@@ -149,7 +148,17 @@ from echo_personal_tool.presentation.viewer.context import (
     ViewerContext,
     sync_viewer_context,
 )
-from echo_personal_tool.presentation.viewer.contour_finish import finish_manual_contour
+from echo_personal_tool.presentation.viewer.contour_finish import (
+    MIN_POINT_SPACING_PX as _CONTOUR_MIN_POINT_SPACING_PX,
+)
+from echo_personal_tool.presentation.viewer.contour_finish import (
+    MIN_POINTS_TO_CLOSE as _CONTOUR_MIN_POINTS_TO_CLOSE,
+)
+from echo_personal_tool.presentation.viewer.contour_finish import (
+    dedupe_closed_polygon,
+    finish_closed_contour,
+    finish_manual_contour,
+)
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
 from echo_personal_tool.presentation.viewer.debug_overlay import DebugOverlayController
 from echo_personal_tool.presentation.viewer.display import ViewerDisplay
@@ -321,10 +330,8 @@ _CONTOUR_FINISH_MAX_SCREEN_PX = 12.0
 #: Clicking this close to the first point closes the polygon instead of adding.
 _CONTOUR_CLOSE_FIRST_POINT_PX = 16.0
 #: A polygon needs at least this many points before any gesture can close it.
-_CONTOUR_MIN_POINTS_TO_CLOSE = 3
 #: Clicks closer than this (image px) to the previous point are ignored, so a
 #: trembling hand cannot create zero-length edges that break the area math.
-_CONTOUR_MIN_POINT_SPACING_PX = 0.5
 
 _FREEZE_DIAG = os.environ.get("ECHO_FREEZE_DIAG", "0") == "1"
 _diag_log = logging.getLogger("echo_freeze_diag") if _FREEZE_DIAG else None
@@ -2700,75 +2707,10 @@ class ViewerWidget(QWidget):
 
     @staticmethod
     def _dedupe_closed_polygon(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
-        """Drop consecutive repeats (and a repeat of the first point at the end).
-
-        Zero-length edges make the shoelace area unstable and confuse the
-        magnetic snap, so a polygon is cleaned before it is measured.
-        """
-        cleaned: list[tuple[float, float]] = []
-        for point in points:
-            if not cleaned:
-                cleaned.append(point)
-                continue
-            last = cleaned[-1]
-            if math.hypot(point[0] - last[0], point[1] - last[1]) > _CONTOUR_MIN_POINT_SPACING_PX:
-                cleaned.append(point)
-        while len(cleaned) > 1:
-            first, last = cleaned[0], cleaned[-1]
-            if math.hypot(first[0] - last[0], first[1] - last[1]) > _CONTOUR_MIN_POINT_SPACING_PX:
-                break
-            cleaned.pop()
-        return cleaned
+        return dedupe_closed_polygon(points)
 
     def _finish_closed_contour(self) -> bool:
-        from echo_personal_tool.domain.services.contour_edge_snap import snap_closed_polygon
-
-        points = self._dedupe_closed_polygon(list(self.contour_state.active_arc_points))
-        if len(points) < _CONTOUR_MIN_POINTS_TO_CLOSE:
-            # Not enough distinct points: keep the drawing so the operator can
-            # add the missing point instead of losing the whole contour.
-            self._measurement_label.setText(tr_plural("viewer.area_points_needed", _CONTOUR_MIN_POINTS_TO_CLOSE))
-            return False
-
-        if self._magnetic_snap_enabled:
-            edge_map = self.get_edge_map()
-            if edge_map is not None:
-                points = snap_closed_polygon(points, edge_map)
-
-        probe = Contour(
-            phase=self.contour_state.active_phase or "GEN",
-            view=self.contour_state.active_view,
-            chamber=self.contour_state.active_chamber,
-            points=list(points),
-            frame_index=self._contour_frame_index(),
-        )
-        if closed_polygon_area_cm2(probe, (1.0, 1.0)) is None:
-            # Collinear/degenerate polygon — the area would be meaningless.
-            self._measurement_label.setText(tr("viewer.area_degenerate_polygon"))
-            return False
-
-        chamber = self.contour_state.active_chamber
-        chamber_key = chamber.upper()
-        measurement_label = None
-        if chamber_key == GENERIC_AREA_CHAMBER:
-            measurement_label = next_area_label(tuple(self.contour_state.stored))
-        elif chamber_key == GENERIC_VOLUME_CHAMBER:
-            measurement_label = next_volume_label(tuple(self.contour_state.stored))
-
-        contour = Contour(
-            phase=self.contour_state.active_phase or "GEN",
-            view=self.contour_state.active_view,
-            chamber=chamber,
-            points=points,
-            frame_index=self._contour_frame_index(),
-            measurement_label=measurement_label,
-        )
-        contour = with_measurement_identity(contour)
-        self._clear_active_contour_drawing()
-        self.set_contour_from_domain(contour)
-        self._open_label_picker_for_contour(contour)
-        self.contour_completed.emit(contour)
-        return True
+        return finish_closed_contour(self)
 
     def rollback_freehand_segment(self) -> bool:
         """Undo the last drawn segment of an in-progress freehand stroke.

@@ -180,3 +180,148 @@ def test_the_assist_is_a4c_only(owner: FakeViewer) -> None:
     owner._la_assist_request = lambda **kwargs: None
     finish_manual_contour(owner, apex=APEX)
     assert owner.la_assist_calls == []
+
+
+# ---------------------------------------------------------------------------
+# seam 31: closed-polygon finish
+# ---------------------------------------------------------------------------
+
+import numpy as np
+
+from echo_personal_tool.domain.services.contour_edge_snap import EdgeMap
+from echo_personal_tool.presentation.viewer.contour_finish import (
+    dedupe_closed_polygon,
+    finish_closed_contour,
+)
+
+
+class ClosedFakeViewer(FakeViewer):
+    """Widget stand-in for the click-placed closed polygon."""
+
+    def __init__(self, chamber: str = "AREA", phase: str = "GEN", view: str = "A4C") -> None:
+        super().__init__(chamber, phase, view)
+        self.contour_state.active_arc_points: list[tuple[float, float]] = [
+            (10.0, 10.0),
+            (110.0, 10.0),
+            (110.0, 110.0),
+            (10.0, 110.0),
+        ]
+        self.contour_state.stored: tuple = ()
+        self._magnetic_snap_enabled = False
+        self.edge_map = None
+        self.edge_map_calls = 0
+        self.label_texts: list[str] = []
+        self._measurement_label = SimpleNamespace(setText=lambda text: self.label_texts.append(text))
+        self.picker_opened: list[Contour] = []
+
+    def get_edge_map(self) -> object | None:
+        self.edge_map_calls += 1
+        return self.edge_map
+
+    def _open_label_picker_for_contour(self, contour: Contour) -> None:
+        self.picker_opened.append(contour)
+
+
+@pytest.fixture()
+def closed() -> ClosedFakeViewer:
+    return ClosedFakeViewer()
+
+
+def test_dedupe_collapses_consecutive_repeat_points() -> None:
+    points = [(0.0, 0.0), (0.1, 0.0), (10.0, 0.0)]
+    assert dedupe_closed_polygon(points) == [(0.0, 0.0), (10.0, 0.0)]
+
+
+def test_dedupe_drops_a_repeat_of_the_first_point_at_the_end() -> None:
+    points = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 0.1)]
+    assert dedupe_closed_polygon(points) == [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]
+
+
+def test_dedupe_keeps_distinct_points_as_is() -> None:
+    points = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]
+    assert dedupe_closed_polygon(points) == points
+
+
+def test_a_too_short_polygon_keeps_the_drawing(closed: ClosedFakeViewer) -> None:
+    closed.contour_state.active_arc_points = [(10.0, 10.0), (20.0, 20.0)]
+    assert finish_closed_contour(closed) is False
+    assert closed.cleared == 0
+    assert closed.completed == []
+    assert len(closed.label_texts) == 1
+    assert "3" in closed.label_texts[0]
+
+
+def test_a_square_polygon_commits(closed: ClosedFakeViewer) -> None:
+    assert finish_closed_contour(closed) is True
+    contour = closed.completed[0]
+    assert contour.chamber == "AREA"
+    assert contour.phase == "GEN"
+    assert contour.frame_index == 5
+    assert contour.points[0] == (10.0, 10.0)
+
+
+def test_the_closed_contour_carries_a_measurement_identity(closed: ClosedFakeViewer) -> None:
+    closed.contour_state.active_chamber = "LV"
+    finish_closed_contour(closed)
+    contour = closed.completed[0]
+    assert contour.measurement_id != ""
+    assert contour.measurement_label is None  # named chamber, not AREA/VOL
+
+
+def test_generic_area_chambers_get_the_next_area_label(closed: ClosedFakeViewer) -> None:
+    finish_closed_contour(closed)
+    assert closed.completed[0].measurement_label == "Площадь1"
+
+
+def test_generic_volume_chambers_get_the_next_volume_label(closed: ClosedFakeViewer) -> None:
+    closed.contour_state.active_chamber = "VOL"
+    finish_closed_contour(closed)
+    assert closed.completed[0].measurement_label == "Объем1"
+
+
+def test_named_chambers_get_no_measurement_label(closed: ClosedFakeViewer) -> None:
+    closed.contour_state.active_chamber = "LV"
+    finish_closed_contour(closed)
+    assert closed.completed[0].measurement_label is None
+
+
+def test_the_committed_polygon_opens_the_label_picker(closed: ClosedFakeViewer) -> None:
+    finish_closed_contour(closed)
+    assert closed.picker_opened == closed.completed
+    assert closed.cleared == 1
+    assert closed.set_domain == closed.completed
+
+
+def test_magnetic_snap_runs_on_the_polygon_when_enabled(closed: ClosedFakeViewer) -> None:
+    closed._magnetic_snap_enabled = True
+    closed.edge_map = EdgeMap(
+        magnitude=np.ones((256, 256), dtype=np.float32),
+        grad_x=np.zeros((256, 256), dtype=np.float32),
+        grad_y=np.zeros((256, 256), dtype=np.float32),
+        height=256,
+        width=256,
+    )
+    finish_closed_contour(closed)
+    # the edge map was consulted for the snap (uniform gradient: no movement)
+    assert closed.edge_map_calls == 1
+
+
+def test_magnetic_snap_is_skipped_when_disabled(closed: ClosedFakeViewer) -> None:
+    closed._magnetic_snap_enabled = True
+    finish_closed_contour(closed)  # edge_map is None
+    assert closed.edge_map_calls == 1
+    assert closed.completed[0].points[0] == (10.0, 10.0)
+
+
+def test_a_collinear_polygon_is_rejected(closed: ClosedFakeViewer) -> None:
+    closed.contour_state.active_arc_points = [(10.0, 10.0), (10.0, 20.0), (10.0, 30.0)]
+    assert finish_closed_contour(closed) is False
+    assert closed.completed == []
+    assert len(closed.label_texts) == 1
+    assert "одной линии" in closed.label_texts[0]
+
+
+def test_a_missing_closed_phase_defaults_to_gen(closed: ClosedFakeViewer) -> None:
+    closed.contour_state.active_phase = None
+    finish_closed_contour(closed)
+    assert closed.completed[0].phase == "GEN"
