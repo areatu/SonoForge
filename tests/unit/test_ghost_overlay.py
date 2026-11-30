@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pytest
 import pyqtgraph as pg
+import pytest
 
 from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.presentation.viewer.ghost_overlay import render_ghost_overlay
