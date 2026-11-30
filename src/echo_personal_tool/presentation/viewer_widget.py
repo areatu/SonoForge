@@ -143,6 +143,7 @@ from echo_personal_tool.presentation.viewer.contour_refine import (
     on_optical_flow_refined,
     refine_active_open_contour,
 )
+from echo_personal_tool.presentation.viewer.contour_render import create_contour_render
 from echo_personal_tool.presentation.viewer.contour_snap import (
     apply_magnetic_snap_to_contour,
     auto_snap_new_contour,
@@ -2529,31 +2530,7 @@ class ViewerWidget(QWidget):
         contour: Contour,
         contour_index: int,
     ) -> tuple[pg.PlotDataItem, pg.PlotDataItem | None, list[_ContourNodeItem]]:
-        pen = self._contour_pen_for(contour)
-        line_item = pg.PlotDataItem(pen=pen)
-        line_item.setZValue(20)
-        x_values, y_values = self._contour_xy(contour, closed=not contour.is_open_arc)
-        line_item.setData(x_values, y_values)
-        self._view.addItem(line_item)
-
-        ma_item: pg.PlotDataItem | None = None
-        if contour.is_open_arc and contour.mitral_annulus is not None:
-            septal, lateral = contour.mitral_annulus
-            ma_item = pg.PlotDataItem(pen=self._contour_pen_ma)
-            ma_item.setZValue(19)
-            ma_item.setData([septal[0], lateral[0]], [septal[1], lateral[1]])
-            self._view.addItem(ma_item)
-
-        # Simpson visualization for confirmed LV contours
-        if contour.chamber.upper() == "LV" and contour.is_open_arc and not contour.review_pending:
-            self._append_simpson_lines(contour)
-
-        node_items: list[_ContourNodeItem] = []
-        for point_index, point in enumerate(contour.points):
-            node = _ContourNodeItem(self, contour_index, point_index, point, pen)
-            self._view.addItem(node)
-            node_items.append(node)
-        return line_item, ma_item, node_items
+        return create_contour_render(self, contour, contour_index)
 
     def _append_simpson_lines(self, contour: Contour) -> None:
         append_simpson_lines(self, contour)
