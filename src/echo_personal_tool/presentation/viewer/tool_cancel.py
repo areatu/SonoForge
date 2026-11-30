@@ -17,14 +17,6 @@ from typing import Any
 from echo_personal_tool.presentation.viewer.graphics_items import _ComparisonState
 
 
-def clear_crosshair(v: Any) -> None:
-    """Hide both crosshair guide lines (empty data, the items stay alive)."""
-    if v._crosshair_h_item is not None:
-        v._crosshair_h_item.setData([], [])
-    if v._crosshair_v_item is not None:
-        v._crosshair_v_item.setData([], [])
-
-
 def cancel_active_tool(v: Any) -> None:
     """Stop whatever tool is mid-step and clear the leftover tool state."""
     if v.zoom.loupe_active:

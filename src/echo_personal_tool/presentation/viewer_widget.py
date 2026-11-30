@@ -20,6 +20,7 @@ from PySide6.QtGui import QCursor, QKeyEvent, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsView,
+    QInputDialog,  # noqa: F401  # ISSSONO-keep: historical patch point of the dialog characterization tests
     QLabel,
     QMenu,
     QMessageBox,  # noqa: F401  # ISSSONO-keep
@@ -158,6 +159,13 @@ from echo_personal_tool.presentation.viewer.contour_snap import (
     snap_open_arc_endpoints,
 )
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
+from echo_personal_tool.presentation.viewer.crosshair import (
+    clear_crosshair,
+    crosshair_panel_bounds,
+    ensure_crosshair_graphics,
+    measurement_crosshair_active,
+    update_measurement_crosshair,
+)
 from echo_personal_tool.presentation.viewer.debug_overlay import DebugOverlayController
 from echo_personal_tool.presentation.viewer.display import ViewerDisplay
 from echo_personal_tool.presentation.viewer.dispose import dispose_viewer_resources
@@ -227,7 +235,6 @@ from echo_personal_tool.presentation.viewer.linear_caliper_press import (
     handle_linear_caliper_mouse_press,
 )
 from echo_personal_tool.presentation.viewer.linear_measure import (
-    _is_generic_dist_label,
     commit_linear_measurement_from_endpoints,
     linear_measurement_from_endpoints,
     pixel_spacing_for_linear_label,
@@ -247,7 +254,7 @@ from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool, fast_gr
 from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
-from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool, clear_crosshair
+from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport
 from echo_personal_tool.presentation.viewer.user_preferences import (
     _results_overlay_style,
@@ -2087,81 +2094,19 @@ class ViewerWidget(QWidget):
         return resolve_frame_panels(self._frame_panel_layout, self.doppler.spectral_zone())
 
     def _crosshair_panel_bounds(self) -> DopplerSpectrogramRoi | None:
-        if self.doppler.get_tool_mode() != "none" and self.doppler.calibration_state is not None:
-            return self.doppler.calibration_state.roi
-        if (
-            self._linear_caliper_active
-            and not self._vessel_measurement_mode
-            and _is_generic_dist_label(self._current_caliper_label())
-        ):
-            # Generic caliper over the Doppler ROI: show the scanner-style
-            # crosshair so the time/velocity measuring zone is visible.
-            doppler_zone = self.doppler.caliper_zone()
-            if doppler_zone is not None:
-                return doppler_zone
-        if (
-            self._linear_caliper_active
-            and self._current_caliper_label() in self._vertical_caliper_labels
-            and self.mmode.calibration_state is not None
-        ):
-            return self.mmode.calibration_state.roi
-        if self._calibration_kind in {"mmode_time", "mmode_depth"}:
-            if self.mmode.pending_roi is not None:
-                return self.mmode.pending_roi
-            if self.mmode.calibration_state is not None:
-                return self.mmode.calibration_state.roi
-            if self._calibration_kind == "mmode_time":
-                panels = self._resolve_frame_panels()
-                if panels is not None and panels.m_mode is not None:
-                    return panels.m_mode.bounds
-        if self.doppler.cal_step is not None and self.doppler.pending_roi is not None:
-            return self.doppler.pending_roi
-        return None
+        return crosshair_panel_bounds(self)
 
     def _measurement_crosshair_active(self) -> bool:
-        return self._crosshair_panel_bounds() is not None
+        return measurement_crosshair_active(self)
 
     def _ensure_crosshair_graphics(self) -> None:
-        pen = pg.mkPen(dark_theme.get_theme_tokens()["overlay.label"], width=1, style=Qt.PenStyle.DashLine)
-        if self._crosshair_h_item is None:
-            self._crosshair_h_item = pg.PlotDataItem(pen=pen)
-            self._crosshair_h_item.setZValue(30)
-            self._crosshair_h_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._crosshair_h_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._crosshair_h_item)
-        if self._crosshair_v_item is None:
-            self._crosshair_v_item = pg.PlotDataItem(pen=pen)
-            self._crosshair_v_item.setZValue(30)
-            self._crosshair_v_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            self._crosshair_v_item.setAcceptHoverEvents(False)
-            self._view.addItem(self._crosshair_v_item)
+        ensure_crosshair_graphics(self)
 
     def _clear_crosshair(self) -> None:
         clear_crosshair(self)
 
     def _update_measurement_crosshair(self, x: float, y: float) -> None:
-        self._last_view_cursor_xy = (float(x), float(y))
-        panel = self._crosshair_panel_bounds()
-        if panel is None or not self._measurement_crosshair_active() or not panel.contains(x, y):
-            self._clear_crosshair()
-            return
-        # The guide follows the raw pointer even when crosshairs are disabled.
-        self.doppler.overlay.interval_guide.follow_cursor(y)
-        if not self._show_crosshair:
-            self._clear_crosshair()
-            return
-        # dP/dt: the interval is a duration between two known velocities, so the
-        # crosshair rides the velocity guide instead of the free cursor — the
-        # physician aims the *time* of the click, not its height (2026-11-17
-        # list, item 1).
-        guide_y = self.doppler.overlay.interval_guide.plot_y()
-        if guide_y is not None:
-            y = guide_y
-        self._ensure_crosshair_graphics()
-        assert self._crosshair_h_item is not None
-        assert self._crosshair_v_item is not None
-        self._crosshair_h_item.setData([panel.x0, panel.x1], [y, y])
-        self._crosshair_v_item.setData([x, x], [panel.y0, panel.y1])
+        update_measurement_crosshair(self, x, y)
 
     def finish_calibration(self) -> bool:
         return False
