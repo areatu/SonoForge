@@ -58,7 +58,7 @@ from echo_personal_tool.application.tab_session import (
     TAB_ORIGIN_SERVER,
     TabSessionManager,
 )
-from echo_personal_tool.application.training_archive_runtime import complete_archive, confirm_archive
+from echo_personal_tool.application.training_archive_runtime import confirm_archive
 from echo_personal_tool.application.user_preferences import (
     SESSION_SOURCE_FOLDER,
     SESSION_SOURCE_SERVER,
@@ -67,19 +67,17 @@ from echo_personal_tool.application.user_preferences import (
 )
 from echo_personal_tool.domain.doppler_catalog import HEART_RATE_INTERVAL_LABEL
 from echo_personal_tool.domain.measurement_catalog import format_measurement as _fmt
-from echo_personal_tool.domain.models import Contour, InstanceMetadata, StudyMetadata
+from echo_personal_tool.domain.models import InstanceMetadata, StudyMetadata
 from echo_personal_tool.domain.models.multiview import PaneId, PlaybackMode
 from echo_personal_tool.domain.models.user import Permission
 from echo_personal_tool.domain.models.viewer_state import ViewerState
 from echo_personal_tool.domain.protocol_definitions import PROTOCOLS
 from echo_personal_tool.domain.services.measurement_results_formatter import (
-    chamber_volume_status_lines,
     format_results_overlay,
     format_results_overlay_html,
 )
 from echo_personal_tool.domain.services.phase_source import store_forced_phase_source
 from echo_personal_tool.keyboard_shortcuts import (
-    configure_shortcuts,
     event_matches_shortcut,
     install_qshortcuts,
     main_window_shortcuts,
@@ -183,9 +181,10 @@ from echo_personal_tool.presentation.user_preferences_dialog import show_user_pr
 from echo_personal_tool.presentation.view_recognition_ui import ViewRecognitionUi
 from echo_personal_tool.presentation.viewer.compare_tools import start_hint
 from echo_personal_tool.presentation.viewer_column import ViewerColumn
-from echo_personal_tool.presentation.viewer_widget import ViewerWidget, spacing_for_points
+from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
+from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
     RESIZE_ZONES,
@@ -199,7 +198,6 @@ from echo_personal_tool.presentation.window_chrome import (
     zone_to_cursor_shape,
     zone_to_qt_edges,
 )
-from echo_personal_tool.resources.bundled_fonts import ui_font
 from echo_personal_tool.ui.strain_window import StrainWindow
 
 logger = logging.getLogger(__name__)
@@ -3109,135 +3107,7 @@ class MainWindow(QMainWindow):
             self._applying_preferences = False
 
     def _apply_user_preferences_inner(self, preferences: UserPreferences) -> None:
-        # Presenter mode may overlay the projector preset: the caller's
-        # object is kept as the base, the effective copy is applied.
-        stored = preferences  # the object the settings dialog already persisted
-        preferences = self._presenter.intercept_preferences(preferences)
-        self._enforce_profile_preferences(preferences)
-        if not preferences.tabs_enabled and not self._close_extra_tabs_for_single_mode():
-            # The dialog persists before on_apply. Cancel/failure must restore
-            # both the runtime flag and QSettings, without undoing other settings.
-            stored.tabs_enabled = preferences.tabs_enabled = True
-            save_user_preferences(stored)
-        self._user_preferences = preferences
-        configure_shortcuts(preferences.shortcut_overrides_json)
-        self._apply_layout_preferences(preferences)
-        self._title_bar.set_tabs_visible(
-            self._profile_capabilities.tabs
-            and preferences.tabs_enabled
-            and (not self.isFullScreen() or not self._title_bar.isHidden())
-        )
-        start_page = getattr(self, "_start_page", None)
-        if start_page is not None:
-            start_page.set_measurement_persistence_enabled(preferences.measurement_persistence_enabled)
-            start_page.set_show_patient_data(preferences.start_page_show_patient_data)
-            start_page.set_continue_target(
-                preferences.last_session_source,
-                preferences.last_opened_folder,
-                date=preferences.last_session_date,
-                clip_count=preferences.last_session_clip_count,
-            )
-            start_page.set_ui_font_size(preferences.ui_font_size)
-        if not preferences.results_overlay_custom_position:
-            self._instance_overlay_positions.clear()
-            self._study_overlay_positions.clear()
-            self._last_overlay_position = None
-            self._current_overlay_study_uid = None
-        from echo_personal_tool.application.localization import set_language
-
-        set_language(preferences.language)
-        # Recompute captions after set_language so both frame anonymisation and
-        # live language changes update tab titles and close-button tooltips.
-        self._tab_coordinator.refresh_strip()
-        self._reload_ui_language()
-        app = QApplication.instance()
-        if app is not None:
-            app.setFont(ui_font(pixel_size=preferences.ui_font_size))
-        # A full theme pass rebuilds and re-polishes the whole shell (the Win10
-        # freeze after «Применить»); skip it when the three inputs did not change.
-        theme_key = (preferences.ui_font_size, preferences.theme_mode, preferences.accent_palette)
-        if theme_key != getattr(self, "_applied_theme_key", None):
-            self._applied_theme_key = theme_key
-            apply_clinical_theme(
-                font_size=preferences.ui_font_size,
-                theme=preferences.theme_mode,
-                accent_palette=preferences.accent_palette,
-            )
-        if start_page is not None:
-            start_page.set_theme(preferences.theme_mode)
-            start_page.set_language(preferences.language)
-            start_page.refresh_theme()
-        self._gallery.reload_text()
-        # Chrome sizes are font-derived (Э4): re-measure after a font change.
-        self._tool_panel.update_font_metrics()
-        for widget in (getattr(self, "_tool_row", None), getattr(self, "_tool_rail", None)):
-            if widget is not None:  # built on demand, may be off
-                widget.update_font_metrics()
-        self.report_coordinator.apply_preferences(preferences)
-        focus_header = getattr(self, "_focus_header", None)
-        if focus_header is not None:  # built on first entry into the focus view
-            focus_header.apply_theme()
-        focus_layer = getattr(self, "_focus_layer", None)
-        if focus_layer is not None:
-            focus_layer.apply_theme()
-        # Update window icon to match theme
-        from PySide6.QtGui import QIcon
-
-        from echo_personal_tool.presentation.dark_theme import get_logo_path
-
-        self.setWindowIcon(QIcon(str(get_logo_path())))
-        # Frame flags: only touch the native window when the preference actually
-        # changed. Calling setWindowFlags/show on every theme/font pass leaves
-        # ghost windows on X11/KDE (the multi-window cascade of 2026-10-25).
-        native_frame = bool(getattr(preferences, "native_window_frame", False))
-        last_native = getattr(self, "_last_native_frame_applied", None)
-        if last_native is None or last_native != native_frame:
-            self.apply_window_frame_mode(native_frame)
-            self._last_native_frame_applied = native_frame
-        if not self.is_native_window_frame():
-            # The chrome controller itself skips an install with the same
-            # (hwnd, dark, round_corners) — see Win32Chrome.install — so this
-            # call no longer runs SetWindowLong + SetWindowPos on every apply.
-            self._install_win32_chrome()
-        self._system_bar.reload_icons()
-        # The caption is font-derived (Э4): its height, the tabs inside it and
-        # the window controls are re-measured after every font/scale change.
-        self._title_bar.reload_icons()
-        self._title_bar.update_control_height()
-        # The tool buttons tint their glyphs and rebuild their stylesheet from the
-        # active theme (UI-2 PR-3, UA-14: a reload must not need a restart).
-        for widget in (self._tool_row, self._tool_rail):
-            if widget is not None:
-                widget.reload_icons()
-        self.apply_status_bar_tokens()
-        self._refresh_reference_window_theme()
-        self._viewer.refresh_hint_theme()
-        with QSignalBlocker(self._tool_panel.controls._magnetic_snap_check):
-            self._tool_panel.controls._magnetic_snap_check.setChecked(preferences.magnetic_snap_enabled)
-        self._tool_panel.set_auto_play(preferences.auto_play)
-        self._viewer.set_magnetic_snap_enabled(preferences.magnetic_snap_enabled)
-        self._viewer.set_area_tool_mode(preferences.area_tool_mode)
-        self._viewer.set_lv_contour_input(preferences.lv_contour_input)
-        self._viewer.set_atrial_contour_input(preferences.atrial_contour_input)
-        self._viewer.apply_user_preferences(preferences)
-        self._gallery.apply_scale(preferences.thumbnail_scale)
-        self._gallery.set_sort_mode(preferences.thumbnail_sort_mode)
-        self._controller.set_playback_speed_multiplier(preferences.playback_speed_multiplier)
-        self._tool_panel.set_dicom_inspector_visible(preferences.show_dicom_tag_inspector)
-        self._refresh_dicom_inspector()
-        self._apply_tool_button_gates(preferences)
-        self._tool_panel.rebuild_menu_with_preferences(preferences)
-        # the rebuild may have swapped the Measures tab in place — the
-        # card hooks and the remembered «Нормы» switch go to the new instance.
-        self._tool_panel.set_reference_sex_provider(self._row_reference_sex)
-        self._tool_panel.set_norms_visible(bool(getattr(preferences, "reference_norm_dots", False)))
-        self._apply_tool_panel_frame(preferences)
-        # Item 11: the header button always shows the stored study profile,
-        # including the first apply pass after a restart.
-        self._system_bar.set_study_profile(getattr(preferences, "study_profile", ""))
-        self._sync_results_overlay(self._controller.state_manager.snapshot)
-        self._sync_measurement_persistence(stored, preferences)
-        self._refresh_start_page_recents()
+        apply_user_preferences_inner(self, preferences)
 
     def _apply_tool_button_gates(self, preferences: UserPreferences) -> None:
         """Hide the experimental buttons the settings keep off (item 5).

@@ -119,9 +119,7 @@ class FakeWindow:
 
 def _patch(monkeypatch) -> None:
     monkeypatch.setattr(keyboard, "event_matches_shortcut", lambda ev, sid, *, exact_modifiers=True: sid in ev.matches)
-    monkeypatch.setattr(
-        keyboard, "shortcuts_for_profile", lambda _profile: (SimpleNamespace(id="block_me"),)
-    )
+    monkeypatch.setattr(keyboard, "shortcuts_for_profile", lambda _profile: (SimpleNamespace(id="block_me"),))
     monkeypatch.setattr(keyboard, "favorite_shortcut_index", lambda ev: getattr(ev, "favorite_index", None))
     monkeypatch.setattr(keyboard, "shortcut_label", lambda _sid, **_kw: "LBL")
 
