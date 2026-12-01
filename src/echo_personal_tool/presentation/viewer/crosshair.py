@@ -16,6 +16,7 @@ import pyqtgraph as pg
 from PySide6.QtCore import Qt
 
 from echo_personal_tool.presentation import dark_theme
+from echo_personal_tool.presentation.viewer.linear_measure import _is_generic_dist_label
 
 
 def clear_crosshair(v: Any) -> None:
@@ -33,7 +34,7 @@ def crosshair_panel_bounds(v: Any) -> Any | None:
     if (
         v._linear_caliper_active
         and not v._vessel_measurement_mode
-        and v._is_generic_dist_label(v._current_caliper_label())
+        and _is_generic_dist_label(v._current_caliper_label())
     ):
         # Generic caliper over the Doppler ROI: show the scanner-style
         # crosshair so the time/velocity measuring zone is visible.

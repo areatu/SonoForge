@@ -114,13 +114,14 @@ from echo_personal_tool.presentation.orthanc_study_delegate import (
     ROLE_UID,
     SERIES_ROW_HEIGHT,
     STUDY_ROW_HEIGHT,
-    Badge,
     OrthancRowDelegate,
     SeriesRow,
     StudyRow,
+    build_study_badges,
     checkbox_rect,
     completed_checkbox_rect,
     configure_pacs_tab_order,
+    render_study_details_banner,
 )
 from echo_personal_tool.presentation.pacs_title_bar import build_pacs_title_bar
 
@@ -251,7 +252,6 @@ def build_loader_dialog_stylesheet(p: dict[str, str] | None = None) -> str:
                 border-radius: 5px;
                 padding: 7px 10px;
                 color: {text};
-                font-weight: bold;
             }}
             QLabel#selectionSummary {{ color: {text}; }}
             QLabel#emptyState {{ color: {text_dim}; }}
@@ -325,16 +325,22 @@ class CheckableTreeWidget(QTreeWidget):
         return checkbox_rect(rect).contains(pos)
 
     def mousePressEvent(self, event) -> None:  # noqa: ANN001 - QMouseEvent
-        item = self.item_for_pos(event.position().toPoint())
-        if (
-            item is not None
-            and self.objectName() == "studyList"
-            and completed_checkbox_rect(self.visualItemRect(item)).contains(event.position().toPoint())
-        ):
-            self.completionToggled.emit(item)
-            event.accept()
-            return
-        if item is not None and self.checkbox_hit(item, event.position().toPoint()):
+        pos = event.position().toPoint()
+        item = self.item_for_pos(pos)
+        if item is not None and self.objectName() == "studyList":
+            if completed_checkbox_rect(self.visualItemRect(item)).contains(pos):
+                if self.currentItem() is not item:
+                    self.setCurrentItem(item)
+                self.completionToggled.emit(item)
+                event.accept()
+                return
+            if self.checkbox_hit(item, pos):
+                if self.currentItem() is not item:
+                    self.setCurrentItem(item)
+                self.checkToggled.emit(item)
+                event.accept()
+                return
+        elif item is not None and self.checkbox_hit(item, pos):
             self.checkToggled.emit(item)
             event.accept()
             return
@@ -752,6 +758,8 @@ class OrthancStudyDialog(QDialog):
         self._patient_label = QLabel()
         self._patient_label.setObjectName("patientBanner")
         self._patient_label.setWordWrap(True)
+        self._patient_label.setTextFormat(Qt.TextFormat.RichText)
+        self._patient_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._series_header = QLabel()
         self._series_actions = QWidget()
         series_actions_row = QHBoxLayout(self._series_actions)
@@ -1101,12 +1109,12 @@ class OrthancStudyDialog(QDialog):
         self._search_timer.start()
 
     def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton and event.position().y() < 34:
+        if not self.isMaximized() and event.button() == Qt.MouseButton.LeftButton and event.position().y() < 34:
             self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
-        if self._drag_pos is not None and event.buttons() & Qt.MouseButton.LeftButton:
+        if not self.isMaximized() and self._drag_pos is not None and event.buttons() & Qt.MouseButton.LeftButton:
             self.move(event.globalPosition().toPoint() - self._drag_pos)
         super().mouseMoveEvent(event)
 
@@ -1316,6 +1324,7 @@ class OrthancStudyDialog(QDialog):
             if tooltip:
                 item.setData(0, Qt.ItemDataRole.ToolTipRole, tooltip)
             self._studies_list.addTopLevelItem(item)
+        self._studies_list.setCurrentIndex(self._studies_list.rootIndex())
         self._studies_list.blockSignals(False)
         self._update_studies_header()
 
@@ -1384,37 +1393,11 @@ class OrthancStudyDialog(QDialog):
         return f"{study.study_date or ''}{study.study_time or ''}"
 
     def _make_study_row(self, study: StudyInfo) -> StudyRow:
-        badges: list[Badge] = []
-        modalities = (study.modalities_in_study or "").strip()
-        if modalities:
-            badges.append(Badge(modalities.replace(", ", "/"), "accent"))
-        if study.series_count:
-            badges.append(Badge(tr("orthanc.badge_series", count=study.series_count)))
-        if study.instances_count:
-            badges.append(Badge(tr("orthanc.badge_instances", count=study.instances_count)))
-        stats = self._study_stats.get(study.study_uid)
-        if stats is not None:
-            size = format_size_mb(stats.size_mb)
-            if size:
-                badges.append(Badge(f"≈ {size}"))
-            # Server stability is not measurement completion; only the
-            # right-hand checkbox represents the latter.
-            if stats.is_stable is False:
-                badges.append(Badge(tr("orthanc.badge_receiving"), "warning"))
-        accession = (study.accession_number or "").strip()
-        if accession:
-            badges.append(Badge(f"№ {accession}"))
-        enrich = self._enrichments.get(study.study_uid)
-        if enrich is not None:
-            ordered_modes = [mode for mode in MODE_ORDER if mode in enrich.modes]
-            if ordered_modes:
-                badges.append(Badge("/".join(ordered_modes)))
-            if enrich.is_stress:
-                badges.append(Badge(tr("orthanc.badge_stress"), "warning"))
-            if enrich.ste_candidate:
-                badges.append(Badge(tr("orthanc.badge_ste"), "accent"))
-            if enrich.device_kind:
-                badges.append(Badge(enrich.device_kind))
+        badges = build_study_badges(
+            study,
+            self._study_stats.get(study.study_uid),
+            self._enrichments.get(study.study_uid),
+        )
         state = self._study_states.get(study.study_uid)
         return StudyRow(
             study=study,
@@ -1422,7 +1405,7 @@ class OrthancStudyDialog(QDialog):
             demographics=self._demographics(study),
             description=(study.study_description or "").strip() or tr(_NO_DESCRIPTION_KEY),
             date_text=self._format_study_date_label(study),
-            badges=tuple(badges),
+            badges=badges,
             thumb_badge=self._study_thumb_badge(study),
             state_text=state[0] if state else "",
             state_kind=state[1] if state else "warning",
@@ -1664,15 +1647,21 @@ class OrthancStudyDialog(QDialog):
         self._request_patient_history(study)
 
     def _format_patient_header(self, study: StudyInfo) -> str:
-        from echo_personal_tool.domain.services.patient_display import format_patient_header
-
-        return format_patient_header(
+        enrich = self._enrichments.get(study.study_uid)
+        extra: tuple[str, ...] = ()
+        if enrich is not None:
+            age_fallback = "" if (study.patient_birth_date and study.study_date) else _format_age_as(enrich.patient_age)
+            extra = tuple(
+                p
+                for p in (age_fallback, _format_size_cm(enrich.patient_size), _format_weight_kg(enrich.patient_weight))
+                if p
+            )
+        return render_study_details_banner(
             study,
-            age_year_forms=(
-                tr("orthanc.age_year_one"),
-                tr("orthanc.age_year_few"),
-                tr("orthanc.age_year_many"),
-            ),
+            stats=self._study_stats.get(study.study_uid),
+            enrichment=enrich,
+            series=self._series_cache.get(study.study_uid),
+            extra_demographics=extra,
         )
 
     def _fetch_study_stats(self, study_uid: str) -> None:
@@ -1733,6 +1722,9 @@ class OrthancStudyDialog(QDialog):
         else:
             self._series_header.setText(tr("orthanc.series_header", count=len(series)))
         self._series_actions.setVisible(bool(series))
+        study = self._study_by_uid(study_uid)
+        if study is not None and study_uid == self._current_study_uid:
+            self._patient_label.setText(self._format_patient_header(study))
         self._update_empty_states()
         self._request_visible_previews()
 
@@ -1743,18 +1735,18 @@ class OrthancStudyDialog(QDialog):
         subtitle_parts = [part for part in (series.modality, series.body_part) if part]
         if series.instance_count:
             subtitle_parts.append(tr("orthanc.badge_instances", count=series.instance_count))
-        return SeriesRow(
-            series=series,
-            title=title,
-            subtitle=" · ".join(subtitle_parts),
-            thumb_badge=series.modality,
-        )
+        return SeriesRow(series=series, title=title, subtitle=" · ".join(subtitle_parts), thumb_badge=series.modality)
 
     def _on_study_check_toggled(self, item: QTreeWidgetItem) -> None:
         study_uid = item.data(0, ROLE_UID)
         if not study_uid:
             return
         study_uid = str(study_uid)
+        if item.treeWidget() is self._studies_list and self._current_study_uid != study_uid:
+            if self._studies_list.currentItem() is not item:
+                self._studies_list.setCurrentItem(item)
+            else:
+                self._on_study_current_changed(item, None)
         currently_checked = bool(item.data(0, ROLE_CHECKED))
         self._set_study_selected(study_uid, not currently_checked)
 
@@ -2009,6 +2001,8 @@ class OrthancStudyDialog(QDialog):
             tooltip = self._study_tooltip(study)
             if tooltip:
                 item.setData(0, Qt.ItemDataRole.ToolTipRole, tooltip)
+        if self._current_study_uid and (cur_study := self._study_by_uid(self._current_study_uid)) is not None:
+            self._patient_label.setText(self._format_patient_header(cur_study))
         self._update_device_combo_options()
         self._apply_client_filters()
 

@@ -441,6 +441,9 @@ class StudyMeasurementSessionStore:
     def snapshot(self, study_uid: str) -> StudyMeasurementData:
         return deepcopy(self.get(study_uid))
 
+    def peek(self, study_uid: str) -> StudyMeasurementData | None:
+        return self._studies.get(study_uid)
+
     def restore(self, study_uid: str, data: StudyMeasurementData) -> None:
         """Hydrate without generating an autosave or mutating the supplied record."""
         self._studies[study_uid] = deepcopy(data)

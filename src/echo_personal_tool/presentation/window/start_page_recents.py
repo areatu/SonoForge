@@ -18,6 +18,27 @@ from echo_personal_tool.presentation.start_page import RecentStudySummary
 from echo_personal_tool.presentation.start_page_helpers import stored_record_summaries
 
 
+def _live_counts_by_study_uid(w: Any) -> tuple[dict[str, int], Any]:
+    """Collect in-memory measurement counts from the active store and parked tabs."""
+    from echo_personal_tool.application.saved_records import count_study_measurements
+
+    counts: dict[str, int] = {}
+    controller = getattr(w, "_controller", None)
+    store = getattr(controller, "_measurement_session", None)
+    peek = getattr(store, "peek", None)
+    tabs_mgr = getattr(w, "_tabs", None)
+    for tab in getattr(tabs_mgr, "tabs", ()):
+        memory = getattr(tab, "clinical_memory", None)
+        for uid, data in getattr(memory, "studies", {}).items():
+            extra_manual = len(getattr(memory, "manual_inputs", {}).get(uid, ()))
+            total = count_study_measurements(data)
+            if extra_manual and not getattr(data, "manual_calculator_inputs", ()):
+                total += extra_manual
+            if total > counts.get(uid, 0):
+                counts[uid] = total
+    return counts, peek
+
+
 def refresh_start_page_recents(w: Any) -> None:
     """Fill «Недавние исследования» from folder/server history and Z2-M (Э5 §7.3)."""
     start_page = getattr(w, "_start_page", None)
@@ -69,6 +90,9 @@ def refresh_start_page_recents(w: Any) -> None:
                 ),
             )
         )
+    live_counts, peek_store = _live_counts_by_study_uid(w)
+    counts_by_key: dict[str, int] = {}
+    listing = None
     if w._user_preferences.measurement_persistence_enabled:
         # Stored rows are matched to this run's studies through the same
         # opaque key the repository writes, so no patient or study UID has
@@ -86,14 +110,27 @@ def refresh_start_page_recents(w: Any) -> None:
                 for record in getattr(listing, "records", ())
                 if record.readable
             }
-            if counts_by_key:
-                from dataclasses import replace as _replace_summary
+    if counts_by_key or live_counts or callable(peek_store):
+        from dataclasses import replace as _replace_summary
 
-                merged: list[RecentStudySummary] = []
-                for summary in summaries:
-                    key = optional_study_key_for_uid(summary.study_uid) if summary.study_uid else None
-                    count = counts_by_key.get(key, 0) if key is not None else 0
-                    merged.append(_replace_summary(summary, measurement_count=count) if count > 0 else summary)
-                summaries = merged
+        from echo_personal_tool.application.saved_records import (
+            count_study_measurements,
+            optional_study_key_for_uid,
+        )
+
+        merged: list[RecentStudySummary] = []
+        for summary in summaries:
+            uid = summary.study_uid
+            key = optional_study_key_for_uid(uid) if uid and counts_by_key else None
+            stored_count = counts_by_key.get(key, 0) if key is not None else 0
+            live_count = live_counts.get(uid, 0) if uid else 0
+            if uid and callable(peek_store):
+                active_data = peek_store(uid)
+                if active_data is not None:
+                    live_count = max(live_count, count_study_measurements(active_data))
+            count = max(stored_count, live_count)
+            merged.append(_replace_summary(summary, measurement_count=count) if count > 0 else summary)
+        summaries = merged
+    if w._user_preferences.measurement_persistence_enabled:
         summaries.extend(stored_record_summaries(listing, seen_keys))
     start_page.set_recent_studies(summaries[:8])

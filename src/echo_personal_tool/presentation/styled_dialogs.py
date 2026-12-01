@@ -153,19 +153,29 @@ def _recents_bar(dialog: QFileDialog, store: RecentFolderStore) -> QWidget:
     strip is defensive: if the layout is not a grid (platform quirk), the
     dialog still opens, just without the strip.
     """
-    from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
     bar = QWidget(dialog)
+    bar.setObjectName("recentFoldersBar")
     layout = QHBoxLayout(bar)
-    layout.setContentsMargins(8, 2, 8, 6)
+    layout.setContentsMargins(0, 4, 0, 0)
     layout.setSpacing(6)
-    layout.addWidget(QLabel(tr("open_folder.recent_folders"), bar))
+    label = QLabel(tr("open_folder.recent_folders"), bar)
+    label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+    layout.addWidget(label, 0, Qt.AlignmentFlag.AlignVCenter)
 
     combo = QComboBox(bar)
     combo.setObjectName("recentFoldersCombo")
-    # Width follows the widest path (a font metric), not a fixed pixel count.
-    combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-    combo.setMinimumContentsLength(30)
+    # Prevent long Windows folder paths from inflating sizeHint() and clipping
+    # the right-side action buttons inside QFileDialog's grid layout.
+    combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    combo.setMinimumContentsLength(16)
+    combo.setMinimumWidth(0)
+    combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    view = combo.view()
+    if view is not None:
+        view.setTextElideMode(Qt.TextElideMode.ElideMiddle)
 
     def populate() -> None:
         """(Re)build the list: pinned first, unavailable folders greyed out."""
@@ -179,6 +189,7 @@ def _recents_bar(dialog: QFileDialog, store: RecentFolderStore) -> QWidget:
         for index, entry in enumerate(entries):
             prefix = "★ " if entry.pinned else ""
             combo.addItem(f"{prefix}{entry.path}", entry.path)
+            combo.setItemData(index, entry.path, Qt.ItemDataRole.ToolTipRole)
             if not entry.exists:
                 # Unavailable folders stay visible but cannot be navigated to.
                 model = combo.model()
@@ -189,7 +200,7 @@ def _recents_bar(dialog: QFileDialog, store: RecentFolderStore) -> QWidget:
                         item.setEnabled(False)
 
     populate()
-    layout.addWidget(combo, 1)
+    layout.addWidget(combo, 1, Qt.AlignmentFlag.AlignVCenter)
 
     pin_button = QPushButton(tr("open_folder.pin"), bar)
     pin_button.setObjectName("recentPinButton")
@@ -197,6 +208,8 @@ def _recents_bar(dialog: QFileDialog, store: RecentFolderStore) -> QWidget:
     remove_button.setObjectName("recentRemoveButton")
     clear_button = QPushButton(tr("open_folder.clear"), bar)
     clear_button.setObjectName("recentClearButton")
+    for btn in (pin_button, remove_button, clear_button):
+        btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
     def selected() -> str:
         return str(combo.currentData() or "")
@@ -207,6 +220,7 @@ def _recents_bar(dialog: QFileDialog, store: RecentFolderStore) -> QWidget:
 
     def update_buttons() -> None:
         path = selected()
+        combo.setToolTip(path)
         pin_button.setEnabled(bool(path))
         remove_button.setEnabled(bool(path))
         pin_button.setText(tr("open_folder.unpin") if path and store.is_pinned(path) else tr("open_folder.pin"))
@@ -239,9 +253,9 @@ def _recents_bar(dialog: QFileDialog, store: RecentFolderStore) -> QWidget:
     clear_button.clicked.connect(clear_recent)
     update_buttons()
 
-    layout.addWidget(pin_button)
-    layout.addWidget(remove_button)
-    layout.addWidget(clear_button)
+    layout.addWidget(pin_button, 0, Qt.AlignmentFlag.AlignVCenter)
+    layout.addWidget(remove_button, 0, Qt.AlignmentFlag.AlignVCenter)
+    layout.addWidget(clear_button, 0, Qt.AlignmentFlag.AlignVCenter)
     return bar
 
 
@@ -495,10 +509,79 @@ def _attach_recents_bar(dialog: QFileDialog, store: RecentFolderStore) -> None:
         log_boundary_failure(logging.getLogger(__name__), "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)
 
 
+_QT_TRANSLATORS: list[object] = []
+_QT_TRANSLATORS_LANG: str = ""
+
+
+def _sync_qt_base_translators() -> None:
+    """Install Qt's bundled qtbase_<lang>.qm when present (table headers, menus)."""
+    global _QT_TRANSLATORS_LANG
+    from PySide6.QtCore import QLibraryInfo, QTranslator
+
+    from echo_personal_tool.application.localization import get_language
+
+    app = QApplication.instance()
+    if app is None:
+        return
+    lang = (get_language() or "en").split("_")[0].lower()
+    if lang == _QT_TRANSLATORS_LANG:
+        return
+    for old in _QT_TRANSLATORS:
+        if isinstance(old, QTranslator):
+            app.removeTranslator(old)
+    _QT_TRANSLATORS.clear()
+    _QT_TRANSLATORS_LANG = lang
+    if lang == "en":
+        return
+    tdir = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    if not tdir:
+        return
+    for catalog in (f"qtbase_{lang}", f"qt_{lang}"):
+        translator = QTranslator(app)
+        if translator.load(catalog, tdir):
+            app.installTranslator(translator)
+            _QT_TRANSLATORS.append(translator)
+
+
+def _localize_file_dialog(dialog: QFileDialog) -> None:
+    """Translate standard QFileDialog labels, buttons, and navigation tooltips."""
+    from PySide6.QtWidgets import QFileDialog as _RealQFileDialog
+    from PySide6.QtWidgets import QToolButton
+
+    _sync_qt_base_translators()
+    if not isinstance(dialog, _RealQFileDialog):
+        return
+    is_dir = dialog.fileMode() == _RealQFileDialog.FileMode.Directory
+    is_save = dialog.acceptMode() == _RealQFileDialog.AcceptMode.AcceptSave
+    dialog.setLabelText(_RealQFileDialog.DialogLabel.LookIn, tr("styled_dialogs.look_in"))
+    dialog.setLabelText(
+        _RealQFileDialog.DialogLabel.FileName,
+        tr("styled_dialogs.directory_label" if is_dir else "styled_dialogs.file_name_label"),
+    )
+    dialog.setLabelText(_RealQFileDialog.DialogLabel.FileType, tr("styled_dialogs.files_of_type"))
+    accept_key = "styled_dialogs.choose" if is_dir else ("button.save" if is_save else "button.open")
+    dialog.setLabelText(_RealQFileDialog.DialogLabel.Accept, tr(accept_key))
+    dialog.setLabelText(_RealQFileDialog.DialogLabel.Reject, tr("button.cancel"))
+    for obj_name, key in (
+        ("backButton", "styled_dialogs.nav_back"),
+        ("forwardButton", "styled_dialogs.nav_forward"),
+        ("toParentButton", "styled_dialogs.nav_parent"),
+        ("newFolderButton", "styled_dialogs.new_folder"),
+        ("listModeButton", "styled_dialogs.list_view"),
+        ("detailModeButton", "styled_dialogs.detail_view"),
+    ):
+        btn = dialog.findChild(QToolButton, obj_name)
+        if btn is not None:
+            caption = tr(key)
+            btn.setToolTip(caption)
+            btn.setAccessibleName(caption)
+
+
 def _style_dialog(dialog: QFileDialog) -> None:
     """Apply dark theme styling to file dialog."""
     from echo_personal_tool.presentation.theme.dialog_outline import ensure_dialog_outline
 
+    _localize_file_dialog(dialog)
     ensure_dialog_outline(dialog)
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QIcon, QPalette, QPixmap

@@ -1606,6 +1606,8 @@ class AppController(QObject):
         session = self._measurement_session.get(study_uid)
         if session.manual_pixel_spacing is not None:
             return False
+        if dict(session.manual_spacing_by_instance).get(instance.sop_instance_uid) is not None:
+            return False
         return True
 
     def try_auto_depth_calibration(self, frame: np.ndarray) -> bool:
@@ -1614,7 +1616,8 @@ class AppController(QObject):
         result = try_auto_depth_calibration(frame)
         if result is None:
             return False
-        self.on_manual_calibration(result.spacing)
+        if not self.on_manual_calibration(result.spacing):
+            return False
         self.status_message.emit(tr("status.calibration_ok"))
         return True
 

@@ -249,6 +249,7 @@ files = [
     "src/echo_personal_tool/presentation/orthanc_date_filter.py",
     "src/echo_personal_tool/presentation/orthanc_date_picker.py",
     "src/echo_personal_tool/presentation/orthanc_preview_loader.py",
+    "src/echo_personal_tool/presentation/pacs_title_bar.py",
     "src/echo_personal_tool/presentation/password_save_feedback.py",
     "src/echo_personal_tool/presentation/prepared_anatomy_controls.py",
     "src/echo_personal_tool/presentation/prepared_anatomy_layer.py",

@@ -353,6 +353,7 @@ class SystemBar(CaptionDragMixin, QWidget):
         self._sync_action_separators()
 
         layout = QHBoxLayout(self)
+        layout.setSizeConstraint(QHBoxLayout.SizeConstraint.SetNoConstraint)
         layout.setContentsMargins(12, 6, 12, 6)
         layout.setSpacing(8)
         layout.addWidget(self._context_column, 1)
@@ -469,6 +470,7 @@ class SystemBar(CaptionDragMixin, QWidget):
         self._btn_study_profile.setToolTip(tr("system_bar.study_profile_tooltip"))
         for candidate, action in self._study_profile_actions.items():
             action.setChecked(candidate == chosen)
+        self._schedule_refit()
 
     def add_view_badge(self, badge) -> None:  # type: ignore[no-untyped-def]  # badge widget contract is untyped
         """Place the view-recognition badge next to the study-profile button."""
@@ -650,6 +652,7 @@ class SystemBar(CaptionDragMixin, QWidget):
         the freed space instead of leaving a gap.
         """
         self._btn_heart_rate.setVisible(visible)
+        self._schedule_refit()
 
     def _fixed_controls_width(self) -> int:
         """The controls of the row that never give way: both switches and the profile.
@@ -742,16 +745,41 @@ class SystemBar(CaptionDragMixin, QWidget):
         self._full_actions_width = self._actions_widget.sizeHint().width()
         self._actions_compact = None
 
+    def _schedule_refit(self) -> None:
+        if hasattr(self, "_fit_timer") and not self._fit_timer.isActive():
+            self._fit_timer.start(0)
+
+    def _context_beside_width(self) -> int:
+        sex = getattr(self, "_btn_sex", None)
+        return (
+            (sex.width() + 8 if sex is not None else 0)
+            + (self._calibration_label.sizeHint().width() + 8 if not self._calibration_label.isHidden() else 0)
+            + (self._progress_bar.minimumSizeHint().width() + 8 if not self._progress_bar.isHidden() else 0)
+            + (self._btn_heart_rate.sizeHint().width() + 8 if self._btn_heart_rate.isVisibleTo(self) else 0)
+        )
+
+    def _study_full_display_text(self) -> str:
+        from echo_personal_tool.application.localization import tr
+
+        return self._study_context_label if self._study_context_label else tr("system_bar.no_study")
+
     def _fit_action_captions(self) -> None:
         # Use the expanded measurement in both states to avoid oscillation.
-        # Reserve the context column's real minimum (patient label, heart-rate
-        # button and its margins), not a fixed 140 px: at smaller theme fonts
-        # the fixed reserve understated it and kept the expanded row wider than
-        # the narrow window instead of dropping the action captions.
+        # Reserve the context column's real minimum AND, when patient metrics
+        # («Рост · Вес · ППТ») are mounted, reserve their natural width too so
+        # verbose action captions compact to icon-only BEFORE patient metrics
+        # are forced to hide on 1280–1600 px displays.
+        context_needed = self._context_column.minimumSizeHint().width()
+        host = getattr(self, "_metrics_host", None)
+        if host is not None and host.layout() is not None and host.layout().count() > 0:
+            full_study = self._study_label.fontMetrics().horizontalAdvance(self._study_full_display_text()) + 8
+            study_reserve = min(full_study, 160)
+            metrics_reserve = host.sizeHint().width() + 8 + self._context_beside_width() + study_reserve + 12
+            context_needed = max(context_needed, metrics_reserve)
         needed = (
             self._full_actions_width
             + self._fixed_controls_width()
-            + self._context_column.minimumSizeHint().width()
+            + context_needed
             # The row layout holds five widgets (context, actions, mode,
             # profile, view), so it has four 8 px gaps, and 24 px of margins.
             + 4 * 8
@@ -768,6 +796,9 @@ class SystemBar(CaptionDragMixin, QWidget):
                 )
             else:
                 button.setText("" if compact else caption)
+        actions_layout = self._actions_widget.layout()
+        if actions_layout is not None:
+            actions_layout.invalidate()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -776,51 +807,36 @@ class SystemBar(CaptionDragMixin, QWidget):
         self._fit_patient_metrics()
 
     def _fit_patient_metrics(self) -> None:
-        """Drop «Рост · Вес · ППТ» when the patient line has no room for them.
-
-        The editors are two 76 px fields, two captions and the derived BSA —
-        about 340 px.  The row used to give them a line of their own, where
-        they could not widen the window; inside the line they would raise its
-        minimum width by the same 340 px, and a 1366 × 768 screen at 150 %
-        scaling (911 logical px) could no longer open the window at its own
-        size.  The metrics are the first content of the row to give way — the
-        patient, the actions and the mode switch stay — and they return as soon
-        as the row has the room.  The values are still editable on the
-        «Калькуляторы» tab, and the panel keeps its own copy of the state.
-
-        The editors must be hidden, never squeezed: given less than their size
-        hint, the fixed-width fields drew on top of each other («175», «70»
-        and «ППТ» glued into one cluster on the file-name row — 2026-11-16
-        list, item 7).  The measurement therefore counts *every* other slot of
-        the row — the calibration badge and the progress slot included, which
-        the earlier estimate forgot — and hides the host when they do not add
-        up.
-        """
+        """Drop «Рост · Вес · ППТ» only when even compact actions leave no room."""
         host = getattr(self, "_metrics_host", None)
         if host is None or host.layout() is None or host.layout().count() == 0:
             return
         if not hasattr(self, "_actions_widget") or not hasattr(self, "_mode_switch"):
             return
-        # Measured from the size hints, never from the current geometry: the
-        # row's minimum width follows the visibility, so measuring it would
-        # make showing and hiding feed back into each other.
         actions = self._actions_widget.sizeHint().width() + self._fixed_controls_width()
-        # Root margins (12 + 12) with the four 8 px gaps between the row's
-        # slots, plus the right margin and the six gaps of the context column.
-        overhead = 24 + 4 * 8 + 12 + 6 * 8
-        study = max(self._study_label.sizeHint().width(), 140)
-        # The status text elides away by design; the sex button, the badge, the
-        # progress slot and the heart-rate button keep their natural width.
-        sex = getattr(self, "_btn_sex", None)
-        beside = (
-            (sex.width() + 8 if sex is not None else 0)
-            + (self._calibration_label.sizeHint().width() if not self._calibration_label.isHidden() else 0)
-            + (self._progress_bar.minimumSizeHint().width() if not self._progress_bar.isHidden() else 0)
-            + (self._btn_heart_rate.sizeHint().width() if self._btn_heart_rate.isVisibleTo(self) else 0)
-        )
-        fits = self.width() >= actions + overhead + study + beside + host.sizeHint().width()
+        # Root margins (12 + 12), four 8 px root gaps, context right margin (12),
+        # and the 8 px gap between _study_label and _metrics_host
+        # (_context_beside_width already includes 8 px per beside widget).
+        overhead = 24 + 4 * 8 + 12 + 8
+        full_text = self._study_full_display_text()
+        fm = self._study_label.fontMetrics()
+        full_study_w = fm.horizontalAdvance(full_text) + 6
+        study_min = min(full_study_w, 80)
+        beside = self._context_beside_width()
+        host_w = host.sizeHint().width()
+        fits = self.width() >= actions + overhead + study_min + beside + host_w
         if host.isVisibleTo(self) != fits:
             host.setVisible(fits)
+        if fits:
+            avail_study = max(study_min, self.width() - (actions + overhead + beside + host_w))
+            if full_study_w > avail_study:
+                elided = fm.elidedText(full_text, Qt.TextElideMode.ElideRight, max(40, avail_study - 6))
+                if self._study_label.text() != elided:
+                    self._study_label.setText(elided)
+            elif self._study_label.text() != full_text:
+                self._study_label.setText(full_text)
+        elif self._study_label.text() != full_text:
+            self._study_label.setText(full_text)
 
     def update_row_height(self) -> None:
         """Keep the row at 42 px, and taller only when the font needs it (spec §4.1, Э4)."""
@@ -922,6 +938,7 @@ class SystemBar(CaptionDragMixin, QWidget):
         else:
             self._study_label.setText(tr("system_bar.no_study"))
             self._study_label.setToolTip("")
+        self._schedule_refit()
 
     def reload_icons(self) -> None:
         """Reload all icons with current theme colors."""
@@ -999,6 +1016,7 @@ class SystemBar(CaptionDragMixin, QWidget):
         self._calibration_reason = reason
         self._calibration_visible = bool(visible)
         self._render_calibration()
+        self._schedule_refit()
 
     def _render_calibration(self) -> None:
         """A narrow colour strip on the patient line (2026-11-16, п.4).
@@ -1052,13 +1070,19 @@ class SystemBar(CaptionDragMixin, QWidget):
         self._status_label.setVisible(visible)
 
     def show_decode_progress(self, current: int, total: int) -> None:
+        was_hidden = self._progress_bar.isHidden()
         self._progress_bar.show()
         self._progress_bar.setMaximum(total)
         self._progress_bar.setValue(current)
+        if was_hidden:
+            self._schedule_refit()
 
     def hide_decode_progress(self) -> None:
+        was_visible = not self._progress_bar.isHidden()
         self._progress_bar.hide()
         self._progress_bar.setValue(0)
+        if was_visible:
+            self._schedule_refit()
 
     def _caption_double_clicked(self) -> None:
         """Maximize/restore on a double click of the empty row (spec §4.3)."""

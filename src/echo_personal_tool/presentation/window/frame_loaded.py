@@ -41,6 +41,10 @@ def on_frame_loaded(w: Any, pixels: object) -> None:
     w._slider_navigating = False
     if is_playing or scroll_active:
         w._viewer.show_frame_fast(image)
+        cur_idx = w._controller.state_manager.snapshot.current_frame_index
+        if w._controller.needs_manual_calibration() and cur_idx in (2, 8, 16):
+            if w._controller.try_auto_depth_calibration(image):
+                w._viewer.show_calibration_ok_overlay()
     elif instance_switch:
         # Atomic swap, single render: the old fast + deferred-full double
         # render moved viewRange twice per switch (measured 167-1974 px
@@ -61,32 +65,42 @@ def on_frame_loaded(w: Any, pixels: object) -> None:
         w.report_coordinator.resume_pending_frame()
         w._viewer.tags_overlay.refresh()
         w._viewer._refresh_frame_overlays()
+        if w._controller.needs_manual_calibration():
+            w._viewer._auto_calibration_succeeded = False
+            if w._controller.try_auto_depth_calibration(image):
+                w._viewer.show_calibration_ok_overlay()
+            elif w._viewer.start_calibration_caliper():
+                w._show_status(tr("status.calibration_click", cancel_key=shortcut_label("cancel_tool")))
+        elif (
+            getattr(w._viewer, "is_calibration_active", False) is True
+            and getattr(w._viewer, "_calibration_kind", None) == "depth"
+        ):
+            w._viewer._clear_calibration_caliper()
         w._restore_doppler_for_current_instance()
         w._restore_mmode_for_current_instance()
         w._sync_doppler_tool_availability()
         if w._user_preferences.auto_play and not is_playing:
             w._controller.toggle_playback()
+    else:
+        w._viewer.show_frame(image)
+        w._viewer.reposition_overlays()
+        w._viewer.tags_overlay.refresh()
         if w._controller.needs_manual_calibration():
             w._viewer._auto_calibration_succeeded = False
             if w._controller.try_auto_depth_calibration(image):
                 w._viewer.show_calibration_ok_overlay()
             elif w._viewer.start_calibration_caliper():
                 w._show_status(tr("status.calibration_click", cancel_key=shortcut_label("cancel_tool")))
-    else:
-        w._viewer.show_frame(image)
-        w._viewer.reposition_overlays()
-        w._viewer.tags_overlay.refresh()
+        elif (
+            getattr(w._viewer, "is_calibration_active", False) is True
+            and getattr(w._viewer, "_calibration_kind", None) == "depth"
+        ):
+            w._viewer._clear_calibration_caliper()
         w._restore_doppler_for_current_instance()
         w._restore_mmode_for_current_instance()
         w._sync_doppler_tool_availability()
         if w._user_preferences.auto_play and not is_playing and not slider_nav:
             w._controller.toggle_playback()
-        if w._controller.needs_manual_calibration():
-            w._viewer._auto_calibration_succeeded = False
-            if w._controller.try_auto_depth_calibration(image):
-                w._viewer.show_calibration_ok_overlay()
-            elif w._viewer.start_calibration_caliper():
-                w._show_status(tr("status.calibration_click", cancel_key=shortcut_label("cancel_tool")))
     state = w._controller.state_manager.snapshot
     w._displayed_frame_source = Path(state.instance.path).resolve() if state.instance and state.instance.path else None
     w._displayed_frame_index = state.current_frame_index

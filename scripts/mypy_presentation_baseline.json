@@ -4,6 +4,7 @@
   "python_version": "3.11",
   "total_files": 68,
   "total_errors": 704,
+  "total_errors": 705,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
       "no-untyped-def": 7,
@@ -44,6 +45,8 @@
     "src/echo_personal_tool/presentation/main_window.py": {
       "arg-type": 14,
       "assignment": 2,
+      "arg-type": 16,
+      "assignment": 1,
       "attr-defined": 13,
       "call-overload": 1,
       "misc": 1,
