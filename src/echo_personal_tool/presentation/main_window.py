@@ -13,7 +13,7 @@ from time import perf_counter
 from typing import Any, Literal
 
 import numpy as np
-from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QSignalBlocker, Qt, QThreadPool, QTimer
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QActionGroup, QCloseEvent, QCursor, QKeyEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -166,6 +166,7 @@ from echo_personal_tool.presentation.window.close_event import on_close_event
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
 from echo_personal_tool.presentation.window.export_mp4 import on_export_mp4_requested
 from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
+from echo_personal_tool.presentation.window.heart_rate import on_heart_rate_requested
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
@@ -4460,47 +4461,7 @@ class MainWindow(QMainWindow):
             self._show_status(tr("status.calibration_cancelled"))
 
     def _on_heart_rate_requested(self) -> None:
-        if self._multiview_tool_blocked("heart_rate"):
-            return
-        snapshot = self._controller.state_manager.snapshot
-        if snapshot.instance is None:
-            self._show_status("Load a cine first")
-            return
-
-        from echo_personal_tool.application.workers.heart_rate_worker import HeartRateWorker
-
-        # Collect contour areas for area-time method
-        contour_areas: list[float] | None = None
-        contour_frame_indices: list[int] | None = None
-        contours = self._viewer.contours()
-        if contours:
-            from echo_personal_tool.domain.services.contour_geometry import (
-                polygon_area_mm2,
-            )
-
-            pixel_spacing = snapshot.instance.pixel_spacing or (1.0, 1.0)
-            areas: list[float] = []
-            indices: list[int] = []
-            for c in contours:
-                if c.chamber == "LV" and len(c.points) >= 3:
-                    area = polygon_area_mm2(c.points, pixel_spacing)
-                    areas.append(area)
-                    indices.append(c.frame_index)
-            if len(areas) >= 4:
-                contour_areas = areas
-                contour_frame_indices = indices
-
-        worker = HeartRateWorker(
-            source_path=snapshot.instance.path,
-            media_format=snapshot.instance.media_format,
-            frame_time_ms=snapshot.instance.frame_time_ms,
-            contour_areas=contour_areas,
-            contour_frame_indices=contour_frame_indices,
-        )
-        worker.signals.finished.connect(self._on_heart_rate_result, Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(self._on_heart_rate_failed, Qt.ConnectionType.QueuedConnection)
-        self._show_status("Estimating heart rate…")
-        QThreadPool.globalInstance().start(worker)
+        on_heart_rate_requested(self)
 
     def _on_heart_rate_result(self, bpm: float, confidence: float, method: str) -> None:
         method_label = {
