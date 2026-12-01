@@ -176,6 +176,7 @@ from echo_personal_tool.presentation.window.phase_timeline import sync_phase_tim
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
 from echo_personal_tool.presentation.window.rebuild_layout import rebuild_layout
+from echo_personal_tool.presentation.window.reset_measurements import on_reset_measurements_requested
 from echo_personal_tool.presentation.window.speckle import on_speckle_result_ready, on_speckle_tracking_requested
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window.state_changed import on_state_changed
@@ -4528,52 +4529,9 @@ class MainWindow(QMainWindow):
         self._viewer.start_area_compare(kind=kind)
 
     @_prof
+    @_prof
     def _on_reset_measurements_requested(self) -> None:
-        if not check_window_permission(self, Permission.EDIT_MEASUREMENTS):
-            return
-        if self._user_preferences.confirm_reset:
-            answer = QMessageBox.question(
-                self,
-                tr("status.reset_session_title"),
-                tr("status.reset_session_body"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                return
-        self._lav_bi_active = False
-        self._rv_fac_awaiting_es = False
-        # a reset is a new study for the protocol (S-02).
-        self.protocol.study_changed()
-        self._instance_overlay_cache.clear()
-        self._viewer.cancel_active_tool()
-        self._viewer.set_results_overlay("")
-        self._viewer.doppler.clear_calibration_display(keep_time_scale=True)
-        self._viewer.doppler.clear_measurements()
-        self._viewer.clear_speckle_overlay()
-        if self._strain_window is not None:
-            self._strain_window.close()
-            self._strain_window = None
-        self._viewer.reset_dist_caliper_serial()
-        self._controller.reset_measurements_and_calibration()
-        self._viewer.set_results_overlay("")
-        self._last_overlay_state = None
-        if self._viewer._current_frame is None:
-            self._show_status(tr("status.measurements_reset"))
-            return
-        if self._controller.needs_manual_calibration():
-            self._viewer._auto_calibration_succeeded = False
-            if self._controller.try_auto_depth_calibration(self._viewer._current_frame):
-                self._viewer.show_calibration_ok_overlay()
-            else:
-                self._viewer.start_calibration_caliper()
-        elif self._viewer.doppler.is_context():
-            if self._viewer.doppler.start_scale_calibration():
-                self._show_status(self._viewer.doppler.calibration_prompt())
-            else:
-                self._show_status(tr("status.load_first_frame_doppler"))
-        self._sync_doppler_tool_availability()
-        self._show_status(tr("status.measurements_reset"))
+        on_reset_measurements_requested(self)
 
     def _on_calibration_requested(self) -> None:
         if not check_window_permission(self, Permission.EDIT_MEASUREMENTS):

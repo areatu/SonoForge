@@ -368,6 +368,7 @@ files = [
     "src/echo_personal_tool/presentation/window/preferences.py",
     "src/echo_personal_tool/presentation/window/properties_panel.py",
     "src/echo_personal_tool/presentation/window/rebuild_layout.py",
+    "src/echo_personal_tool/presentation/window/reset_measurements.py",
     "src/echo_personal_tool/presentation/window/speckle.py",
     "src/echo_personal_tool/presentation/window/state_changed.py",
 ]
