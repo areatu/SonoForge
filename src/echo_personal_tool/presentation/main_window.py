@@ -181,6 +181,7 @@ from echo_personal_tool.presentation.window.speckle import on_speckle_result_rea
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window.state_changed import on_state_changed
 from echo_personal_tool.presentation.window.teichholz_es import on_teichholz_es_complete
+from echo_personal_tool.presentation.window.wire_ui import wire_ui
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
     RESIZE_ZONES,
@@ -4252,55 +4253,7 @@ class MainWindow(QMainWindow):
         return True
 
     def _wire_ui(self) -> None:
-        from echo_personal_tool.presentation.study_header_controls import install_study_header_controls
-
-        install_study_header_controls(self)
-        self._viewer.fps_override_requested.connect(self._on_fps_override_requested)
-        self._system_bar.open_folder_requested.connect(self._open_folder)
-        self._system_bar.load_from_server_requested.connect(self._open_orthanc_dialog)
-        self._system_bar.send_to_server_requested.connect(self._send_to_server)
-        self._system_bar.reset_session_requested.connect(self._on_reset_measurements_requested)
-        self._system_bar.calibration_requested.connect(self._on_calibration_requested)
-        self._system_bar.doppler_calibration_requested.connect(self._on_doppler_calibration_requested)
-        self._system_bar.heart_rate_requested.connect(self._on_heart_rate_requested)
-        self._system_bar.references_requested.connect(self._show_references)
-        self._system_bar.report_mode_changed.connect(self.report_coordinator.set_mode)
-        self._system_bar.study_profile_changed.connect(self._on_study_profile_changed)
-        self._system_bar.viewing_mode_changed.connect(self._set_viewing_mode)
-        if self._system_bar._btn_presenter is not None:
-            self._system_bar.presenter_toggle_requested.connect(self._presenter.toggle)
-            self._install_presenter_menu()
-        self._tool_panel.action_requested.connect(self._on_measure_action)
-        self._tool_panel.measurement_context_changed.connect(self._on_tool_measurement_context_changed)
-        self._tool_panel.doppler_mode_changed.connect(self._viewer.doppler.set_mode_override)
-        # the S2 card of the rows (hover 400 ms / the registry key)
-        # and the «Нормы» dots switch (UD-14/UQ-03 — the position is remembered).
-        self._tool_panel.open_reference_requested.connect(self._open_reference_dialog)
-        self._tool_panel.norms_toggled.connect(self._on_norms_toggled)
-        self._tool_panel.set_reference_sex_provider(self._row_reference_sex)
-        self._tool_panel.set_norms_visible(bool(getattr(self._user_preferences, "reference_norm_dots", False)))
-        # the same chip tells the row and the rail which context to
-        # dim against (D-03 TP); the window keeps no second copy of the mode.
-        self._tool_panel.doppler_mode_changed.connect(self._on_tool_doppler_mode_changed)
-        self._tool_panel.patient_metrics_changed.connect(self._controller.on_patient_metrics_changed)
-        self._tool_panel.calculator_input_changed.connect(self._controller.set_calculator_input)
-        self._tool_panel.results_requested.connect(self.report_coordinator.show_results)
-        self._tool_panel.magnetic_snap_changed.connect(self._on_magnetic_snap_changed)
-        self._tool_panel.despeckle_changed.connect(self._on_despeckle_changed)
-        self._tool_panel.auto_play_changed.connect(self._on_auto_play_changed)
-        # the protocol card of the 2.0 panel drives one session per
-        # tab; the legacy Measures tab simply has no card.
-        if self._tool_panel.is_v2:
-            self._tool_panel.protocol_selected.connect(self.protocol.select)
-            self._tool_panel.protocol_step_activated.connect(self.protocol.activate_step)
-            self._tool_panel.protocol_stop_requested.connect(self.protocol.stop_requested)
-            self._tool_panel.protocol_skip_requested.connect(self.protocol.skip)
-            self._tool_panel.protocol_auto_advance_toggled.connect(self.protocol.auto_advance_toggled)
-            self._tool_panel.set_protocols(self._available_protocols())
-        self._controller.study_projection_changed.connect(self.protocol.study_projection_changed)
-        self._controller.speckle_result_ready.connect(self._on_speckle_result_ready)
-        self._apply_magnetic_snap_from_preferences()
-        self._apply_despeckle_from_preferences()
+        wire_ui(self)
 
     def _apply_magnetic_snap_from_preferences(self) -> None:
         enabled = self._user_preferences.magnetic_snap_enabled

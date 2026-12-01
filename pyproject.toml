@@ -371,6 +371,7 @@ files = [
     "src/echo_personal_tool/presentation/window/reset_measurements.py",
     "src/echo_personal_tool/presentation/window/speckle.py",
     "src/echo_personal_tool/presentation/window/state_changed.py",
+    "src/echo_personal_tool/presentation/window/wire_ui.py",
 ]
 strict = true
 disallow_any_generics = false
