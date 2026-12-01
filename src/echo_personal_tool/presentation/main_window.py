@@ -173,6 +173,7 @@ from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
+from echo_personal_tool.presentation.window.loaded_studies import on_loaded_studies
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
@@ -3715,60 +3716,7 @@ class MainWindow(QMainWindow):
             raise
 
     def _apply_loaded_studies(self, studies: object) -> None:
-        if self._prepared_anatomy.annotation is not None:
-            self._clear_prepared_anatomy()
-        # A genuine controller load replaces the comparison workspace. A plain
-        # tab switch in comparison only changes the gallery and never comes here.
-        self._tab_coordinator.comparison_origin_tab_id = None
-        self._multiview.reset_session()
-        study_list = list(studies)
-        # Tab-managed loads (acquire/switch/batch) own their selection via
-        # _restore_target; only a direct load may autoload the first clip.
-        tab_managed_load = self._tab_loading_id is not None
-        loaded_tab_id = self._finish_tab_load(study_list)
-        n_inst = sum(len(s.instances) for st in study_list for s in st.series)
-        logger.info("[MW] _on_studies_loaded: %d studies, %d instances", len(study_list), n_inst)
-        self._has_loaded_study = n_inst > 0
-        # Route a classic CT/MR multi-file study to the single multi-page stack
-        # viewer instead of the clip gallery (#557).
-        self._ctmr.apply(study_list)
-        self._set_start_page_visible(not self._has_loaded_study)
-        self._refresh_tool_buttons()
-        self._instance_overlay_cache.clear()
-        self._instance_overlay_positions.clear()
-        self._study_overlay_positions.clear()
-        self._current_overlay_study_uid = None
-        self._overlay_sync_instance_uid = None
-        self._last_overlay_state = None
-        self._viewer.set_results_overlay("")
-        populate_started_at = perf_counter()
-        if not self._ctmr.is_active:
-            self._gallery.populate(study_list)
-        populate_elapsed_ms = (perf_counter() - populate_started_at) * 1000.0
-        logger.info(
-            "tree_populate_done studies=%d duration_ms=%.2f",
-            len(study_list),
-            populate_elapsed_ms,
-        )
-        if not self._ctmr.is_active:
-            self._gallery.request_visible_previews()
-        if self._multiview_mode:
-            panes_attached = self._pane_left is not None and self._content_splitter.indexOf(self._pane_left) >= 0
-            if not self._has_loaded_study or not panes_attached:
-                # Empty loads reveal the welcome page; the next study restores
-                # existing panes before main-viewer state starts syncing again.
-                self._rebuild_layout()
-        restored = self._after_tab_loaded(loaded_tab_id, study_list)
-        if self._ctmr.is_active:
-            # The stack viewer owns the surface; there are no clips to autoload
-            # and no reason to enter the ultrasound focus layout.
-            return
-        if self._has_loaded_study and not restored and not tab_managed_load:
-            self._autoload_first_instance(study_list)
-        # (§4.8): the automatic entry runs after the first clip is on
-        # screen, so the strip and the card have file facts to show at once.
-        if self._has_loaded_study:
-            self._maybe_enter_focus(study_list)
+        on_loaded_studies(self, studies)
 
     def _autoload_first_instance(self, study_list: list) -> None:
         """Show the new study at once: load its first clip without a click.
