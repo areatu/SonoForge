@@ -106,7 +106,6 @@ from echo_personal_tool.presentation.coordinators.user_session_coordinator impor
     lock_window_session,
     open_window_users,
     populate_window_user_menu,
-    shutdown_window_user_session,
     switch_window_user,
     sync_window_user_session_ui,
 )
@@ -169,15 +168,20 @@ from echo_personal_tool.presentation.view_recognition_ui import ViewRecognitionU
 from echo_personal_tool.presentation.viewer.compare_tools import start_hint
 from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
+from echo_personal_tool.presentation.window.close_event import on_close_event
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
+from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
+from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
+from echo_personal_tool.presentation.window.loaded_studies import on_loaded_studies
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
 from echo_personal_tool.presentation.window.speckle import on_speckle_result_ready, on_speckle_tracking_requested
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
+from echo_personal_tool.presentation.window.state_changed import on_state_changed
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
     RESIZE_ZONES,
@@ -3721,67 +3725,7 @@ class MainWindow(QMainWindow):
         self._download_coordinator.send_to_server()
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self._download_coordinator.has_active_download():
-            self._download_coordinator.show_active_dialog()
-            self._show_status(tr("orthanc.finish_download_before_exit"))
-            event.ignore()
-            return
-        # If M-mode is active, close it instead of closing the app
-        if self._mmode_active:
-            self._toggle_mmode()
-            event.ignore()
-            self.setFocus()
-            self.activateWindow()
-            return
-        if not self._confirm_prepared_discard():
-            event.ignore()
-            return
-        self._download_coordinator.close_idle_dialog()
-        persistence = getattr(self._controller, "measurement_persistence", None)
-        if persistence is not None and not self._settle_unsaved_measurements():
-            event.ignore()
-            return
-        if persistence is not None and not persistence.close():
-            # The data decision is already settled above; only a repository
-            # shutdown failure lands here. Do not delete the cache behind it.
-            event.ignore()
-            self._on_persistence_blocked()
-            return
-        if self._presenter.active:
-            self._presenter.stop()
-        if not self._prepared_cleanup_done:
-            self._prepared_cleanup_done = True
-            self._prepared_dirty = False
-            self._prepared_draw.dispose()
-            self._viewer._view._prepared_draw_tool = None
-            self._prepared_anatomy.dispose()
-        if self.isFullScreen():
-            self._remove_fullscreen_chrome_filter()
-        if self._multiview_mode:
-            # Closing from Multiview: hand the interface back to the initial
-            # single-view layout first (the window may stay visible for up to
-            # 2 s while pending workers drain below). Do not start restoring a
-            # gallery-only tab after persistence has already been closed.
-            self._tab_coordinator.comparison_origin_tab_id = None
-            self._on_multiview_button()
-        shutdown_window_user_session(self)
-        self._multiview.shutdown()
-        self._viewer.disconnect_display_controls()
-        # Wait briefly for pending workers to finish so signals don't fire
-        # on destroyed C++ objects.  2s cap avoids hanging on stuck tasks.
-        pool = QThreadPool.globalInstance()
-        if pool.activeThreadCount() > 0:
-            pool.waitForDone(2000)
-        if getattr(self._user_preferences, "orthanc_cache_clear_on_exit", True):
-            self._download_coordinator.clear_all()
-        app = QApplication.instance()
-        if app is not None:
-            try:
-                app.focusChanged.disconnect(self._on_application_focus_changed)
-            except RuntimeError:
-                pass
-        self._on_application_focus_changed(self._alt_focus_widget, None)
-        super().closeEvent(event)
+        on_close_event(self, event)
 
     @_prof
     def _on_studies_loaded(self, studies: object) -> None:
@@ -3793,60 +3737,7 @@ class MainWindow(QMainWindow):
             raise
 
     def _apply_loaded_studies(self, studies: object) -> None:
-        if self._prepared_anatomy.annotation is not None:
-            self._clear_prepared_anatomy()
-        # A genuine controller load replaces the comparison workspace. A plain
-        # tab switch in comparison only changes the gallery and never comes here.
-        self._tab_coordinator.comparison_origin_tab_id = None
-        self._multiview.reset_session()
-        study_list = list(studies)
-        # Tab-managed loads (acquire/switch/batch) own their selection via
-        # _restore_target; only a direct load may autoload the first clip.
-        tab_managed_load = self._tab_loading_id is not None
-        loaded_tab_id = self._finish_tab_load(study_list)
-        n_inst = sum(len(s.instances) for st in study_list for s in st.series)
-        logger.info("[MW] _on_studies_loaded: %d studies, %d instances", len(study_list), n_inst)
-        self._has_loaded_study = n_inst > 0
-        # Route a classic CT/MR multi-file study to the single multi-page stack
-        # viewer instead of the clip gallery (#557).
-        self._ctmr.apply(study_list)
-        self._set_start_page_visible(not self._has_loaded_study)
-        self._refresh_tool_buttons()
-        self._instance_overlay_cache.clear()
-        self._instance_overlay_positions.clear()
-        self._study_overlay_positions.clear()
-        self._current_overlay_study_uid = None
-        self._overlay_sync_instance_uid = None
-        self._last_overlay_state = None
-        self._viewer.set_results_overlay("")
-        populate_started_at = perf_counter()
-        if not self._ctmr.is_active:
-            self._gallery.populate(study_list)
-        populate_elapsed_ms = (perf_counter() - populate_started_at) * 1000.0
-        logger.info(
-            "tree_populate_done studies=%d duration_ms=%.2f",
-            len(study_list),
-            populate_elapsed_ms,
-        )
-        if not self._ctmr.is_active:
-            self._gallery.request_visible_previews()
-        if self._multiview_mode:
-            panes_attached = self._pane_left is not None and self._content_splitter.indexOf(self._pane_left) >= 0
-            if not self._has_loaded_study or not panes_attached:
-                # Empty loads reveal the welcome page; the next study restores
-                # existing panes before main-viewer state starts syncing again.
-                self._rebuild_layout()
-        restored = self._after_tab_loaded(loaded_tab_id, study_list)
-        if self._ctmr.is_active:
-            # The stack viewer owns the surface; there are no clips to autoload
-            # and no reason to enter the ultrasound focus layout.
-            return
-        if self._has_loaded_study and not restored and not tab_managed_load:
-            self._autoload_first_instance(study_list)
-        # (§4.8): the automatic entry runs after the first clip is on
-        # screen, so the strip and the card have file facts to show at once.
-        if self._has_loaded_study:
-            self._maybe_enter_focus(study_list)
+        on_loaded_studies(self, studies)
 
     def _autoload_first_instance(self, study_list: list) -> None:
         """Show the new study at once: load its first clip without a click.
@@ -4221,6 +4112,7 @@ class MainWindow(QMainWindow):
         self.setFocus()
         if not self.isActiveWindow():
             self.activateWindow()
+        on_instance_selected(self, selected)
 
     def _sync_phase_timeline(self, state: ViewerState, instance_uid: str | None) -> None:
         sync_phase_timeline(self, state, instance_uid)
@@ -4344,6 +4236,7 @@ class MainWindow(QMainWindow):
                 scroll_active,
                 (perf_counter() - _ft0) * 1000,
             )
+        on_frame_loaded(self, pixels)
 
     def _on_slider_frame_selected(self, index: int) -> None:
         if (
@@ -4420,58 +4313,9 @@ class MainWindow(QMainWindow):
         self._viewer.set_hint(message)
 
     @_prof
+    @_prof
     def _on_state_changed(self, state: object) -> None:
-        if not isinstance(state, ViewerState):
-            return
-        self._tab_coordinator.apply_pending_view(state)
-        if self._prepared_anatomy.annotation is not None:
-            if not self._prepared_source_matches(state):
-                self._clear_prepared_anatomy()
-            elif state.current_frame_index != self._prepared_display_index:
-                self._prepared_draw.cancel()
-                # State can lead pixels during cine navigation. Never show
-                # a new frame's teaching polygons on the old image.
-                self._prepared_anatomy.clear()
-        self._presenter.forward_state(state)
-        instance_uid = state.instance.sop_instance_uid if state.instance else None
-        instance_changed = instance_uid != self._overlay_sync_instance_uid
-        self._sync_phase_timeline(state, instance_uid)
-        content_changed = False
-        if self._last_overlay_state is not None:
-            previous = self._last_overlay_state
-            content_changed = (
-                previous.contours != state.contours
-                or previous.linear_measurements != state.linear_measurements
-                or previous.measurement_snapshot != state.measurement_snapshot
-            )
-        if instance_changed:
-            self._overlay_sync_instance_uid = instance_uid
-            self._viewer.reset_results_overlay_cleared()
-            self._restore_results_overlay_position(instance_uid)
-            self._sync_results_overlay(state)
-        elif content_changed:
-            self._sync_results_overlay(state)
-        if instance_changed or content_changed:
-            # a measurement change rebuilds the sheet (debounced
-            # 300 ms in the preview; a no-op while the tab shows the images).
-            self.report_coordinator.request_refresh()
-        self._last_overlay_state = state
-        if instance_changed:
-            self._refresh_dicom_inspector()
-        self._update_properties_panel(state)
-        # the strip and the floating plate mirror the same state the
-        # built-in transport does; on a frame tick that is two labels and one
-        # slider, not a rebuild.
-        if self._focus_layout_active:
-            self._sync_focus_view()
-        snapshot = state.measurement_snapshot
-        self._tool_panel.set_calculations(
-            snapshot.calculations if snapshot is not None else None,
-            has_study=state.instance is not None,
-        )
-        if self._multiview_enabled():
-            self._comparison.sync_left_pane_from_controller()
-            self._multiview.on_main_frame_changed(state.current_frame_index)
+        on_state_changed(self, state)
 
     def _update_properties_panel(self, state: ViewerState) -> None:
         update_properties_panel(self, state)

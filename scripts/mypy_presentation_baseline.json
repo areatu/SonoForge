@@ -3,6 +3,7 @@
   "origin_issue": 476,
   "python_version": "3.11",
   "total_files": 64,
+  "total_files": 66,
   "total_errors": 706,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
@@ -46,10 +47,13 @@
       "assignment": 2,
       "attr-defined": 14,
       "call-overload": 2,
+      "assignment": 3,
+      "attr-defined": 13,
+      "call-overload": 1,
       "misc": 1,
       "no-untyped-call": 12,
       "no-untyped-def": 21,
-      "operator": 2,
+      "operator": 1,
       "type-var": 2,
       "union-attr": 6
     },
@@ -286,6 +290,12 @@
     },
     "src/echo_personal_tool/presentation/web_reference/web_reference_bridge.py": {
       "attr-defined": 2
+    },
+    "src/echo_personal_tool/presentation/window/close_event.py": {
+      "attr-defined": 1
+    },
+    "src/echo_personal_tool/presentation/window/loaded_studies.py": {
+      "call-overload": 1
     },
     "src/echo_personal_tool/presentation/window_chrome/caption_drag.py": {
       "attr-defined": 5,
