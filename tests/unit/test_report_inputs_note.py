@@ -103,7 +103,7 @@ def test_the_csv_and_json_are_not_affected(tmp_path) -> None:
 
 
 def test_the_pdf_drops_the_line_when_the_switch_is_off(tmp_path) -> None:
-    import fitz
+    import pymupdf
 
     from echo_personal_tool.application.report_export import export_report_document_pdf
 
@@ -112,7 +112,7 @@ def test_the_pdf_drops_the_line_when_the_switch_is_off(tmp_path) -> None:
     def text(include_inputs: bool) -> str:
         document = build_report_document(snapshot, PatientInfo(sex="M"), sex="M", include_inputs=include_inputs)
         path = export_report_document_pdf(document, tmp_path / f"report-{include_inputs}.pdf")
-        with fitz.open(path) as pdf:
+        with pymupdf.open(path) as pdf:
             return "\n".join(page.get_text() for page in pdf)
 
     marker = "Inputs:"

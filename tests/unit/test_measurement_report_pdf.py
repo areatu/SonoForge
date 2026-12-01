@@ -261,9 +261,9 @@ def test_two_column_template_rebuilds_the_sheet(tmp_path: Path) -> None:
 
     assert one_column.pdf != two_column.pdf
 
-    import fitz
+    import pymupdf
 
-    with fitz.open(stream=two_column.pdf, filetype="pdf") as pdf:
+    with pymupdf.open(stream=two_column.pdf, filetype="pdf") as pdf:
         text = "\n".join(page.get_text() for page in pdf)
     flat = " ".join(text.split())
     assert "Левый желудочек" in flat
@@ -307,9 +307,9 @@ def _four_group_document(conclusion: str = "Дилатация ЛП. ФВ ЛЖ �
 
 def _text_blocks(pdf_bytes: bytes) -> list[tuple[float, float, float, float, str]]:
     """(x0, y0, x1, y1, text) of every text block of the first PDF page."""
-    import fitz
+    import pymupdf
 
-    with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf:
+    with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
         return [(x0, y0, x1, y1, " ".join(text.split())) for x0, y0, x1, y1, text, *_ in pdf[0].get_text("blocks")]
 
 

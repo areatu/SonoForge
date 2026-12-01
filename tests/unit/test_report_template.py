@@ -164,12 +164,12 @@ def _document():
 
 
 def _pdf_text(document, template=None) -> str:
-    import fitz
+    import pymupdf
 
     from echo_personal_tool.application.report_export import render_report
 
     rendered = render_report(document, template=template)
-    with fitz.open(stream=rendered.pdf, filetype="pdf") as pdf:
+    with pymupdf.open(stream=rendered.pdf, filetype="pdf") as pdf:
         return "\n".join(page.get_text() for page in pdf)
 
 
