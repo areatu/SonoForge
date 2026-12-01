@@ -169,6 +169,7 @@ from echo_personal_tool.presentation.viewer.compare_tools import start_hint
 from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
+from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
@@ -4235,84 +4236,7 @@ class MainWindow(QMainWindow):
         self._show_phase_markers_hint(instance_uid, None)
 
     def _on_frame_loaded(self, pixels: object) -> None:
-        _ft0 = perf_counter() if _FREEZE_DIAG else 0
-        instance_switch = self._click_to_frame_started_at is not None
-        if instance_switch:
-            elapsed_ms = (perf_counter() - self._click_to_frame_started_at) * 1000.0
-            logger.info("click_to_frame_loaded duration_ms=%.2f", elapsed_ms)
-            self._click_to_frame_started_at = None
-        image = np.asarray(pixels)
-        is_playing = self._controller.state_manager.snapshot.is_playing
-        scroll_active = self._controller.is_scroll_active()
-        slider_nav = self._slider_navigating
-        self._slider_navigating = False
-        if is_playing or scroll_active:
-            self._viewer.show_frame_fast(image)
-        elif instance_switch:
-            # Atomic swap, single render: the old fast + deferred-full double
-            # render moved viewRange twice per switch (measured 167-1974 px
-            # jumps on cross-vendor cuts). The old frame stays until now.
-            if self._pending_swap_uid is not None:
-                # STE/strain state belongs to the previous clip (same reset
-                # as before, just deferred from click time to swap time).
-                if self._strain_window is not None:
-                    self._strain_window.close()
-                    self._strain_window = None
-                self._manual_ed_frame = None
-                self._manual_es_frame = None
-                self._pending_swap_uid = None
-            self._viewer.show_frame(image)
-            self._viewer.reposition_overlays()
-            # «Открыть кадры» of the report card: the clip just swapped,
-            # so a saved frame can be applied to the new instance.
-            self.report_coordinator.resume_pending_frame()
-            self._viewer.tags_overlay.refresh()
-            self._viewer._refresh_frame_overlays()
-            self._restore_doppler_for_current_instance()
-            self._restore_mmode_for_current_instance()
-            self._sync_doppler_tool_availability()
-            if self._user_preferences.auto_play and not is_playing:
-                self._controller.toggle_playback()
-            if self._controller.needs_manual_calibration():
-                self._viewer._auto_calibration_succeeded = False
-                if self._controller.try_auto_depth_calibration(image):
-                    self._viewer.show_calibration_ok_overlay()
-                elif self._viewer.start_calibration_caliper():
-                    self._show_status(tr("status.calibration_click", cancel_key=shortcut_label("cancel_tool")))
-        else:
-            self._viewer.show_frame(image)
-            self._viewer.reposition_overlays()
-            self._viewer.tags_overlay.refresh()
-            self._restore_doppler_for_current_instance()
-            self._restore_mmode_for_current_instance()
-            self._sync_doppler_tool_availability()
-            if self._user_preferences.auto_play and not is_playing and not slider_nav:
-                self._controller.toggle_playback()
-            if self._controller.needs_manual_calibration():
-                self._viewer._auto_calibration_succeeded = False
-                if self._controller.try_auto_depth_calibration(image):
-                    self._viewer.show_calibration_ok_overlay()
-                elif self._viewer.start_calibration_caliper():
-                    self._show_status(tr("status.calibration_click", cancel_key=shortcut_label("cancel_tool")))
-        state = self._controller.state_manager.snapshot
-        self._displayed_frame_source = (
-            Path(state.instance.path).resolve() if state.instance and state.instance.path else None
-        )
-        self._displayed_frame_index = state.current_frame_index
-        if self._prepared_anatomy.annotation is not None:
-            if self._prepared_source_matches(state):
-                self._prepared_display_index = state.current_frame_index
-                self._prepared_anatomy.render(state.current_frame_index, self._viewer.frame_shape)
-            else:
-                self._clear_prepared_anatomy()
-        self._presenter.forward_frame(image)
-        if _FREEZE_DIAG:
-            _diag_log.warning(
-                "[frame_display] playing=%s scroll=%s render_ms=%.2f",
-                is_playing,
-                scroll_active,
-                (perf_counter() - _ft0) * 1000,
-            )
+        on_frame_loaded(self, pixels)
 
     def _on_slider_frame_selected(self, index: int) -> None:
         if (
