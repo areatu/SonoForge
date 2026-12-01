@@ -442,6 +442,9 @@ def _run_application(app: QApplication, services: AppServices) -> int:
         lambda: controller._current_frame_pixels,  # noqa: SLF001
     )
     controller.frame_loaded.connect(view_coordinator.on_frame_loaded)
+    from echo_personal_tool.application.training_archive_runtime import bind_view_confirmer
+
+    bind_view_confirmer(controller, view_coordinator.confirm_material_view)
     window = MainWindow(
         controller=controller,
         user_preferences=preferences,

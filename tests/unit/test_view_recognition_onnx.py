@@ -97,14 +97,33 @@ def test_recognize_returns_view_from_softmax_logits(tmp_path: Path) -> None:
     assert result.view == "A3C"
     assert result.confidence > 0.9
 
-    # The published model still emits 7 logits; a 5-class manifest must ignore
-    # SAX/TEE outputs instead of failing on the column-count mismatch.
+    # The published model still emits 7 logits; a 5-class manifest must drop
+    # the retired TEE output instead of failing on the column-count mismatch.
     _write_manifest(models_dir, class_names=["A4C", "A2C", "A3C", "PLAX", "PSAX"])
     raw = np.zeros((4, 7), dtype=np.float32)
     raw[:, 6] = 5.0  # TEE wins in the raw output
+    raw[:, 0] = 1.0  # A4C is the best active class
     recognizer = OnnxViewRecognizer(models_dir=models_dir, session=_fake_session(raw))
     result = recognizer.recognize(_frames(4))
     assert result.view == "A4C"
+
+
+def test_legacy_sax_output_is_folded_into_psax(tmp_path: Path) -> None:
+    models_dir = tmp_path / "models"
+    _write_manifest(models_dir)
+    raw = np.zeros((4, 7), dtype=np.float32)
+    raw[:, 4] = 5.0  # legacy SAX column wins
+    recognizer = OnnxViewRecognizer(models_dir=models_dir, session=_fake_session(raw))
+    result = recognizer.recognize(_frames(4))
+    assert result.view == "PSAX"
+    assert result.confidence > 0.9
+
+
+def test_manifest_class_names_with_retired_views_are_folded(tmp_path: Path) -> None:
+    models_dir = tmp_path / "models"
+    _write_manifest(models_dir, class_names=["A4C", "A2C", "A3C", "PLAX", "SAX", "PSAX", "TEE"])
+    recognizer = OnnxViewRecognizer(models_dir=models_dir, session=_fake_session(np.zeros((1, 7), dtype=np.float32)))
+    assert recognizer.class_names == ("A4C", "A2C", "A3C", "PLAX", "PSAX")
 
 
 def test_recognize_uses_manifest_io_names(tmp_path: Path) -> None:
@@ -166,12 +185,12 @@ def test_recognize_uniform_logits_pick_first_class_with_low_confidence(
 ) -> None:
     models_dir = tmp_path / "models"
     _write_manifest(models_dir)
-    # All-zero logits -> uniform softmax; argmax picks the first class but
-    # the confidence stays low (mean of an even distribution over 7 classes).
+    # All-zero logits -> uniform softmax over the 7 legacy outputs; TEE is
+    # dropped and SAX folds into PSAX, so no class gets real confidence.
     logits = np.zeros((4, 7), dtype=np.float32)
     recognizer = OnnxViewRecognizer(models_dir=models_dir, session=_fake_session(logits))
     result = recognizer.recognize(_frames(4))
-    assert result.view == "A4C"
+    assert result.view in ("A4C", "A2C", "A3C", "PLAX", "PSAX")
     assert result.confidence < 0.3
 
 

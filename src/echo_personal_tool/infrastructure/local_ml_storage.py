@@ -55,15 +55,19 @@ def load_settings() -> dict[str, Any]:
         or not isinstance(data.get("directory"), str)
         or type(data.get("quota_bytes")) is not int
         or not 16 * 1024**2 <= data["quota_bytes"] <= 1024**4
+        or not isinstance(data.get("auto_view_directory", ""), str)
     ):
         raise ValueError("invalid_ml_settings")
     return data
 
 
-def save_settings(*, enabled: bool, directory: Path, quota_bytes: int) -> None:
+def save_settings(*, enabled: bool, directory: Path, quota_bytes: int, auto_view_directory: Path | None = None) -> None:
+    """Persist the local ML profile. ``auto_view_directory=None`` keeps the default
+    (``<directory>/view-recognition``); an explicit folder must be external too."""
     path = external_path(directory)
     if type(quota_bytes) is not int or not 16 * 1024**2 <= quota_bytes <= 1024**4:
         raise ValueError("invalid_quota")
-    atomic_json(
-        external_path(settings_path()), {"enabled": enabled, "directory": str(path), "quota_bytes": quota_bytes}
-    )
+    data: dict[str, Any] = {"enabled": enabled, "directory": str(path), "quota_bytes": quota_bytes}
+    if auto_view_directory is not None:
+        data["auto_view_directory"] = str(external_path(auto_view_directory))
+    atomic_json(external_path(settings_path()), data)

@@ -113,7 +113,7 @@ def test_aggregate_predictions_unanimous_frames() -> None:
 def test_aggregate_predictions_single_frame() -> None:
     one_hot = np.zeros((1, len(KNOWN_VIEWS)))
     one_hot[0, 2] = 0.7
-    one_hot[0, 5] = 0.3
+    one_hot[0, 4] = 0.3
     result = aggregate_predictions(one_hot, KNOWN_VIEWS)
     assert result.view == KNOWN_VIEWS[2]
     assert result.confidence == pytest.approx(0.7)
@@ -123,7 +123,7 @@ def test_aggregate_predictions_unknown_view_fallback_never_wins() -> None:
     # A class that is all zeros can never win the argmax, so a clip with no
     # signal falls back to the highest-probability real class instead of
     # inventing a view.
-    probs = np.array([[0.3, 0.3, 0.4, 0.0, 0.0, 0.0, 0.0]])
+    probs = np.array([[0.3, 0.3, 0.4, 0.0, 0.0]])
     result = aggregate_predictions(probs, KNOWN_VIEWS)
     assert result.view in KNOWN_VIEWS
     assert result.confidence > 0.0
@@ -133,7 +133,7 @@ def test_aggregate_predictions_shape_validation() -> None:
     with pytest.raises(ValueError, match="must be \\(N, C\\)"):
         aggregate_predictions(np.zeros((2, 2, 2)), KNOWN_VIEWS)
     with pytest.raises(ValueError, match="empty"):
-        aggregate_predictions(np.zeros((0, 7)), KNOWN_VIEWS)
+        aggregate_predictions(np.zeros((0, len(KNOWN_VIEWS))), KNOWN_VIEWS)
     with pytest.raises(ValueError, match="columns"):
         aggregate_predictions(np.zeros((2, 3)), KNOWN_VIEWS)
 

@@ -9,6 +9,7 @@ the caller, which persists it through the workflow; cancelling yields
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -24,7 +25,14 @@ from echo_personal_tool.domain.services.view_recognition_workflow import ViewSug
 class ViewOverrideDialog(QDialog):
     """Choose / confirm the view of the loaded series."""
 
-    def __init__(self, suggestion: ViewSuggestion, parent=None) -> None:  # type: ignore[no-untyped-def]  # Qt parent=None convention
+    def __init__(  # type: ignore[no-untyped-def]  # Qt parent=None convention
+        self,
+        suggestion: ViewSuggestion,
+        parent=None,
+        *,
+        auto_view_available: bool = False,
+        auto_view_checked: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("viewOverrideDialog")
         self.setWindowTitle(tr("view_recognition.override_title"))
@@ -49,6 +57,18 @@ class ViewOverrideDialog(QDialog):
             self._view_combo.setCurrentIndex(index)
         layout.addWidget(self._view_combo)
 
+        # Opt-in: the confirmed view also becomes a labelled Auto-view sample.
+        self._auto_view = QCheckBox(tr("view_recognition.add_to_auto_view"), self)
+        self._auto_view.setObjectName("viewOverrideAutoView")
+        self._auto_view.setEnabled(auto_view_available)
+        self._auto_view.setChecked(auto_view_available and auto_view_checked)
+        self._auto_view.setToolTip(
+            tr("view_recognition.add_to_auto_view_tip")
+            if auto_view_available
+            else tr("view_recognition.add_to_auto_view_unavailable")
+        )
+        layout.addWidget(self._auto_view)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
             self,
@@ -56,6 +76,14 @@ class ViewOverrideDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def add_to_auto_view(self) -> bool:
+        """Whether the user asked to add the confirmed view to Auto-view."""
+        return self._auto_view.isEnabled() and self._auto_view.isChecked()
+
+    def auto_view_checked(self) -> bool:
+        """Raw checkbox state (remembered for the next dialog when enabled)."""
+        return self._auto_view.isChecked()
 
     def chosen_view(self) -> str | None:
         """The view selected by the user, or ``None`` when cancelled."""

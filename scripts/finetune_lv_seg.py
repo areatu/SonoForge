@@ -11,7 +11,6 @@ Aligns LV fine-tuning with serve-time ``OnnxInferenceEngine``:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -472,15 +471,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def update_model_manifest(onnx_path: Path, model_id: str, manifest_path: Path = MANIFEST_PATH) -> None:
     if not manifest_path.is_file() or not onnx_path.is_file():
         return
-    digest = hashlib.sha256(onnx_path.read_bytes()).hexdigest()
-    size = onnx_path.stat().st_size
+    from echo_personal_tool.infrastructure.onnx_contract import apply_model_digests
+
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
     models = data.setdefault("models", {})
     entry = models.setdefault(model_id, {"id": model_id, "filename": onnx_path.name})
     entry["filename"] = onnx_path.name
     entry["status"] = "exported"
-    entry["sha256"] = digest
-    entry["file_size_bytes"] = size
+    # Graph *and* external-weights sidecar: the graph digest alone does not cover the weights.
+    apply_model_digests(entry, onnx_path)
+    digest = str(entry["sha256"])
+    size = int(entry["file_size_bytes"])
     manifest_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     print(f"Manifest updated for {model_id}: sha256={digest[:16]}… ({size:,} bytes)")  # noqa: T201
 

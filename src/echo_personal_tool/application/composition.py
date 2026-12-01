@@ -359,7 +359,13 @@ def bind_controller_services(controller: object, services: AppServices) -> None:
     """Associate ``services`` with ``controller`` without adding instance attributes."""
     _CONTROLLER_SERVICES[controller] = services
     capture = getattr(services, "training_archive", None)
-    bind_archive(controller, capture, lambda: services.state_manager.snapshot)
+    workflow = getattr(services, "view_workflow", None)
+    bind_archive(
+        controller,
+        capture,
+        lambda: services.state_manager.snapshot,
+        workflow.restore_manual if workflow is not None else None,
+    )
     if capture is not None:
         services.state_manager.state_changed.connect(lambda state: archive_state_changed(capture, state))
 

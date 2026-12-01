@@ -30,6 +30,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from echo_personal_tool.domain.models.view_recognition import KNOWN_VIEWS
+from echo_personal_tool.domain.services.eval_limitations import classification_limitations
 from echo_personal_tool.domain.services.view_recognition_metrics import (
     accuracy_summary,
 )
@@ -58,12 +59,12 @@ def _synthetic_clip_provider(source_path: str) -> np.ndarray:
     return np.stack(frames)
 
 
-def _resolve_clip_provider(synthetic: bool) -> Callable[[str], np.ndarray]:
+def _resolve_clip_provider(synthetic: bool, root: Path | None = None) -> Callable[[str], np.ndarray]:
     if synthetic:
         return _synthetic_clip_provider
     from echo_personal_tool.infrastructure.dicom_reader import DicomReaderImpl
 
-    return build_dicom_clip_provider(DicomReaderImpl())
+    return build_dicom_clip_provider(DicomReaderImpl(), root=root)
 
 
 def evaluate(
@@ -88,6 +89,15 @@ def evaluate(
         gold.append(active_views[label_index] if 0 <= label_index < len(active_views) else "UNKNOWN")
         predicted.append(recognized.view)
     report = accuracy_summary(gold, predicted, active_views)
+    class_counts = {view: gold.count(view) for view in active_views}
+    vendors = [
+        sample.metadata.vendor
+        for sample in manifest.samples
+        if sample.split == split and sample.metadata is not None and sample.metadata.vendor
+    ]
+    report["class_counts"] = class_counts
+    report["integrity"] = recognizer.integrity
+    report["limitations"] = [item.to_dict() for item in classification_limitations(class_counts, vendors=vendors)]
     return report
 
 
@@ -107,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest_path=args.manifest,
         models_dir=args.models_dir,
         split=args.split,
-        clip_provider=_resolve_clip_provider(args.synthetic),
+        clip_provider=_resolve_clip_provider(args.synthetic, args.manifest.parent),
     )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(
@@ -115,6 +125,9 @@ def main(argv: list[str] | None = None) -> int:
         encoding="utf-8",
     )
     print(f"top1={report['top1_accuracy']:.4f} total={report['total']} report={args.report}")  # noqa: T201
+    limitations = report.get("limitations")
+    for item in limitations if isinstance(limitations, list) else []:
+        print(f"  [{item['severity']}] {item['code']}: {item['message']}")  # noqa: T201
     return 0
 
 

@@ -184,9 +184,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=42, help="Split seed (default 42)")
     parser.add_argument(
         "--class-preset",
-        choices=("auto", "legacy7", "tte7", "extended9"),
+        choices=("auto", "core5", "tte7", "legacy7", "extended9"),
         default="auto",
-        help="Target view taxonomy (default auto: legacy7 unless RV_A4C/SUBCOSTAL present)",
+        help="Target view taxonomy (default auto: core5 unless RV_A4C/SUBCOSTAL present; "
+        "legacy7/extended9 are aliases of core5/tte7)",
     )
     return parser.parse_args(argv)
 
@@ -195,12 +196,10 @@ def _resolve_active_views(
     samples: list[ViewRecognitionSample],
     preset: str,
 ) -> tuple[str, ...]:
-    if preset == "legacy7":
+    if preset in ("core5", "legacy7"):
         return KNOWN_VIEWS
-    if preset == "tte7":
+    if preset in ("tte7", "extended9"):
         return TTE_STANDARD_VIEWS
-    if preset == "extended9":
-        return EXTENDED_KNOWN_VIEWS
     seen = {s.view for s in samples if s.view != UNKNOWN_VIEW}
     if seen - set(KNOWN_VIEWS):
         return EXTENDED_KNOWN_VIEWS

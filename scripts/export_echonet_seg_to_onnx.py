@@ -192,6 +192,15 @@ def update_manifest_after_export(
     entry["status"] = "exported"
     entry["sha256"] = sha256_file(onnx_path)
     entry["file_size_bytes"] = onnx_path.stat().st_size
+    # torch.onnx may write the weights into ``<model>.onnx.data``; pin it too,
+    # otherwise the graph digest verifies while the weights stay unchecked.
+    sidecar = onnx_path.with_name(onnx_path.name + ".data")
+    if sidecar.is_file():
+        entry["external_data_sha256"] = sha256_file(sidecar)
+        entry["external_data_size_bytes"] = sidecar.stat().st_size
+    else:
+        entry.pop("external_data_sha256", None)
+        entry.pop("external_data_size_bytes", None)
     entry["exported_at"] = datetime.now(timezone.utc).isoformat()
 
     if int8_path and int8_path.exists():

@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from echo_personal_tool.application import auto_view_sink
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.application.ml_workbench import (
     LocalMLWorkbench,
@@ -41,6 +42,7 @@ from echo_personal_tool.application.ml_workbench import (
 )
 from echo_personal_tool.application.training_archive import MeasurementArchiveCapture
 from echo_personal_tool.application.workers.ml_workbench_worker import MLWorkbenchWorker
+from echo_personal_tool.presentation.ml_auto_view_tab import AutoViewTab
 
 
 def _preview_pixmap(pixels: np.ndarray, points: list[list[float]], *, closed: bool = False) -> QPixmap:
@@ -82,6 +84,8 @@ class MLWorkbenchDialog(QDialog):
         layout.addWidget(self._tabs)
         self._build_settings()
         self._build_archive()
+        self._auto_view_tab = AutoViewTab(self._auto_view_target, self._run, self._set_status)
+        self._tabs.addTab(self._auto_view_tab, tr("ml.av_tab"))
         self._report = QTextEdit()
         self._report.setReadOnly(True)
         self._tabs.addTab(self._report, tr("ml.evidence"))
@@ -114,6 +118,15 @@ class MLWorkbenchDialog(QDialog):
         self._quota.setRange(16, 1024 * 1024)
         self._quota.setValue(int(settings.get("quota_bytes", 4096 * 1024**2)) // 1024**2)
         form.addRow(tr("ml.quota"), self._quota)
+        self._auto_view_dir = QLineEdit(str(settings.get("auto_view_directory", "") or ""))
+        self._auto_view_dir.setPlaceholderText(tr("ml.av_dir_default"))
+        self._auto_view_dir.setToolTip(tr("ml.av_dir_tip"))
+        av_browse = QPushButton(tr("ml.browse"))
+        av_browse.clicked.connect(self._choose_auto_view_directory)
+        av_row = QHBoxLayout()
+        av_row.addWidget(self._auto_view_dir)
+        av_row.addWidget(av_browse)
+        form.addRow(tr("ml.av_dir"), av_row)
         save = QPushButton(tr("ml.save_settings"))
         save.clicked.connect(self._save_settings)
         form.addRow(save)
@@ -193,12 +206,25 @@ class MLWorkbenchDialog(QDialog):
         if value:
             self._directory.setText(value)
 
+    def _choose_auto_view_directory(self) -> None:
+        value = QFileDialog.getExistingDirectory(self, tr("ml.av_dir"))
+        if value:
+            self._auto_view_dir.setText(value)
+
+    def _auto_view_target(self) -> Path:
+        return auto_view_sink.directory_from(self._auto_view_dir.text(), self._directory.text())
+
+    def _set_status(self, text: str) -> None:
+        self._status.setText(text)
+
     def _save_settings(self) -> None:
+        av_text = self._auto_view_dir.text().strip()
         try:
             configure_collection(
                 enabled=self._enabled.isChecked(),
                 directory=Path(self._directory.text()),
                 quota_bytes=self._quota.value() * 1024**2,
+                auto_view_directory=Path(av_text) if av_text else None,
             )
         except (OSError, ValueError):
             self._status.setText(tr("ml.failed"))
@@ -231,7 +257,9 @@ class MLWorkbenchDialog(QDialog):
         self._job = None
         self._tabs.setEnabled(True)
         self._status.setText(tr("ml.not_training"))
-        if isinstance(result, dict) and "records" in result:
+        if isinstance(result, dict) and "rows" in result:
+            self._auto_view_tab.show_inventory(result)
+        elif isinstance(result, dict) and "records" in result:
             self._show_inventory(result)
         elif isinstance(result, tuple) and len(result) == 2:
             pixels, record = result

@@ -241,6 +241,7 @@ files = [
     "src/echo_personal_tool/presentation/loop_region_strip.py",
     "src/echo_personal_tool/presentation/magnifier_lens.py",
     "src/echo_personal_tool/presentation/measurement_action.py",
+    "src/echo_personal_tool/presentation/ml_auto_view_tab.py",
     "src/echo_personal_tool/presentation/ml_workbench_dialog.py",
     "src/echo_personal_tool/presentation/mmode_scan_line.py",
     "src/echo_personal_tool/presentation/mode_caliper_actions.py",

@@ -84,15 +84,15 @@ def test_top1_accuracy_length_mismatch_raises() -> None:
 
 
 def test_per_class_recall_reports_every_class() -> None:
-    gold = ["A4C", "A4C", "SAX", "PLAX"]
-    predicted = ["A4C", "SAX", "SAX", "PLAX"]
+    gold = ["A4C", "A4C", "PSAX", "PLAX"]
+    predicted = ["A4C", "PSAX", "PSAX", "PLAX"]
     recall = per_class_recall(gold, predicted, KNOWN_VIEWS)
     assert set(recall) == set(KNOWN_VIEWS)
     assert recall["A4C"] == pytest.approx(0.5)
-    assert recall["SAX"] == pytest.approx(1.0)
+    assert recall["PSAX"] == pytest.approx(1.0)
     assert recall["PLAX"] == pytest.approx(1.0)
     # Classes with no gold samples stay visible with a zero score.
-    assert recall["TEE"] == 0.0
+    assert recall["A3C"] == 0.0
 
 
 def test_per_class_recall_unknown_gold_is_ignored() -> None:
@@ -164,10 +164,10 @@ def test_service_confidence_meets_threshold() -> None:
 
 def test_service_describe_summary_shape() -> None:
     service = ViewRecognitionService(DeterministicRecognizer())
-    clip = _clip_for_view("SAX")
+    clip = _clip_for_view("PSAX")
     frames = [clip[i] for i in range(clip.shape[0])]
     summary = service.describe(frames)
-    assert summary["view"] == "SAX"
+    assert summary["view"] == "PSAX"
     assert summary["confidence"] == pytest.approx(0.95)
     assert summary["category"] == "parasternal_short"
     assert summary["confident"] is True
@@ -177,4 +177,4 @@ def test_recognizer_protocol_compatibility() -> None:
     # The synthetic recognizer satisfies the domain port used by the service.
     recognizer: IViewRecognizer = DeterministicRecognizer()
     service = ViewRecognitionService(recognizer)
-    assert service.recognize_clip(_clip_for_view("TEE")).view == "TEE"
+    assert service.recognize_clip(_clip_for_view("PSAX")).view == "PSAX"

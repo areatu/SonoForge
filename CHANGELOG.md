@@ -28,6 +28,9 @@
 
 ## Unreleased
 
+- `feat(ml)`: `SAX` слит с `PSAX`, `TEE` выведен из Auto-view (словари, диалоги, адаптер опубликованной модели, пресеты обучения). ([полностью](changelog.d/011-feat-ml-retire-sax-tee.md))
+- `feat(ml)`: контракт и целостность ONNX (граф + `.onnx.data`), ошибка границы в мм рядом с Dice, контрольная ФВ по контурам эксперта, явные ограничения в отчётах. ([полностью](changelog.d/010-feat-ml-quality-contracts.md))
+- `feat(ml)`: одна точка подтверждения контура — три раздельных стока: Training archive, Auto-view, Gold. ([полностью](changelog.d/009-feat-ml-confirmed-fanout.md))
 - `feat(security)`: Full/Presenter parity-гейт замеров, live-пересчёт валидации auto-EF на карточке, at-rest шифрование Z2-M включено по умолчанию. ([полностью](changelog.d/008-feat-security-parity-live-recompute-default-on.md))
 
 - `feat(security)`: at-rest шифрование Z2-M (AES-256-GCM, keychain/обёртка) и research-каркас валидации auto-EF #418: метрики, EchoNet-адаптер, манифест, строка валидации в UI, research-баннер в PDF. ([полностью](changelog.d/007-feat-security-z2m-418.md))

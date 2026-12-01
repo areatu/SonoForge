@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import sys
@@ -27,7 +26,20 @@ from echo_personal_tool.domain.services.segmentation_service import (
     embed_echonet_mask,
     logits_to_mask,
 )
+from echo_personal_tool.infrastructure.onnx_contract import (
+    UNVERIFIED,
+    WEIGHTS_UNVERIFIED,
+    ModelIntegrityError,
+    OnnxIoContract,
+    contract_problems,
+    integrity_status,
+)
 from echo_personal_tool.infrastructure.paths import models_dirs_for_read
+
+__all__ = ["ModelIntegrityError", "OnnxInferenceEngine"]
+
+#: Model paths already reported as lacking a pinned digest (warn once per process).
+_UNPINNED_WARNED: set[str] = set()
 
 
 def _default_models_dir() -> Path:
@@ -134,23 +146,46 @@ def _resolve_io_names(
     return input_name, output_name
 
 
-class ModelIntegrityError(RuntimeError):
-    """Raised when ONNX model fails SHA256 verification."""
-
-
 def _verify_model_integrity(model_path: Path, expected_sha256: str | None) -> None:
     """Check SHA256 of ONNX model against manifest.
 
     Raises ModelIntegrityError if checksum does not match, preventing
     corrupted or tampered models from being used for inference.
     """
-    if not expected_sha256:
+    integrity_status(model_path, expected_sha256)
+
+
+def _warn_unpinned_once(model_path: Path, status: str) -> None:
+    key = f"{model_path}:{status}"
+    if key in _UNPINNED_WARNED:
         return
-    actual = hashlib.sha256(model_path.read_bytes()).hexdigest()
-    if actual != expected_sha256:
-        raise ModelIntegrityError(
-            f"Model integrity check failed for {model_path.name}: expected {expected_sha256[:16]}…, got {actual[:16]}…",
+    _UNPINNED_WARNED.add(key)
+    if status == UNVERIFIED:
+        logger.warning(
+            "ONNX model %s has no pinned SHA-256 in the manifest; integrity is not verified", model_path.name
         )
+    elif status == WEIGHTS_UNVERIFIED:
+        logger.warning(
+            "ONNX model %s: graph verified, external weights sidecar has no pinned SHA-256",
+            model_path.name,
+        )
+
+
+def _load_verified_session(model_path: Path, entry: dict[str, Any]) -> tuple[Any, str]:
+    """Hash-check the files, open the session and check its I/O contract."""
+    expected = entry.get("sha256")
+    external = entry.get("external_data_sha256")
+    status = integrity_status(
+        model_path,
+        str(expected) if expected else None,
+        external_sha256=str(external) if external else None,
+    )
+    _warn_unpinned_once(model_path, status)
+    session = _create_session(model_path)
+    problems = contract_problems(session, OnnxIoContract.from_entry(entry))
+    if problems:
+        raise ModelIntegrityError(f"ONNX I/O contract mismatch for {model_path.name}: " + "; ".join(problems))
+    return session, status
 
 
 def _create_session(model_path: Path) -> Any:
@@ -215,12 +250,14 @@ class OnnxInferenceEngine:
             self._resolved_model_id = ""
         self._input_size = self._resolve_input_size()
 
+        #: "verified" / "weights_unverified" / "unverified", "injected" for a
+        #: caller-provided session, "" when no model was loaded.
+        self._integrity = ""
         if session is not None:
             self._session = session
+            self._integrity = "injected"
         elif ort is not None and self._model_path is not None and self._model_path.is_file():
-            expected_sha256 = self._resolve_sha256()
-            _verify_model_integrity(self._model_path, expected_sha256)
-            self._session = _create_session(self._model_path)
+            self._session, self._integrity = _load_verified_session(self._model_path, self._active_entry())
         else:
             self._session = None
 
@@ -236,6 +273,11 @@ class OnnxInferenceEngine:
     def model_id(self) -> str:
         """Resolved model identifier in model_manifest.json."""
         return self._resolved_model_id
+
+    @property
+    def integrity(self) -> str:
+        """Load-time integrity status of the active model (see ``onnx_contract``)."""
+        return self._integrity
 
     @property
     def model_sha256(self) -> str:
@@ -348,6 +390,14 @@ class OnnxInferenceEngine:
         if isinstance(shape, (list, tuple)) and len(shape) >= 3:
             return int(shape[2])
         return 112
+
+    def _active_entry(self) -> dict[str, Any]:
+        """Manifest entry of the resolved active model (empty when unknown)."""
+        if self._manifest is None:
+            return {}
+        models = self._manifest.get("models", {})
+        entry = models.get(self._resolved_model_id, {}) if isinstance(models, dict) else {}
+        return entry if isinstance(entry, dict) else {}
 
     def _resolve_sha256(self) -> str | None:
         """Resolve expected SHA256 hash from manifest for the active model."""

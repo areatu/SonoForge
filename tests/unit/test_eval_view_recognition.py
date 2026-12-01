@@ -80,7 +80,8 @@ def test_evaluate_reports_top1_and_per_class(tmp_path: Path) -> None:
     _write_manifest(manifest_path, ["A4C", "A4C", "SAX", "PLAX"])
     _write_model(models_dir)
 
-    # Model always predicts SAX (index 4).
+    # Legacy SAX labels load as PSAX; the model always fires its legacy SAX
+    # column (index 4), which is folded into PSAX.
     logits = np.zeros((8, 7), dtype=np.float32)
     logits[:, 4] = 5.0
     with patch(
@@ -95,14 +96,15 @@ def test_evaluate_reports_top1_and_per_class(tmp_path: Path) -> None:
         )
 
     assert report["total"] == 4
-    # Only the SAX sample is correct -> 1/4.
+    # Only the (former SAX) PSAX sample is correct -> 1/4.
     assert abs(float(report["top1_accuracy"]) - 0.25) < 1e-9
-    assert report["per_class_recall"]["SAX"] == 1.0
+    assert report["per_class_recall"]["PSAX"] == 1.0
     assert report["per_class_recall"]["A4C"] == 0.0
+    assert "SAX" not in report["per_class_recall"]
     assert report["confusion"] == {
-        ("A4C", "SAX"): 2,
-        ("SAX", "SAX"): 1,
-        ("PLAX", "SAX"): 1,
+        ("A4C", "PSAX"): 2,
+        ("PSAX", "PSAX"): 1,
+        ("PLAX", "PSAX"): 1,
     }
 
 

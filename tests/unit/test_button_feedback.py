@@ -152,3 +152,23 @@ def test_accept_strips_graphics_effects_without_deleted_effect_crash(qtbot, monk
 
     assert effects_during_apply == []
     assert dialog._ok_button._button_feedback.overlay.opacity() == 0.0
+
+
+def test_detach_unhooks_the_button_so_teardown_events_start_nothing(qtbot) -> None:
+    from echo_personal_tool.presentation.theme.button_feedback import ButtonFeedback
+
+    button = QPushButton("Done")
+    qtbot.addWidget(button)
+    button.resize(120, 34)
+    button.show()
+    feedback = ButtonFeedback.install(button)
+    feedback.detach_effect()
+
+    # Events Qt still delivers while a dialog is being destroyed must not
+    # restart an animation on the (detached) overlay.
+    _send(button, _enter(QPointF(5, 5)))
+    _send(button, _mouse(QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton))
+    QTest.qWait(60)
+    assert feedback.overlay.hover_level() == 0.0
+    assert feedback.overlay.press_level() == 0.0
+    assert feedback.overlay.opacity() == 0.0

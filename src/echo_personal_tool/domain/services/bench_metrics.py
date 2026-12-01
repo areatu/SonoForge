@@ -18,6 +18,16 @@ def mask_iou(pred: np.ndarray, gold: np.ndarray) -> float:
     return float(inter) / float(union)
 
 
+def mask_dice(pred: np.ndarray, gold: np.ndarray) -> float:
+    """Dice (F1) overlap of two binary masks: 2|A∩B| / (|A|+|B|)."""
+    p = np.asarray(pred, dtype=bool)
+    g = np.asarray(gold, dtype=bool)
+    denom = np.count_nonzero(p) + np.count_nonzero(g)
+    if denom == 0:
+        return 1.0
+    return 2.0 * float(np.count_nonzero(p & g)) / float(denom)
+
+
 def annulus_endpoint_error(
     pred_annulus: tuple[tuple[float, float], tuple[float, float]],
     gold_annulus: tuple[tuple[float, float], tuple[float, float]],

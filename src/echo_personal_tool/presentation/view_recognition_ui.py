@@ -93,12 +93,34 @@ class ViewRecognitionUi(QObject):
                 profile_id=None,
                 source=ViewDecisionSource.AUTO,
             )
-        dialog = ViewOverrideDialog(suggestion, self._badge)
+        from echo_personal_tool.application.user_preferences import (
+            auto_view_from_manual,
+            set_auto_view_from_manual,
+        )
+
+        available = self._coordinator.auto_view_available()
+        dialog = ViewOverrideDialog(
+            suggestion,
+            self._badge,
+            auto_view_available=available,
+            auto_view_checked=auto_view_from_manual(),
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        if available:
+            set_auto_view_from_manual(dialog.auto_view_checked())
         chosen = dialog.chosen_view()
-        if chosen:
-            self._coordinator.choose_view(chosen)
+        if not chosen:
+            return
+        self._coordinator.choose_view(chosen)
+        if dialog.add_to_auto_view():
+            saved = self._coordinator.record_auto_view(chosen)
+            if not saved:
+                self._show_status(self._tr("view_recognition.auto_view_failed", view=chosen))
+            elif chosen == UNKNOWN_VIEW:
+                self._show_status(self._tr("view_recognition.auto_view_removed"))
+            else:
+                self._show_status(self._tr("ml.auto_view_saved", view=chosen))
 
     @staticmethod
     def _tr(key: str, **kwargs: object) -> str:
