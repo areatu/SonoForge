@@ -82,7 +82,6 @@ from echo_personal_tool.keyboard_shortcuts import (
     main_window_shortcuts,
     shortcut_label,
 )
-from echo_personal_tool.presentation.anonymization_filter import frame_masker
 from echo_personal_tool.presentation.command_catalog import (
     command_label,
     commands_for_profile,
@@ -166,6 +165,7 @@ from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.close_event import on_close_event
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
+from echo_personal_tool.presentation.window.export_mp4 import on_export_mp4_requested
 from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
@@ -3430,54 +3430,7 @@ class MainWindow(QMainWindow):
         return dialog.frame_range()
 
     def _on_export_mp4_requested(self, instance: object) -> None:
-        if not check_window_permission(self, Permission.EXPORT_DATA):
-            return
-        if not isinstance(instance, InstanceMetadata) or instance.path is None:
-            return
-        frame_range = self._ask_frame_range(instance)
-        if frame_range is False:
-            return
-        from echo_personal_tool.presentation.styled_dialogs import styled_save_file
-
-        dest, _ = styled_save_file(
-            self,
-            tr("dialog.export_mp4.title"),
-            "",
-            "MP4 (*.mp4)",
-        )
-        if not dest:
-            return
-        # The mask resolves the profile from the exported file's own header, not
-        # from whatever the viewer happens to show, so exporting a clip from the
-        # gallery anonymizes it like the preview of that clip does.
-        mask = frame_masker(instance.path, enabled=self._viewer.phi_masking_enabled)
-        if instance.media_format == "mp4" and mask is None and frame_range is None:
-            import shutil as _shutil
-
-            _shutil.copy2(str(instance.path), dest)
-            self._show_status(tr("status.mp4_copied", dest=dest))
-            return
-        from echo_personal_tool.application.workers.mp4_export_worker import (
-            Mp4ExportWorker,
-        )
-
-        self._show_status(tr("status.mp4_exporting"))
-        worker = Mp4ExportWorker(
-            source_path=Path(instance.path),
-            dest_path=dest,
-            media_format=instance.media_format,
-            frame_time_ms=instance.frame_time_ms,
-            mask=mask,
-            frame_range=frame_range,
-            parent=self,
-        )
-        worker.signals.progress.connect(self._on_mp4_export_progress, Qt.ConnectionType.QueuedConnection)
-
-        worker.signals.finished.connect(self._on_mp4_export_finished, Qt.ConnectionType.QueuedConnection)
-
-        worker.signals.failed.connect(self._on_mp4_export_failed, Qt.ConnectionType.QueuedConnection)
-
-        QThreadPool.globalInstance().start(worker)
+        on_export_mp4_requested(self, instance)
 
     def _on_mp4_export_progress(self, current: int, total: int) -> None:
         self._show_status(tr("status.mp4_export_progress", current=current, total=total))
@@ -4643,7 +4596,6 @@ class MainWindow(QMainWindow):
         if snapshot.instance is None:
             self._show_status("Load a cine first")
             return
-        from PySide6.QtCore import QThreadPool
 
         from echo_personal_tool.application.workers.heart_rate_worker import HeartRateWorker
 
