@@ -171,6 +171,7 @@ from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
 from echo_personal_tool.presentation.window.loaded_studies import on_loaded_studies
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
+from echo_personal_tool.presentation.window.persistence_sync import sync_measurement_persistence
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
@@ -2801,46 +2802,7 @@ class MainWindow(QMainWindow):
         self._controller.resolve_persistence_conflict(box.clickedButton() is load_button)
 
     def _sync_measurement_persistence(self, stored: UserPreferences, effective: UserPreferences) -> None:
-        """Apply the autosave toggle immediately (no restart).
-
-        Enabling starts saving in this session (records of already open studies
-        are adopted first, with a RAM-vs-disk resolution when they have one).
-        Disabling settles unsaved edits first: save / discard / cancel.
-        ``stored`` is the object the dialog persisted; ``effective`` is the
-        presenter-intercepted copy the window runs with.
-        """
-        persistence = self._controller.measurement_persistence
-        enabled = effective.measurement_persistence_enabled
-        if persistence.enabled == enabled:
-            return
-        self._invalidate_saved_records()
-        if enabled:
-            self._controller.set_measurement_persistence_enabled(True)
-            return
-        if not persistence.has_pending_edits:
-            self._controller.set_measurement_persistence_enabled(False)
-            return
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(tr("persistence.disable_title"))
-        box.setText(tr("persistence.disable_dirty_text"))
-        save_button = box.addButton(tr("persistence.disable_save"), QMessageBox.ButtonRole.AcceptRole)
-        discard_button = box.addButton(tr("persistence.disable_discard"), QMessageBox.ButtonRole.DestructiveRole)
-        cancel_button = box.addButton(tr("button.cancel"), QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is discard_button:
-            if persistence.discard_pending():
-                return
-        elif clicked is save_button:
-            if persistence.flush():
-                self._controller.set_measurement_persistence_enabled(False)
-                return
-        # Cancel, or a write/discard that could not be confirmed: keep autosave
-        # on and put the stored preference back so the next launch agrees with it.
-        if clicked is not None and clicked is not cancel_button:
-            self._show_status(tr("persistence.disable_blocked"))
-        self._revert_measurement_persistence_preference(stored, effective)
+        sync_measurement_persistence(self, stored, effective)
 
     def _revert_measurement_persistence_preference(self, stored: UserPreferences, effective: UserPreferences) -> None:
         from echo_personal_tool.application.user_preferences import save_user_preferences

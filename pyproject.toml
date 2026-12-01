@@ -366,6 +366,7 @@ files = [
     "src/echo_personal_tool/presentation/window/keyboard.py",
     "src/echo_personal_tool/presentation/window/layout_visibility.py",
     "src/echo_personal_tool/presentation/window/measure_action.py",
+    "src/echo_personal_tool/presentation/window/persistence_sync.py",
     "src/echo_personal_tool/presentation/window/phase_timeline.py",
     "src/echo_personal_tool/presentation/window/preferences.py",
     "src/echo_personal_tool/presentation/window/properties_panel.py",
