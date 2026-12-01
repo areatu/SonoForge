@@ -53,10 +53,10 @@ class PreparedDrawTool:
 
     def _append_point(self, scene_pos) -> None:
         point = self._point(scene_pos)
-        if point is not None and (not self._points or math.dist(point, self._points[-1]) >= 2):
+        if point is not None and (not self._points or math.dist(point, self._points[-1]) >= 1.0):
             self._points.append(point)
-            # Keep preview and exported sidecar bounded even for long drags.
-            if len(self._points) > 512:
+            # Keep preview and exported sidecar bounded even for very long drags.
+            if len(self._points) > 1024:
                 self._points = self._points[::2]
 
     def _redraw_preview(self) -> None:

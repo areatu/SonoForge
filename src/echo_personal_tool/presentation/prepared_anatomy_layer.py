@@ -7,11 +7,12 @@ frame is blank: no temporal guess or extrapolation is made.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen
 from PySide6.QtWidgets import (
     QDialog,
     QGraphicsItem,
@@ -333,10 +334,31 @@ class PreparedAnatomyLayer:
                 anchor_scene = map_view_to_scene(anchor) if callable(map_view_to_scene) else anchor
                 anchor_vp = QPointF(map_from_scene(anchor_scene))
                 delta = click_vp - anchor_vp
-                if label_item.boundingRect().adjusted(-4.0, -4.0, 4.0, 4.0).contains(delta):
+                if label_item.boundingRect().adjusted(-6.0, -6.0, 6.0, 6.0).contains(delta):
                     return structure
 
         view_pos = self._map_scene_to_view(scene_pos)
+        stroke_width_view = max(10.0, float(self.line_width) + 8.0)
+        map_to_scene = getattr(graphics, "mapToScene", None) if graphics is not None else None
+        if callable(map_from_scene) and callable(map_to_scene):
+            vp_pt = map_from_scene(scene_pos)
+            shifted_view = self._map_scene_to_view(map_to_scene(vp_pt.x() + 1, vp_pt.y()))
+            px_scale = math.hypot(shifted_view.x() - view_pos.x(), shifted_view.y() - view_pos.y())
+            if px_scale > 1e-6:
+                stroke_width_view *= px_scale
+        stroker = QPainterPathStroker()
+        stroker.setWidth(stroke_width_view)
+        stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
+        border_matches = [
+            (area, structure)
+            for structure, path, area, _anchor, _label_item in self._zone_records
+            if stroker.createStroke(path).contains(view_pos)
+        ]
+        if border_matches:
+            border_matches.sort(key=lambda pair: pair[0])
+            return border_matches[0][1]
+
         matches = [
             (area, structure)
             for structure, path, area, _anchor, _label_item in self._zone_records

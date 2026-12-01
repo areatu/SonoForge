@@ -64,3 +64,26 @@ def on_teichholz_es_complete(w: Any, measurement) -> None:
         f"{tr('domain.report.fv')}={_fmt('lv.ef_teich', result.lvef_percent or 0.0, '%')}%  "
         f"{tr('domain.report.rwt')}={_fmt('lv.rwt', result.rwt or 0.0, '')}  {tr('domain.report.lvm')}={_fmt('lv.mass', result.lvm_g or 0.0, 'g')} g{lvmi_str}"
     )
+
+
+def cancel_conflicting_planar_tool(w: Any) -> None:
+    """Cancel an active contour or Doppler tool before starting generic area/volume."""
+    if w._viewer.is_contour_mode_active or w._viewer.doppler.get_tool_mode() != "none":
+        w._viewer.cancel_active_tool()
+
+
+def handle_mmode_lv_sequence_completed(w: Any, highlight_es_action: Any) -> bool:
+    """If an M-mode LV diastole sequence just finished, immediately start LVESD on the same frame."""
+    measure = getattr(w._tool_panel, "measure", None) if getattr(w._tool_panel, "is_v2", False) else None
+    is_mmode_lv = "IVSd" in getattr(w._viewer, "_vertical_caliper_labels", set()) or (
+        measure is not None and measure.effective_context() == "m" and w._viewer.mmode.is_calibrated()
+    )
+    if not is_mmode_lv:
+        return False
+    w._viewer.clear_armed_next()
+    w._viewer.set_hint("")
+    if measure is not None and hasattr(measure, "highlight_action"):
+        measure.highlight_action(highlight_es_action)
+    if not w._viewer.is_protocol_active():
+        w._start_mmode_frame_sequence_or_calibrate(("LVESD",), ed=False)
+    return True

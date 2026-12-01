@@ -50,13 +50,16 @@ from echo_personal_tool.domain.tool_layout_v3 import (
 
 #: Contexts the Tools editor exposes, including the explicit spatial vessel override.
 SETTINGS_CONTEXTS: tuple[str, ...] = (CONTEXT_COMMON, "2d", "m", "doppler", "vessels")
+#: Contexts accepted by radial-menu configuration (includes ``"us"`` for non-echo 2D).
+RADIAL_CONTEXTS: tuple[str, ...] = (*SETTINGS_CONTEXTS, "us")
 
 #: Quick tiles (spec §7: up to four) and favourites (up to nine).
 MAX_QUICK = 4
 MAX_FAVORITES = 9
 
-#: Sectors of the radial menu (spec §7: eight per context).
+#: Sectors of the radial menu (spec §7: eight per context; up to seven tools + «Ещё…»).
 RADIAL_SECTORS = 8
+RADIAL_TOOL_SLOTS = 7
 
 #: Values of the «поведение после измерения» switch.
 AFTER_RETURN = "return"
@@ -669,6 +672,14 @@ def move_section(
 # ── Radial menu ─────────────────────────────────────────────────────
 
 
+def ensure_editable_profile(layout: Layout, profile_id: str | None = None) -> Layout:
+    """Return *layout* with an active editable profile, duplicating built-in if needed."""
+    profile = _require_profile(layout, profile_id)
+    if is_builtin_profile(profile):
+        return duplicate_profile(layout, profile.id)
+    return layout
+
+
 def set_radial(
     layout: Layout,
     context: str,
@@ -677,7 +688,7 @@ def set_radial(
     profile_id: str | None = None,
 ) -> Layout:
     """Set up to ``RADIAL_SECTORS`` tools for one context's radial menu."""
-    name = _require_context(context)
+    name = _require_radial_context(context)
     values = _unique(tools)
     _check_length(values, RADIAL_SECTORS, "radial")
     profile = _require_editable_profile(layout, profile_id)
@@ -690,7 +701,7 @@ def radial(layout: Layout, context: str, profile_id: str | None = None) -> tuple
     profile = layout.profile(profile_id)
     if profile is None:
         return ()
-    return profile.radial.get(_require_context(context), ())
+    return profile.radial.get(_require_radial_context(context), ())
 
 
 # ── Import / export ─────────────────────────────────────────────────
@@ -795,7 +806,7 @@ def _validate_import_document(raw: Mapping[str, object]) -> None:
         if not isinstance(radial, Mapping):
             raise LayoutImportError("radial")
         for context_name, tools in radial.items():
-            if context_name not in SETTINGS_CONTEXTS:
+            if context_name not in RADIAL_CONTEXTS:
                 raise LayoutImportError("context", str(context_name))
             _validate_id_list(tools, "radial", RADIAL_SECTORS)
     active = raw.get("active_profile")
@@ -901,6 +912,12 @@ def _with_profile(layout: Layout, profile: Profile) -> Layout:
 def _require_context(context: str) -> str:
     if context not in SETTINGS_CONTEXTS:
         raise ValueError(f"Unknown settings context: {context}")
+    return context
+
+
+def _require_radial_context(context: str) -> str:
+    if context not in RADIAL_CONTEXTS:
+        raise ValueError(f"Unknown radial context: {context}")
     return context
 
 

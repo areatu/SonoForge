@@ -412,10 +412,12 @@ class MModeController(QObject):
         """Caliper sequence on the current M-mode frame (vertical, M-mode depth scale)."""
         if not labels or not self.is_calibrated():
             return False
+        preserved = set(self._session_vertical_labels)
         if not self._port.start_linear_caliper_sequence(labels):
             return False
-        self._port.add_vertical_labels(set(labels))
-        self._session_vertical_labels.update(labels)
+        merged = preserved | set(labels)
+        self._port.add_vertical_labels(merged)
+        self._session_vertical_labels.update(merged)
         return True
 
     def reset_session_vertical_labels(self) -> None:
