@@ -119,7 +119,9 @@ def presenter_window(mock_controller, monkeypatch):
         presenter_screen="",
         language="en",
     )
-    with patch("echo_personal_tool.presentation.main_window.format_results_overlay_html", return_value=""):
+    with patch(
+        "echo_personal_tool.presentation.window.results_overlay_sync.format_results_overlay_html", return_value=""
+    ):
         window = MainWindow(controller=mock_controller, user_preferences=prefs)
     try:
         yield window
@@ -1148,7 +1150,7 @@ class TestPresenterProfileOnlyAccess:
             despeckle_enabled=False,
         )
         with patch(
-            "echo_personal_tool.presentation.main_window.format_results_overlay_html",
+            "echo_personal_tool.presentation.window.results_overlay_sync.format_results_overlay_html",
             return_value="",
         ):
             window = MainWindow(controller=mock_controller, user_preferences=prefs)

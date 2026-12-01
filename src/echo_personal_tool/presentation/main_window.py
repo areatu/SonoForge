@@ -75,7 +75,6 @@ from echo_personal_tool.domain.models.viewer_state import ViewerState
 from echo_personal_tool.domain.protocol_definitions import PROTOCOLS
 from echo_personal_tool.domain.services.measurement_results_formatter import (
     format_results_overlay,
-    format_results_overlay_html,
 )
 from echo_personal_tool.keyboard_shortcuts import (
     event_matches_shortcut,
@@ -83,7 +82,6 @@ from echo_personal_tool.keyboard_shortcuts import (
     main_window_shortcuts,
     shortcut_label,
 )
-from echo_personal_tool.presentation.anonymization_filter import frame_masker
 from echo_personal_tool.presentation.command_catalog import (
     command_label,
     commands_for_profile,
@@ -116,7 +114,6 @@ from echo_personal_tool.presentation.doppler_repeats import show_doppler_repeats
 from echo_personal_tool.presentation.download_coordinator import DownloadCoordinator
 from echo_personal_tool.presentation.focus_mode import (
     FocusHeaderInfo,
-    focus_plan,
     measurement_lines,
     should_enter_focus,
 )
@@ -126,9 +123,7 @@ from echo_personal_tool.presentation.key_images import show_key_images
 from echo_personal_tool.presentation.layout.presets import (
     PRESETS,
     SLOT_GALLERY,
-    SLOT_PANES,
     SLOT_RAIL,
-    SLOT_SPLIT,
     SLOT_TOOL_PANEL,
     SLOT_TOOL_ROW,
     TOOL_BUTTONS_PANEL,
@@ -170,6 +165,7 @@ from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.close_event import on_close_event
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
+from echo_personal_tool.presentation.window.export_mp4 import on_export_mp4_requested
 from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
@@ -179,9 +175,13 @@ from echo_personal_tool.presentation.window.measure_action import on_measure_act
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
+from echo_personal_tool.presentation.window.rebuild_layout import rebuild_layout
+from echo_personal_tool.presentation.window.reset_measurements import on_reset_measurements_requested
+from echo_personal_tool.presentation.window.results_overlay_sync import sync_results_overlay
 from echo_personal_tool.presentation.window.speckle import on_speckle_result_ready, on_speckle_tracking_requested
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window.state_changed import on_state_changed
+from echo_personal_tool.presentation.window.teichholz_es import on_teichholz_es_complete
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
     RESIZE_ZONES,
@@ -2014,141 +2014,7 @@ class MainWindow(QMainWindow):
             gallery.set_horizontal_mode(horizontal, compact_side_panel=compact_side_panel)
 
     def _rebuild_layout(self) -> None:
-        """Assemble the content row from the slot table (spec §8.1: no flag branches)."""
-        document = self._layout_document
-        multiview = self._multiview_mode
-        # the focus view is a tab-scoped overlay over the chosen preset,
-        # not a preset of its own, so it contributes a plan and nothing else.
-        # Leaving it reassembles the same document untouched.
-        if self._focus_layout_active and not multiview:
-            plan = focus_plan()
-        else:
-            plan = slot_plan(document, multiview=multiview)
-        # The «В правой панели» mount must be released before the plan re-claims
-        # the row (row mode) or before it is re-mounted in _apply_layout_visibility.
-        self._tool_panel.set_tools_header(None)
-        self._gallery.set_multiview_enabled(multiview)
-        self._comparison.set_start_hint(None)
-        self._content_widget.setUpdatesEnabled(False)
-        try:
-            self._teardown_multiview()
-            self._release_content_layout()
-            self._teardown_bottom_gallery()
-            self._clear_splitter(self._content_splitter)
-            self._sync_gallery_mode(plan)
-
-            if SLOT_RAIL in (plan.left, plan.right):
-                self._ensure_tool_rail()
-
-            use_splitter = plan.center == SLOT_SPLIT
-            column = self._ensure_viewer_column()
-            core = self._viewer_stack
-
-            if multiview and not self._has_loaded_study:
-                # A persisted Multiview preference must not hide the empty-tab
-                # welcome page on startup. Panes are created when data arrive.
-                self._viewer_stack.setCurrentWidget(self._start_page)
-                column.set_center(core)
-                column.set_top(self._column_top_widget(plan))
-                column.set_bottom(self.protocol.ensure_step_bar())
-                self.protocol.sync_step_bar()
-                center: QWidget = column
-            elif plan.center == SLOT_PANES:
-                self._ensure_multiview_panes()
-                assert self._pane_left is not None and self._pane_right is not None
-                self._content_splitter.addWidget(self._pane_left)
-                self._content_splitter.addWidget(self._pane_right)
-                self._content_splitter.setHandleWidth(2)
-                self._content_splitter.setChildrenCollapsible(False)
-                self._content_splitter.setStretchFactor(0, 1)
-                self._content_splitter.setStretchFactor(1, 1)
-                self._content_splitter.blockSignals(True)
-                self._content_splitter.setSizes([800, 800])
-                self._content_splitter.blockSignals(False)
-                self._ensure_multiview_transport()
-                # The two panes are the column's payload already split, and the
-                # row is never assembled in Multiview (§10.2 of the comparison
-                # spec: the tools are refused there), so the splitter goes into
-                # the content row on its own.
-                column.set_center(None)
-                column.set_top(None)
-                center = self._content_splitter
-            else:
-                if self._mmode_active:
-                    # M-mode: viewer + trace in a vertical splitter, the tool row
-                    # above both of them (§4.1 — one strip per snapshot column).
-                    # This applies to every single-view preset, not only the
-                    # classic centre splitter, so a rebuild cannot drop the trace.
-                    core = self._prepare_mmode_splitter()
-                column.set_center(core)
-                column.set_top(self._column_top_widget(plan))
-                # the step bar lives in the column's bottom slot, between
-                # the image and (later) the cine loop; it hides itself when no
-                # protocol runs.
-                column.set_bottom(self.protocol.ensure_step_bar())
-                self.protocol.sync_step_bar()
-                if use_splitter:
-                    self._content_splitter.setChildrenCollapsible(True)
-                    self._content_splitter.blockSignals(True)
-                    self._content_splitter.addWidget(column)
-                    self._content_splitter.addWidget(self._tool_panel)
-                    self._content_splitter.setStretchFactor(0, 1)
-                    self._content_splitter.setStretchFactor(1, 0)
-                    self._content_splitter.setSizes([800, self._tool_panel_preferred_width()])
-                    self._content_splitter.blockSignals(False)
-                    # QSplitter can retain a minimum computed while the tool
-                    # row was still wide; let its children reflow on shrink.
-                    self._content_splitter.setMinimumWidth(0)
-                    center = self._content_splitter
-                else:
-                    center = column
-
-            if not multiview:
-                self._detach_viewer2()
-
-            left = self._slot_widget(plan.left)
-            right = self._slot_widget(plan.right)
-
-            if left is not None:
-                left.show()
-                self._content_layout.addWidget(left)
-            if center is not None:
-                center.show()
-                self._content_layout.addWidget(center, stretch=1)
-            if right is not None:
-                right.show()
-                self._content_layout.addWidget(right)
-
-            if plan.bottom is not None:
-                self._bottom_container = QWidget()
-                bottom_layout = QHBoxLayout(self._bottom_container)
-                bottom_layout.setContentsMargins(0, 0, 0, 0)
-                bottom_layout.addWidget(self._gallery)
-                if self.statusBar() is not None:
-                    status_index = self._root_layout.indexOf(self.statusBar())
-                    self._root_layout.insertWidget(status_index, self._bottom_container)
-                else:
-                    self._root_layout.addWidget(self._bottom_container)
-
-            self.statusBar().setVisible(document.status_bar_visible)
-            self._apply_layout_visibility(
-                document, multiview=multiview, plan=plan, use_splitter=use_splitter, left=left, right=right
-            )
-            if SLOT_RAIL in (plan.left, plan.right):
-                self._attach_pinned_tool_panel()
-            self._apply_tool_panel_frame(self._user_preferences)
-            self._save_layout_state()
-        finally:
-            self._content_widget.setUpdatesEnabled(True)
-        if self._mmode_active and not multiview:
-            self._sync_mmode_surface_visibility()
-        elif self._mmode_vertical_splitter is not None:
-            self._mmode_vertical_splitter.hide()
-        if multiview:
-            # Rebalance only after the splitter has a real on-screen width.
-            # Calling setSizes while it is still hidden can preserve the old
-            # viewer/tool-panel ratio on Windows (especially at high DPI).
-            QTimer.singleShot(0, self._balance_multiview_splitter)
+        rebuild_layout(self)
 
     def _balance_multiview_splitter(self) -> None:
         if not self._multiview_enabled() or self._content_splitter.count() != 2:
@@ -3307,56 +3173,7 @@ class MainWindow(QMainWindow):
         )
 
     def _on_teichholz_es_complete(self, measurement) -> None:
-        """Handle completion of Teichholz ESV caliper (КСР)."""
-        if measurement.value_mm is None:
-            return
-        from echo_personal_tool.domain.calculations.teichholz_mmode import compute_teichholz_from_mmode
-        from echo_personal_tool.domain.models.linear_measurement import LinearMeasurement
-
-        if self._mmode_widget is None:
-            return
-        ed_values = self._mmode_widget._measurement_tool.get_teichholz_ed_values()
-        if ed_values is None:
-            return
-        ivsd, lvidd, lvpwd = ed_values
-        lvesd = measurement.value_mm
-        study_uid = self._controller._current_study_uid
-        session = self._controller._measurement_session.get(study_uid) if study_uid else None
-        height_cm = session.height_cm if session else None
-        weight_kg = session.weight_kg if session else None
-        result = compute_teichholz_from_mmode(
-            ivsd_mm=ivsd,
-            lvidd_mm=lvidd,
-            lvpwd_mm=lvpwd,
-            lvesd_mm=lvesd,
-            height_cm=height_cm,
-            weight_kg=weight_kg,
-        )
-        # Store as linear measurements for overlay integration
-        instance = self._controller.state_manager.snapshot.instance
-        instance_uid = instance.sop_instance_uid if instance else ""
-        linear = (
-            LinearMeasurement(label="IVSd", pixel_length=0, millimeter_length=ivsd, sop_instance_uid=instance_uid),
-            LinearMeasurement(label="LVEDD", pixel_length=0, millimeter_length=lvidd, sop_instance_uid=instance_uid),
-            LinearMeasurement(label="LVPWd", pixel_length=0, millimeter_length=lvpwd, sop_instance_uid=instance_uid),
-            LinearMeasurement(label="LVESD", pixel_length=0, millimeter_length=lvesd, sop_instance_uid=instance_uid),
-        )
-        # Enter through the viewer: it owns the clip's caliper list, and its
-        # report is what the study session treats as authoritative.
-        self._viewer.add_linear_measurements(linear)
-        self._sync_results_overlay(self._controller.state_manager.snapshot)
-        lvmi_str = (
-            f"  {tr('domain.report.lvmi')}={_fmt('lv.mass_i', result.lvmi_g_m2, 'g/m²')} g/m²"
-            if result.lvmi_g_m2
-            else ""
-        )
-        self._show_status(
-            f"{tr('mmode.teichholz')}: {tr('mmode.teich_ed_labels.0')}={_fmt('lv.ivsd', result.ivsd_mm, 'mm')} {tr('mmode.teich_ed_labels.2')}={_fmt('lv.lvpwd', result.lvpwd_mm, 'mm')} "
-            f"{tr('mmode.teich_ed_labels.1')}={_fmt('lv.lvedd', result.lvidd_mm, 'mm')} {tr('mmode.label_es')}={_fmt('lv.lvesd', lvesd, 'mm')} "
-            f"{tr('domain.report.kdo')}={_fmt('lv.edv_teich', result.edv_ml, 'mL')} {tr('domain.report.kso')}={_fmt('lv.esv_teich', result.esv_ml or 0.0, 'mL')} "
-            f"{tr('domain.report.fv')}={_fmt('lv.ef_teich', result.lvef_percent or 0.0, '%')}%  "
-            f"{tr('domain.report.rwt')}={_fmt('lv.rwt', result.rwt or 0.0, '')}  {tr('domain.report.lvm')}={_fmt('lv.mass', result.lvm_g or 0.0, 'g')} g{lvmi_str}"
-        )
+        on_teichholz_es_complete(self, measurement)
 
     def _wire_wl_persistence(self) -> None:
         for slider_widget in (
@@ -3634,54 +3451,7 @@ class MainWindow(QMainWindow):
         return dialog.frame_range()
 
     def _on_export_mp4_requested(self, instance: object) -> None:
-        if not check_window_permission(self, Permission.EXPORT_DATA):
-            return
-        if not isinstance(instance, InstanceMetadata) or instance.path is None:
-            return
-        frame_range = self._ask_frame_range(instance)
-        if frame_range is False:
-            return
-        from echo_personal_tool.presentation.styled_dialogs import styled_save_file
-
-        dest, _ = styled_save_file(
-            self,
-            tr("dialog.export_mp4.title"),
-            "",
-            "MP4 (*.mp4)",
-        )
-        if not dest:
-            return
-        # The mask resolves the profile from the exported file's own header, not
-        # from whatever the viewer happens to show, so exporting a clip from the
-        # gallery anonymizes it like the preview of that clip does.
-        mask = frame_masker(instance.path, enabled=self._viewer.phi_masking_enabled)
-        if instance.media_format == "mp4" and mask is None and frame_range is None:
-            import shutil as _shutil
-
-            _shutil.copy2(str(instance.path), dest)
-            self._show_status(tr("status.mp4_copied", dest=dest))
-            return
-        from echo_personal_tool.application.workers.mp4_export_worker import (
-            Mp4ExportWorker,
-        )
-
-        self._show_status(tr("status.mp4_exporting"))
-        worker = Mp4ExportWorker(
-            source_path=Path(instance.path),
-            dest_path=dest,
-            media_format=instance.media_format,
-            frame_time_ms=instance.frame_time_ms,
-            mask=mask,
-            frame_range=frame_range,
-            parent=self,
-        )
-        worker.signals.progress.connect(self._on_mp4_export_progress, Qt.ConnectionType.QueuedConnection)
-
-        worker.signals.finished.connect(self._on_mp4_export_finished, Qt.ConnectionType.QueuedConnection)
-
-        worker.signals.failed.connect(self._on_mp4_export_failed, Qt.ConnectionType.QueuedConnection)
-
-        QThreadPool.globalInstance().start(worker)
+        on_export_mp4_requested(self, instance)
 
     def _on_mp4_export_progress(self, current: int, total: int) -> None:
         self._show_status(tr("status.mp4_export_progress", current=current, total=total))
@@ -4275,50 +4045,9 @@ class MainWindow(QMainWindow):
         return False
 
     @_prof
-    def _sync_results_overlay(self, state: ViewerState) -> None:
-        time_calibrated = self._viewer.doppler.is_time_calibrated()
-        instance = state.instance
-        instance_uid = instance.sop_instance_uid if instance is not None else None
-
-        overlay_snapshot = self._controller.compute_overlay_snapshot(state)
-        fresh_html = format_results_overlay_html(
-            overlay_snapshot,
-            time_calibrated=time_calibrated,
-            length_display_unit=self._user_preferences.length_display_unit,
-        )
-        logger.debug(
-            "_sync_overlay: uid=%s html_len=%d linear=%d",
-            instance_uid,
-            len(fresh_html),
-            len(overlay_snapshot.linear_measurements) if overlay_snapshot else 0,
-        )
-
-        if instance_uid is not None:
-            if fresh_html.strip():
-                self._instance_overlay_cache[instance_uid] = fresh_html
-                # Cap cache size to prevent unbounded growth
-                if len(self._instance_overlay_cache) > 500:
-                    oldest = next(iter(self._instance_overlay_cache))
-                    del self._instance_overlay_cache[oldest]
-                display_text = fresh_html
-            else:
-                self._instance_overlay_cache.pop(instance_uid, None)
-                display_text = ""
-        else:
-            display_text = fresh_html
-
-        self._viewer.set_results_overlay(display_text)
-        self._presenter.forward_results_overlay(display_text)
-
-        snapshot = state.measurement_snapshot
-        if snapshot is not None:
-            indexed = snapshot.indexed
-            self._tool_panel.set_patient_metrics(
-                snapshot.height_cm,
-                snapshot.weight_kg,
-                indexed.bsa_basis if indexed is not None else None,
-            )
-        self._sync_doppler_tool_availability()
+    @_prof
+    def _sync_results_overlay(self, state: object) -> None:
+        sync_results_overlay(self, state)
 
     def _build_report_coordinator(self) -> ReportCoordinator:
         return build_window_report_coordinator(self)
@@ -4781,52 +4510,9 @@ class MainWindow(QMainWindow):
         self._viewer.start_area_compare(kind=kind)
 
     @_prof
+    @_prof
     def _on_reset_measurements_requested(self) -> None:
-        if not check_window_permission(self, Permission.EDIT_MEASUREMENTS):
-            return
-        if self._user_preferences.confirm_reset:
-            answer = QMessageBox.question(
-                self,
-                tr("status.reset_session_title"),
-                tr("status.reset_session_body"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                return
-        self._lav_bi_active = False
-        self._rv_fac_awaiting_es = False
-        # a reset is a new study for the protocol (S-02).
-        self.protocol.study_changed()
-        self._instance_overlay_cache.clear()
-        self._viewer.cancel_active_tool()
-        self._viewer.set_results_overlay("")
-        self._viewer.doppler.clear_calibration_display(keep_time_scale=True)
-        self._viewer.doppler.clear_measurements()
-        self._viewer.clear_speckle_overlay()
-        if self._strain_window is not None:
-            self._strain_window.close()
-            self._strain_window = None
-        self._viewer.reset_dist_caliper_serial()
-        self._controller.reset_measurements_and_calibration()
-        self._viewer.set_results_overlay("")
-        self._last_overlay_state = None
-        if self._viewer._current_frame is None:
-            self._show_status(tr("status.measurements_reset"))
-            return
-        if self._controller.needs_manual_calibration():
-            self._viewer._auto_calibration_succeeded = False
-            if self._controller.try_auto_depth_calibration(self._viewer._current_frame):
-                self._viewer.show_calibration_ok_overlay()
-            else:
-                self._viewer.start_calibration_caliper()
-        elif self._viewer.doppler.is_context():
-            if self._viewer.doppler.start_scale_calibration():
-                self._show_status(self._viewer.doppler.calibration_prompt())
-            else:
-                self._show_status(tr("status.load_first_frame_doppler"))
-        self._sync_doppler_tool_availability()
-        self._show_status(tr("status.measurements_reset"))
+        on_reset_measurements_requested(self)
 
     def _on_calibration_requested(self) -> None:
         if not check_window_permission(self, Permission.EDIT_MEASUREMENTS):
@@ -4849,7 +4535,6 @@ class MainWindow(QMainWindow):
         if snapshot.instance is None:
             self._show_status("Load a cine first")
             return
-        from PySide6.QtCore import QThreadPool
 
         from echo_personal_tool.application.workers.heart_rate_worker import HeartRateWorker
 
