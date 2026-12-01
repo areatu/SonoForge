@@ -359,6 +359,7 @@ files = [
     "src/echo_personal_tool/presentation/viewer_contract.py",
     "src/echo_personal_tool/presentation/viewer_measurement_helpers.py",
     "src/echo_personal_tool/presentation/window/__init__.py",
+    "src/echo_personal_tool/presentation/window/frame_loaded.py",
     "src/echo_personal_tool/presentation/window/keyboard.py",
     "src/echo_personal_tool/presentation/window/layout_visibility.py",
     "src/echo_personal_tool/presentation/window/measure_action.py",
@@ -366,6 +367,7 @@ files = [
     "src/echo_personal_tool/presentation/window/preferences.py",
     "src/echo_personal_tool/presentation/window/properties_panel.py",
     "src/echo_personal_tool/presentation/window/speckle.py",
+    "src/echo_personal_tool/presentation/window/state_changed.py",
 ]
 strict = true
 disallow_any_generics = false
