@@ -179,6 +179,7 @@ from echo_personal_tool.presentation.window.rebuild_layout import rebuild_layout
 from echo_personal_tool.presentation.window.speckle import on_speckle_result_ready, on_speckle_tracking_requested
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window.state_changed import on_state_changed
+from echo_personal_tool.presentation.window.teichholz_es import on_teichholz_es_complete
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
     RESIZE_ZONES,
@@ -3151,56 +3152,7 @@ class MainWindow(QMainWindow):
         )
 
     def _on_teichholz_es_complete(self, measurement) -> None:
-        """Handle completion of Teichholz ESV caliper (КСР)."""
-        if measurement.value_mm is None:
-            return
-        from echo_personal_tool.domain.calculations.teichholz_mmode import compute_teichholz_from_mmode
-        from echo_personal_tool.domain.models.linear_measurement import LinearMeasurement
-
-        if self._mmode_widget is None:
-            return
-        ed_values = self._mmode_widget._measurement_tool.get_teichholz_ed_values()
-        if ed_values is None:
-            return
-        ivsd, lvidd, lvpwd = ed_values
-        lvesd = measurement.value_mm
-        study_uid = self._controller._current_study_uid
-        session = self._controller._measurement_session.get(study_uid) if study_uid else None
-        height_cm = session.height_cm if session else None
-        weight_kg = session.weight_kg if session else None
-        result = compute_teichholz_from_mmode(
-            ivsd_mm=ivsd,
-            lvidd_mm=lvidd,
-            lvpwd_mm=lvpwd,
-            lvesd_mm=lvesd,
-            height_cm=height_cm,
-            weight_kg=weight_kg,
-        )
-        # Store as linear measurements for overlay integration
-        instance = self._controller.state_manager.snapshot.instance
-        instance_uid = instance.sop_instance_uid if instance else ""
-        linear = (
-            LinearMeasurement(label="IVSd", pixel_length=0, millimeter_length=ivsd, sop_instance_uid=instance_uid),
-            LinearMeasurement(label="LVEDD", pixel_length=0, millimeter_length=lvidd, sop_instance_uid=instance_uid),
-            LinearMeasurement(label="LVPWd", pixel_length=0, millimeter_length=lvpwd, sop_instance_uid=instance_uid),
-            LinearMeasurement(label="LVESD", pixel_length=0, millimeter_length=lvesd, sop_instance_uid=instance_uid),
-        )
-        # Enter through the viewer: it owns the clip's caliper list, and its
-        # report is what the study session treats as authoritative.
-        self._viewer.add_linear_measurements(linear)
-        self._sync_results_overlay(self._controller.state_manager.snapshot)
-        lvmi_str = (
-            f"  {tr('domain.report.lvmi')}={_fmt('lv.mass_i', result.lvmi_g_m2, 'g/m²')} g/m²"
-            if result.lvmi_g_m2
-            else ""
-        )
-        self._show_status(
-            f"{tr('mmode.teichholz')}: {tr('mmode.teich_ed_labels.0')}={_fmt('lv.ivsd', result.ivsd_mm, 'mm')} {tr('mmode.teich_ed_labels.2')}={_fmt('lv.lvpwd', result.lvpwd_mm, 'mm')} "
-            f"{tr('mmode.teich_ed_labels.1')}={_fmt('lv.lvedd', result.lvidd_mm, 'mm')} {tr('mmode.label_es')}={_fmt('lv.lvesd', lvesd, 'mm')} "
-            f"{tr('domain.report.kdo')}={_fmt('lv.edv_teich', result.edv_ml, 'mL')} {tr('domain.report.kso')}={_fmt('lv.esv_teich', result.esv_ml or 0.0, 'mL')} "
-            f"{tr('domain.report.fv')}={_fmt('lv.ef_teich', result.lvef_percent or 0.0, '%')}%  "
-            f"{tr('domain.report.rwt')}={_fmt('lv.rwt', result.rwt or 0.0, '')}  {tr('domain.report.lvm')}={_fmt('lv.mass', result.lvm_g or 0.0, 'g')} g{lvmi_str}"
-        )
+        on_teichholz_es_complete(self, measurement)
 
     def _wire_wl_persistence(self) -> None:
         for slider_widget in (
