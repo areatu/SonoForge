@@ -13,7 +13,7 @@ from time import perf_counter
 from typing import Any, Literal
 
 import numpy as np
-from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QSignalBlocker, Qt, QThreadPool, QTimer
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QActionGroup, QCloseEvent, QCursor, QKeyEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -102,9 +102,7 @@ from echo_personal_tool.presentation.coordinators.user_session_coordinator impor
     bind_main_window_user_session,
     check_window_permission,
     lock_window_session,
-    open_window_users,
     populate_window_user_menu,
-    switch_window_user,
     sync_window_user_session_ui,
 )
 from echo_personal_tool.presentation.ctmr_surface_controller import CtMrSurfaceController
@@ -164,14 +162,17 @@ from echo_personal_tool.presentation.viewer.compare_tools import start_hint
 from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.close_event import on_close_event
+from echo_personal_tool.presentation.window.command_handlers import command_handlers
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
 from echo_personal_tool.presentation.window.export_mp4 import on_export_mp4_requested
 from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
+from echo_personal_tool.presentation.window.heart_rate import on_heart_rate_requested
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
 from echo_personal_tool.presentation.window.loaded_studies import on_loaded_studies
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
+from echo_personal_tool.presentation.window.persistence_sync import sync_measurement_persistence
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
@@ -182,6 +183,7 @@ from echo_personal_tool.presentation.window.speckle import on_speckle_result_rea
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window.state_changed import on_state_changed
 from echo_personal_tool.presentation.window.teichholz_es import on_teichholz_es_complete
+from echo_personal_tool.presentation.window.wire_ui import wire_ui
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
     RESIZE_ZONES,
@@ -1739,47 +1741,7 @@ class MainWindow(QMainWindow):
         self._title_bar.set_command_text("")
 
     def _command_handlers(self) -> dict[str, object]:
-        """Action id of the catalogue -> handler of this window (spec §4.1).
-
-        Every :data:`~echo_personal_tool.presentation.command_catalog.COMMANDS`
-        action must have an entry here; ``test_command_handlers_cover_the_whole_catalogue``
-        keeps the field from offering a command that does nothing.
-        """
-        handlers: dict[str, object] = {
-            "open_folder": self._open_folder,
-            "load_server": self._open_orthanc_dialog,
-            "new_tab": self._open_empty_tab_shortcut,
-            "settings": self._show_user_preferences,
-            "layout": self._show_layout_menu,
-            "open_calculators": self._open_calculators,
-            "references": self._show_references,
-            "key_images": lambda: show_key_images(self),
-            "compare_previous": lambda: open_previous_study_comparison(self),
-            "doppler_repeats": lambda: show_doppler_repeats(self),
-            "help": self._show_help,
-            "guide": self._open_user_guide,
-            "about": self._show_about,
-            "caliper": lambda: self._on_caliper_requested(),
-            "tool_spline_area": lambda: self._on_tool_button_requested("tool.area"),
-            "tool_spline_volume": lambda: self._on_tool_button_requested("tool.volume"),
-            "tool_manual_contour": lambda: self._on_tool_button_requested("manual_contour"),
-            "tool_model_contour": lambda: self._on_tool_button_requested("model_contour"),
-            "tool_vti_trace": lambda: self._on_tool_button_requested("vti_trace"),
-            "tool_doppler_interval": lambda: self._on_tool_button_requested("doppler_interval"),
-            "tool_auto_segment": lambda: self._on_tool_button_requested("auto_segment"),
-            "heart_rate": self._on_heart_rate_requested,
-            "calibration_bmode": self._on_calibration_requested,
-            "calibration_doppler": self._on_doppler_calibration_requested,
-            "reset": self._on_reset_measurements_requested,
-            "multiview": self._on_multiview_button,
-            "focus": self.toggle_focus_mode,
-            "users": lambda: open_window_users(self),
-            "switch_user": lambda: switch_window_user(self),
-            "lock_session": lambda: lock_window_session(self),
-            "presenter": self._presenter.toggle,
-            "quit": self.close,
-        }
-        return handlers
+        return command_handlers(self)
 
     def _run_command(self, action: str) -> None:
         """Dispatch a command-catalogue action to the handler it names."""
@@ -2860,46 +2822,7 @@ class MainWindow(QMainWindow):
         self._controller.resolve_persistence_conflict(box.clickedButton() is load_button)
 
     def _sync_measurement_persistence(self, stored: UserPreferences, effective: UserPreferences) -> None:
-        """Apply the autosave toggle immediately (no restart).
-
-        Enabling starts saving in this session (records of already open studies
-        are adopted first, with a RAM-vs-disk resolution when they have one).
-        Disabling settles unsaved edits first: save / discard / cancel.
-        ``stored`` is the object the dialog persisted; ``effective`` is the
-        presenter-intercepted copy the window runs with.
-        """
-        persistence = self._controller.measurement_persistence
-        enabled = effective.measurement_persistence_enabled
-        if persistence.enabled == enabled:
-            return
-        self._invalidate_saved_records()
-        if enabled:
-            self._controller.set_measurement_persistence_enabled(True)
-            return
-        if not persistence.has_pending_edits:
-            self._controller.set_measurement_persistence_enabled(False)
-            return
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(tr("persistence.disable_title"))
-        box.setText(tr("persistence.disable_dirty_text"))
-        save_button = box.addButton(tr("persistence.disable_save"), QMessageBox.ButtonRole.AcceptRole)
-        discard_button = box.addButton(tr("persistence.disable_discard"), QMessageBox.ButtonRole.DestructiveRole)
-        cancel_button = box.addButton(tr("button.cancel"), QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is discard_button:
-            if persistence.discard_pending():
-                return
-        elif clicked is save_button:
-            if persistence.flush():
-                self._controller.set_measurement_persistence_enabled(False)
-                return
-        # Cancel, or a write/discard that could not be confirmed: keep autosave
-        # on and put the stored preference back so the next launch agrees with it.
-        if clicked is not None and clicked is not cancel_button:
-            self._show_status(tr("persistence.disable_blocked"))
-        self._revert_measurement_persistence_preference(stored, effective)
+        sync_measurement_persistence(self, stored, effective)
 
     def _revert_measurement_persistence_preference(self, stored: UserPreferences, effective: UserPreferences) -> None:
         from echo_personal_tool.application.user_preferences import save_user_preferences
@@ -4274,55 +4197,7 @@ class MainWindow(QMainWindow):
         return True
 
     def _wire_ui(self) -> None:
-        from echo_personal_tool.presentation.study_header_controls import install_study_header_controls
-
-        install_study_header_controls(self)
-        self._viewer.fps_override_requested.connect(self._on_fps_override_requested)
-        self._system_bar.open_folder_requested.connect(self._open_folder)
-        self._system_bar.load_from_server_requested.connect(self._open_orthanc_dialog)
-        self._system_bar.send_to_server_requested.connect(self._send_to_server)
-        self._system_bar.reset_session_requested.connect(self._on_reset_measurements_requested)
-        self._system_bar.calibration_requested.connect(self._on_calibration_requested)
-        self._system_bar.doppler_calibration_requested.connect(self._on_doppler_calibration_requested)
-        self._system_bar.heart_rate_requested.connect(self._on_heart_rate_requested)
-        self._system_bar.references_requested.connect(self._show_references)
-        self._system_bar.report_mode_changed.connect(self.report_coordinator.set_mode)
-        self._system_bar.study_profile_changed.connect(self._on_study_profile_changed)
-        self._system_bar.viewing_mode_changed.connect(self._set_viewing_mode)
-        if self._system_bar._btn_presenter is not None:
-            self._system_bar.presenter_toggle_requested.connect(self._presenter.toggle)
-            self._install_presenter_menu()
-        self._tool_panel.action_requested.connect(self._on_measure_action)
-        self._tool_panel.measurement_context_changed.connect(self._on_tool_measurement_context_changed)
-        self._tool_panel.doppler_mode_changed.connect(self._viewer.doppler.set_mode_override)
-        # the S2 card of the rows (hover 400 ms / the registry key)
-        # and the «Нормы» dots switch (UD-14/UQ-03 — the position is remembered).
-        self._tool_panel.open_reference_requested.connect(self._open_reference_dialog)
-        self._tool_panel.norms_toggled.connect(self._on_norms_toggled)
-        self._tool_panel.set_reference_sex_provider(self._row_reference_sex)
-        self._tool_panel.set_norms_visible(bool(getattr(self._user_preferences, "reference_norm_dots", False)))
-        # the same chip tells the row and the rail which context to
-        # dim against (D-03 TP); the window keeps no second copy of the mode.
-        self._tool_panel.doppler_mode_changed.connect(self._on_tool_doppler_mode_changed)
-        self._tool_panel.patient_metrics_changed.connect(self._controller.on_patient_metrics_changed)
-        self._tool_panel.calculator_input_changed.connect(self._controller.set_calculator_input)
-        self._tool_panel.results_requested.connect(self.report_coordinator.show_results)
-        self._tool_panel.magnetic_snap_changed.connect(self._on_magnetic_snap_changed)
-        self._tool_panel.despeckle_changed.connect(self._on_despeckle_changed)
-        self._tool_panel.auto_play_changed.connect(self._on_auto_play_changed)
-        # the protocol card of the 2.0 panel drives one session per
-        # tab; the legacy Measures tab simply has no card.
-        if self._tool_panel.is_v2:
-            self._tool_panel.protocol_selected.connect(self.protocol.select)
-            self._tool_panel.protocol_step_activated.connect(self.protocol.activate_step)
-            self._tool_panel.protocol_stop_requested.connect(self.protocol.stop_requested)
-            self._tool_panel.protocol_skip_requested.connect(self.protocol.skip)
-            self._tool_panel.protocol_auto_advance_toggled.connect(self.protocol.auto_advance_toggled)
-            self._tool_panel.set_protocols(self._available_protocols())
-        self._controller.study_projection_changed.connect(self.protocol.study_projection_changed)
-        self._controller.speckle_result_ready.connect(self._on_speckle_result_ready)
-        self._apply_magnetic_snap_from_preferences()
-        self._apply_despeckle_from_preferences()
+        wire_ui(self)
 
     def _apply_magnetic_snap_from_preferences(self) -> None:
         enabled = self._user_preferences.magnetic_snap_enabled
@@ -4529,47 +4404,7 @@ class MainWindow(QMainWindow):
             self._show_status(tr("status.calibration_cancelled"))
 
     def _on_heart_rate_requested(self) -> None:
-        if self._multiview_tool_blocked("heart_rate"):
-            return
-        snapshot = self._controller.state_manager.snapshot
-        if snapshot.instance is None:
-            self._show_status("Load a cine first")
-            return
-
-        from echo_personal_tool.application.workers.heart_rate_worker import HeartRateWorker
-
-        # Collect contour areas for area-time method
-        contour_areas: list[float] | None = None
-        contour_frame_indices: list[int] | None = None
-        contours = self._viewer.contours()
-        if contours:
-            from echo_personal_tool.domain.services.contour_geometry import (
-                polygon_area_mm2,
-            )
-
-            pixel_spacing = snapshot.instance.pixel_spacing or (1.0, 1.0)
-            areas: list[float] = []
-            indices: list[int] = []
-            for c in contours:
-                if c.chamber == "LV" and len(c.points) >= 3:
-                    area = polygon_area_mm2(c.points, pixel_spacing)
-                    areas.append(area)
-                    indices.append(c.frame_index)
-            if len(areas) >= 4:
-                contour_areas = areas
-                contour_frame_indices = indices
-
-        worker = HeartRateWorker(
-            source_path=snapshot.instance.path,
-            media_format=snapshot.instance.media_format,
-            frame_time_ms=snapshot.instance.frame_time_ms,
-            contour_areas=contour_areas,
-            contour_frame_indices=contour_frame_indices,
-        )
-        worker.signals.finished.connect(self._on_heart_rate_result, Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(self._on_heart_rate_failed, Qt.ConnectionType.QueuedConnection)
-        self._show_status("Estimating heart rate…")
-        QThreadPool.globalInstance().start(worker)
+        on_heart_rate_requested(self)
 
     def _on_heart_rate_result(self, bpm: float, confidence: float, method: str) -> None:
         method_label = {
