@@ -93,6 +93,25 @@ def _set_calibrated_frame(viewer: ViewerWidget, frame: np.ndarray, tmp_path: Pat
     viewer.show_frame(frame)
 
 
+def _send_mouse_move(
+    widget: QWidget,
+    pos: QPoint,
+    *,
+    buttons: Qt.MouseButton = Qt.MouseButton.NoButton,
+    modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
+) -> None:
+    """Deliver a deterministic in-process MouseMove without X11 XWarpPointer races across xdist workers."""
+    ev = QMouseEvent(
+        QEvent.Type.MouseMove,
+        QPointF(pos),
+        QPointF(widget.mapToGlobal(pos)),
+        Qt.MouseButton.NoButton,
+        buttons,
+        modifiers,
+    )
+    QApplication.sendEvent(widget, ev)
+
+
 def test_issue_1_generic_dist_crosshair_stays_armed_and_shared_endpoints_drag_independently(
     qtbot, tmp_path: Path
 ) -> None:
@@ -116,10 +135,10 @@ def test_issue_1_generic_dist_crosshair_stays_armed_and_shared_endpoints_drag_in
     latest_measurements: list[tuple[LinearMeasurement, ...]] = []
     viewer.linear_measurements_changed.connect(lambda items: latest_measurements.append(tuple(items)))
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(120, 120))
-    QTest.mouseMove(viewport, QPoint(220, 120))
+    _send_mouse_move(viewport, QPoint(220, 120))
     assert viewport.cursor().shape() == Qt.CursorShape.CrossCursor
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(220, 120))
-    QTest.mouseMove(viewport, QPoint(80, 260))
+    _send_mouse_move(viewport, QPoint(80, 260))
     QApplication.processEvents()
     assert latest_measurements and any(m.label.startswith("Dist") for m in latest_measurements[-1])
     assert viewer.is_linear_caliper_active
@@ -148,7 +167,7 @@ def test_issue_1_generic_dist_crosshair_stays_armed_and_shared_endpoints_drag_in
     # Default drag on shared endpoint -> moves both linked septum endpoints together!
     moved_pt = QPoint(215, 180)
     QTest.mousePress(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, shared_pt)
-    QTest.mouseMove(viewport, moved_pt)
+    _send_mouse_move(viewport, moved_pt, buttons=Qt.MouseButton.LeftButton)
     QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, moved_pt)
     QApplication.processEvents()
 
@@ -160,7 +179,12 @@ def test_issue_1_generic_dist_crosshair_stays_armed_and_shared_endpoints_drag_in
     ivsd_mid = by_label_linked["IVSd"]
     lvedd_mid = by_label_linked["LVEDD"]
     QTest.mousePress(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, moved_pt)
-    QTest.mouseMove(viewport, QPoint(230, 180))
+    _send_mouse_move(
+        viewport,
+        QPoint(230, 180),
+        buttons=Qt.MouseButton.LeftButton,
+        modifiers=Qt.KeyboardModifier.ShiftModifier,
+    )
     QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, QPoint(230, 180))
     QApplication.processEvents()
 
