@@ -28,6 +28,7 @@
 
 ## Unreleased
 
+- `fix(ui)`: исправлены 10 замечаний по калиперу, калибровке Samsung RS85 и `.mp4`, блоку «Рост · Вес · ППТ», счётчику недавних исследований, PACS, диалогу папок, Win10-рамке и учебному режиму анатомии. ([полностью](changelog.d/012-fix-ui-clinical-qa.md))
 - `feat(ml)`: `SAX` слит с `PSAX`, `TEE` выведен из Auto-view (словари, диалоги, адаптер опубликованной модели, пресеты обучения). ([полностью](changelog.d/011-feat-ml-retire-sax-tee.md))
 - `feat(ml)`: контракт и целостность ONNX (граф + `.onnx.data`), ошибка границы в мм рядом с Dice, контрольная ФВ по контурам эксперта, явные ограничения в отчётах. ([полностью](changelog.d/010-feat-ml-quality-contracts.md))
 - `feat(ml)`: одна точка подтверждения контура — три раздельных стока: Training archive, Auto-view, Gold. ([полностью](changelog.d/009-feat-ml-confirmed-fanout.md))

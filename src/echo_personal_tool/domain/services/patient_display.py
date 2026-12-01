@@ -8,6 +8,7 @@ it can be unit-tested and reused by any presentation layer.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date, datetime
 
 __all__ = [
@@ -18,6 +19,7 @@ __all__ = [
     "format_patient_sex",
     "format_size_mb",
     "format_patient_header",
+    "format_study_details",
     "format_relative_day",
     "plural_ru",
 ]
@@ -218,3 +220,153 @@ def format_relative_day(
     if delta == 1 and yesterday_label:
         return yesterday_label
     return format_dicom_date(raw_date)
+
+
+def _study_volume_line(
+    study: object,
+    stats: object | None,
+    series: Sequence[object] | None,
+    *,
+    series_badge_fmt: str,
+    instances_badge_fmt: str,
+    mb_label: str,
+    gb_label: str,
+    receiving_label: str,
+) -> str:
+    parts: list[str] = []
+    modalities = (getattr(study, "modalities_in_study", "") or "").strip()
+    if not modalities and series:
+        seen_mods = [str(getattr(s, "modality", "") or "").strip() for s in series]
+        unique_mods = list(dict.fromkeys(m for m in seen_mods if m))
+        modalities = ", ".join(unique_mods)
+    if modalities:
+        parts.append(modalities)
+
+    series_count = (
+        len(series) if series is not None else (getattr(stats, "series", None) or getattr(study, "series_count", None))
+    )
+    if series_count:
+        parts.append(series_badge_fmt.format(count=series_count))
+
+    instances_count = getattr(stats, "instances", None) or getattr(study, "instances_count", None)
+    if instances_count is None and series:
+        summed = sum(int(getattr(s, "instance_count", 0) or 0) for s in series)
+        if summed > 0:
+            instances_count = summed
+    if instances_count:
+        parts.append(instances_badge_fmt.format(count=instances_count))
+
+    if stats is not None:
+        size_text = format_size_mb(getattr(stats, "size_mb", None), mb=mb_label, gb=gb_label)
+        if size_text:
+            parts.append(f"≈ {size_text}")
+        if getattr(stats, "is_stable", None) is False and receiving_label:
+            parts.append(receiving_label)
+    return " · ".join(parts)
+
+
+def format_study_details(
+    study: object,
+    *,
+    stats: object | None = None,
+    enrichment: object | None = None,
+    series: Sequence[object] | None = None,
+    sex_labels: dict[str, str] | None = None,
+    age_year_forms: tuple[str, str, str] | None = None,
+    dob_fmt: str = "ДР {date}",
+    extra_demographics: tuple[str, ...] = (),
+    no_description: str = "",
+    series_badge_fmt: str = "{count} сер.",
+    instances_badge_fmt: str = "{count} инст.",
+    mb_label: str = "МБ",
+    gb_label: str = "ГБ",
+    receiving_label: str = "",
+    mode_order: tuple[str, ...] = (),
+    stress_text: str = "",
+    ste_text: str = "",
+    uid_fmt: str = "UID: {uid}",
+) -> str:
+    """Multi-line clinical summary for the PACS loader's right details banner."""
+    name = format_person_name(getattr(study, "patient_name", "") or "", fallback="—")
+    raw_sex = (getattr(study, "patient_sex", "") or "").strip().upper()[:1]
+    sex = (sex_labels or {}).get(raw_sex, format_patient_sex(raw_sex))
+    birth_raw = getattr(study, "patient_birth_date", "") or ""
+    study_date_raw = getattr(study, "study_date", "") or ""
+    age = format_patient_age(
+        birth_raw,
+        study_date_raw,
+        **({"year_forms": age_year_forms} if age_year_forms else {}),
+    )
+    patient_parts = [name]
+    for item in (sex, age, *extra_demographics):
+        if item:
+            patient_parts.append(item)
+    if birth_raw:
+        birth_text = format_dicom_date(birth_raw)
+        if birth_text:
+            patient_parts.append(dob_fmt.format(date=birth_text))
+    patient_id = (getattr(study, "patient_id", "") or "").strip()
+    if patient_id:
+        patient_parts.append(f"ID {patient_id}")
+    lines = [" · ".join(patient_parts)]
+
+    study_line: list[str] = []
+    date_text = format_dicom_date(study_date_raw)
+    time_text = format_dicom_time(getattr(study, "study_time", "") or "")
+    dt_text = " ".join(p for p in (date_text, time_text) if p)
+    if dt_text:
+        study_line.append(dt_text)
+    desc = (getattr(study, "study_description", "") or "").strip() or no_description
+    if desc:
+        study_line.append(desc)
+    accession = (getattr(study, "accession_number", "") or "").strip()
+    if accession:
+        study_line.append(f"№ {accession}")
+    institution = (getattr(study, "institution_name", "") or "").strip()
+    if institution:
+        study_line.append(institution)
+    if study_line:
+        lines.append(" · ".join(study_line))
+
+    vol_line = _study_volume_line(
+        study,
+        stats,
+        series,
+        series_badge_fmt=series_badge_fmt,
+        instances_badge_fmt=instances_badge_fmt,
+        mb_label=mb_label,
+        gb_label=gb_label,
+        receiving_label=receiving_label,
+    )
+    if vol_line:
+        lines.append(vol_line)
+
+    if enrichment is not None:
+        tech_parts: list[str] = []
+        raw_modes = getattr(enrichment, "modes", None)
+        modes: set[str] = {str(m) for m in raw_modes} if raw_modes else set()
+        ordered = [m for m in mode_order if m in modes] if mode_order else sorted(modes)
+        if ordered:
+            tech_parts.append("/".join(ordered))
+        if stress_text:
+            tech_parts.append(stress_text)
+        if ste_text:
+            tech_parts.append(ste_text)
+        device = " ".join(
+            p
+            for p in (
+                (getattr(enrichment, "device_model", "") or getattr(enrichment, "device_kind", "") or "").strip(),
+                (getattr(enrichment, "software_version", "") or "").strip(),
+            )
+            if p
+        )
+        if device:
+            tech_parts.append(device)
+        if tech_parts:
+            lines.append(" · ".join(tech_parts))
+
+    study_uid = (getattr(study, "study_uid", "") or "").strip()
+    if study_uid and uid_fmt:
+        lines.append(uid_fmt.format(uid=study_uid))
+
+    return "\n".join(lines)

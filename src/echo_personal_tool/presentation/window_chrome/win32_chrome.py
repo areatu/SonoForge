@@ -562,8 +562,8 @@ class Win32Chrome:
         message = int(msg.message)
 
         if message == WM_NCCALCSIZE:
-            if msg.wParam and msg.lParam:
-                if self._api is not None and self._api.is_zoomed(hwnd):
+            if msg.lParam:
+                if msg.wParam and self._api is not None and self._api.is_zoomed(hwnd):
                     fx, fy = self._api.frame_padding(hwnd)
                     if fx > 0 or fy > 0:
                         params = NCCALCSIZE_PARAMS.from_address(int(msg.lParam))
@@ -637,10 +637,13 @@ class Win32Chrome:
             # The window draws its own caption (the title bar widget), so the
             # classic non-client painting of the activation state has nothing to
             # draw — and on Win10 it still draws the frame first, which is the
-            # white outline that appears for a moment when the settings dialog
-            # closes (item 14).  Answer «handled» without asking DefWindowProc.
-            # ``wParam`` still tells Qt whether the window is becoming active, so
-            # the widget side keeps repainting its own caption normally.
+            # white outline that appears for a moment when a dialog closes or
+            # focus shifts.  Keep our dark non-client band painted and answer
+            # «handled» without asking DefWindowProc.
+            if self._api is not None and hwnd:
+                handled, _ = self._api.dwm_def_window_proc(hwnd, WM_NCACTIVATE, int(msg.wParam), int(msg.lParam))
+                if not handled:
+                    self._api.paint_nonclient_band(hwnd, NCBAND_COLOR_COLORREF)
             return True, 1
 
         return None

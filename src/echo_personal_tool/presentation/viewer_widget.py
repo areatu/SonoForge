@@ -2691,6 +2691,9 @@ class ViewerWidget(QWidget):
         return spacing_calibrated and self._auto_calibration_succeeded
 
     def show_calibration_ok_overlay(self) -> None:
+        if self._calibration_active:
+            self._clear_calibration_caliper()
+        self._clear_crosshair()
         self._auto_calibration_succeeded = True
         self._refresh_frame_overlays()
         if self._calibration_ok_timer is None:

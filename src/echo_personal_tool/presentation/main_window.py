@@ -49,6 +49,7 @@ from echo_personal_tool.application.prepared_anatomy import (
     load_annotation,
     replace_shape,
     save_annotation,
+    update_shape_label,
 )
 from echo_personal_tool.application.protocol_session import ProtocolSession
 from echo_personal_tool.application.server_io import OrthancCache
@@ -942,6 +943,7 @@ class MainWindow(QMainWindow):
     def _create_viewer_with_prepared_anatomy(self) -> ViewerWidget:
         viewer = ViewerWidget()
         self._prepared_anatomy = PreparedAnatomyLayer(viewer)
+        self._prepared_anatomy.on_label_edited = self._apply_prepared_label_edit
         self._prepared_draw = PreparedDrawTool(viewer, self._on_prepared_shape)
         viewer._view._prepared_draw_tool = self._prepared_draw
         self._prepared_dirty = False
@@ -952,6 +954,21 @@ class MainWindow(QMainWindow):
         self._displayed_frame_source: Path | None = None
         self._displayed_frame_index: int | None = None
         return viewer
+
+    def _apply_prepared_label_edit(self, frame_index: int, structure: str, label: str | None) -> None:
+        state = self._controller.state_manager.snapshot
+        annotation = self._prepared_anatomy.annotation
+        if annotation is None or not self._prepared_source_matches(state) or state.is_playing:
+            return
+        try:
+            updated = update_shape_label(annotation, frame_index, structure, label)
+        except AnnotationError:
+            self._show_status(tr("teaching_anatomy.error"))
+            return
+        self._prepared_anatomy.annotation = updated
+        self._tool_panel.controls.prepared_anatomy.set_annotation(updated)
+        self._mark_prepared_dirty()
+        self._update_prepared_anatomy_style()
 
     def _build_tool_panel_with_prepared_controls(self) -> None:
         self._build_tool_panel()
@@ -1003,7 +1020,7 @@ class MainWindow(QMainWindow):
                 source,
                 self._viewer.frame_shape,
                 controls.view_combo.currentData(),
-                controls.position_combo.currentData(),
+                "other",
             )
         except (AnnotationError, OSError, ValueError):
             QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
@@ -1182,6 +1199,7 @@ class MainWindow(QMainWindow):
         layer.labels = controls.labels_checkbox.isChecked()
         layer.line_width = int(controls.width_combo.currentData())
         layer.fill_alpha = int(controls.fill_combo.currentData())
+        layer.smoothing_level = int(controls.smoothing_slider.value())
         layer.visible = {key for key, (_row, check, _button) in controls.structure_rows.items() if check.isChecked()}
         layer.colors = dict(controls.colors)
         state = self._controller.state_manager.snapshot
@@ -2948,6 +2966,8 @@ class MainWindow(QMainWindow):
         if code in {"saved", "saved_drafts", "restored", "partial", "disabled"}:
             # The stored records changed: the next render reads them again.
             self._invalidate_saved_records()
+            if getattr(self, "_start_page", None) is not None and self._start_page.isVisible():
+                self._refresh_start_page_recents()
         if code not in states:
             self._show_status(text)
 
@@ -3350,7 +3370,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_dicom_inspector(self) -> None:
         instance = self._controller.state_manager.snapshot.instance
-        path = instance.path if instance is not None else None
+        path = instance.path if instance is not None and getattr(instance, "media_format", "dicom") == "dicom" else None
         self._tool_panel.load_dicom_inspector(path)
 
     def _save_diagnostics(self) -> None:
@@ -3850,6 +3870,8 @@ class MainWindow(QMainWindow):
             # A CT/MR stack is a real content surface, never the welcome page.
             self._ctmr.show_stack_viewer()
             return
+        if visible:
+            self._refresh_start_page_recents()
         target = self._start_page if visible else self._viewer
         self._viewer_stack.setCurrentWidget(target)
 
@@ -4197,7 +4219,8 @@ class MainWindow(QMainWindow):
         # window at once, so Space immediately plays/pauses and Up/Down arrows
         # switch files without an extra click on the viewer.
         self.setFocus()
-        self.activateWindow()
+        if not self.isActiveWindow():
+            self.activateWindow()
 
     def _sync_phase_timeline(self, state: ViewerState, instance_uid: str | None) -> None:
         sync_phase_timeline(self, state, instance_uid)
@@ -4248,6 +4271,10 @@ class MainWindow(QMainWindow):
         self._slider_navigating = False
         if is_playing or scroll_active:
             self._viewer.show_frame_fast(image)
+            cur_idx = self._controller.state_manager.snapshot.current_frame_index
+            if self._controller.needs_manual_calibration() and cur_idx in (2, 8, 16):
+                if self._controller.try_auto_depth_calibration(image):
+                    self._viewer.show_calibration_ok_overlay()
         elif instance_switch:
             # Atomic swap, single render: the old fast + deferred-full double
             # render moved viewRange twice per switch (measured 167-1974 px
@@ -4268,32 +4295,36 @@ class MainWindow(QMainWindow):
             self.report_coordinator.resume_pending_frame()
             self._viewer.tags_overlay.refresh()
             self._viewer._refresh_frame_overlays()
+            if self._controller.needs_manual_calibration():
+                self._viewer._auto_calibration_succeeded = False
+                if self._controller.try_auto_depth_calibration(image):
+                    self._viewer.show_calibration_ok_overlay()
+                elif self._viewer.start_calibration_caliper():
+                    self._show_status(tr("status.calibration_click", cancel_key=shortcut_label("cancel_tool")))
+            elif self._viewer.is_calibration_active and self._viewer._calibration_kind == "depth":
+                self._viewer._clear_calibration_caliper()
             self._restore_doppler_for_current_instance()
             self._restore_mmode_for_current_instance()
             self._sync_doppler_tool_availability()
             if self._user_preferences.auto_play and not is_playing:
                 self._controller.toggle_playback()
+        else:
+            self._viewer.show_frame(image)
+            self._viewer.reposition_overlays()
+            self._viewer.tags_overlay.refresh()
             if self._controller.needs_manual_calibration():
                 self._viewer._auto_calibration_succeeded = False
                 if self._controller.try_auto_depth_calibration(image):
                     self._viewer.show_calibration_ok_overlay()
                 elif self._viewer.start_calibration_caliper():
                     self._show_status(tr("status.calibration_click", cancel_key=shortcut_label("cancel_tool")))
-        else:
-            self._viewer.show_frame(image)
-            self._viewer.reposition_overlays()
-            self._viewer.tags_overlay.refresh()
+            elif self._viewer.is_calibration_active and self._viewer._calibration_kind == "depth":
+                self._viewer._clear_calibration_caliper()
             self._restore_doppler_for_current_instance()
             self._restore_mmode_for_current_instance()
             self._sync_doppler_tool_availability()
             if self._user_preferences.auto_play and not is_playing and not slider_nav:
                 self._controller.toggle_playback()
-            if self._controller.needs_manual_calibration():
-                self._viewer._auto_calibration_succeeded = False
-                if self._controller.try_auto_depth_calibration(image):
-                    self._viewer.show_calibration_ok_overlay()
-                elif self._viewer.start_calibration_caliper():
-                    self._show_status(tr("status.calibration_click", cancel_key=shortcut_label("cancel_tool")))
         state = self._controller.state_manager.snapshot
         self._displayed_frame_source = (
             Path(state.instance.path).resolve() if state.instance and state.instance.path else None

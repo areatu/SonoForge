@@ -88,8 +88,14 @@ def apply_picked_label(v: Any, option: object, target: tuple[str, Any] | None = 
         del v._stored_linear_measurements[target_ref]
         if option_kind == "caliper" and measurement.doppler:
             mm_length = measurement.millimeter_length
-            if mm_length is None:
-                mm_length = v._calculate_mm_length(measurement.start, measurement.end, label=target_label)
+            if mm_length is None and measurement.start is not None and measurement.end is not None:
+                recomputed = v._linear_measurement_from_endpoints(
+                    measurement.start,
+                    measurement.end,
+                    target_label,
+                    spatial_only=True,
+                )
+                mm_length = recomputed.millimeter_length
             updated = replace(
                 measurement,
                 label=target_label,

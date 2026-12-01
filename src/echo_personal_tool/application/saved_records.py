@@ -180,6 +180,11 @@ def _contents(data: StudyMeasurementData) -> tuple[int, int, tuple[str, ...]]:
     return sum(counts.values()) + doppler, doppler, kinds
 
 
+def count_study_measurements(data: StudyMeasurementData) -> int:
+    """Return total stored/in-memory measurement count for one study."""
+    return _contents(data)[0]
+
+
 def _declared_future_version(payload: bytes) -> bool:
     """True when the payload declares a version newer than this build.
 
@@ -249,7 +254,7 @@ def read_saved_records(repository: MeasurementRepository, *, limit: int | None =
         return SavedRecordsListing(failed=True, error=code)
     records: list[SavedRecordSummary] = []
     for path in paths:
-        records.append(_read_one(path))
+        records.append(_read_one(path, repository=repository))
     # Newest first; unreadable rows (no timestamp) keep a stable place at the end.
     records.sort(key=lambda record: (record.saved_at, record.key), reverse=True)
     if limit is not None:
@@ -257,12 +262,25 @@ def read_saved_records(repository: MeasurementRepository, *, limit: int | None =
     return SavedRecordsListing(records=tuple(records))
 
 
-def _read_one(path: Path) -> SavedRecordSummary:
+def _read_one(path: Path, *, repository: MeasurementRepository | None = None) -> SavedRecordSummary:
     key = path.stem  # opaque sha256 study key written by the repository
+    size = 0
     try:
-        with path.open("rb") as file:
-            size = os.fstat(file.fileno()).st_size
-            payload = file.read(MAX_DOCUMENT_BYTES + 1)
+        if repository is not None and hasattr(repository, "read_record_bytes"):
+            payload, size = repository.read_record_bytes(path)
+        else:
+            with path.open("rb") as file:
+                size = os.fstat(file.fileno()).st_size
+                payload = file.read(MAX_DOCUMENT_BYTES + 1)
+    except MeasurementStorageError as exc:
+        code = safe_failure_code(exc.code, fallback="corrupt")
+        log_boundary_failure(logger, "measurement.list", exc, code=code)
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = 0
+        status = STATUS_UNAVAILABLE if exc.code == "encrypted_unavailable" else STATUS_CORRUPT
+        return SavedRecordSummary(key=key, size_bytes=size, status=status, error=code)
     except OSError as exc:
         # A per-record failure stays a per-record row; it is still logged (allowlisted
         # code only) so an unreadable file is never silent (QH-4a ER-03/ER-09).
@@ -317,6 +335,7 @@ __all__ = [
     "STATUS_UNSUPPORTED",
     "SavedRecordSummary",
     "SavedRecordsListing",
+    "count_study_measurements",
     "default_diagnostic_bundle_path",
     "default_logs_dir",
     "filter_saved_records",
