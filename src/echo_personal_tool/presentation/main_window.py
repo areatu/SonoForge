@@ -84,7 +84,6 @@ from echo_personal_tool.keyboard_shortcuts import (
     shortcut_label,
 )
 from echo_personal_tool.presentation.anonymization_filter import frame_masker
-from echo_personal_tool.presentation.auto_ef_dialog import launch_auto_ef
 from echo_personal_tool.presentation.command_catalog import (
     command_label,
     commands_for_profile,
@@ -123,10 +122,8 @@ from echo_personal_tool.presentation.focus_mode import (
     should_enter_focus,
 )
 from echo_personal_tool.presentation.focus_widgets import FocusHeader, FocusLayer
-from echo_personal_tool.presentation.free_wall_trace_action import start_rv_free_wall_trace
 from echo_personal_tool.presentation.imt_editor import show_imt_editor
 from echo_personal_tool.presentation.key_images import show_key_images
-from echo_personal_tool.presentation.la_strain_trace_action import start_la_strain_trace
 from echo_personal_tool.presentation.layout.presets import (
     PRESETS,
     SLOT_GALLERY,
@@ -148,10 +145,6 @@ from echo_personal_tool.presentation.layout.presets import (
 from echo_personal_tool.presentation.loop_coordinator import LoopCoordinator
 from echo_personal_tool.presentation.measurement_action import MeasurementAction
 from echo_personal_tool.presentation.mmode_widget import MModeWidget
-from echo_personal_tool.presentation.mode_caliper_actions import (
-    start_mode_caliper,
-    start_mode_caliper_hint,
-)
 from echo_personal_tool.presentation.multiview_controller import MultiViewController
 from echo_personal_tool.presentation.multiview_pane import MultiViewPaneWidget
 from echo_personal_tool.presentation.multiview_transport import MultiViewTransportBar
@@ -184,6 +177,7 @@ from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
+from echo_personal_tool.presentation.window.measure_action import on_measure_action
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
@@ -5179,132 +5173,7 @@ class MainWindow(QMainWindow):
         phase: str,
         extra: str = "",
     ) -> None:
-        if not isinstance(action, MeasurementAction):
-            # The tool row and the rail hand over the catalog payload as it is
-            # written in the catalog — a plain string («caliper»), not the enum
-            # member.  ``MeasurementAction`` *is* a string enum, so nothing
-            # downstream ever noticed, but the ``isinstance`` gate above turned
-            # every click of the first three buttons into a silent no-op while
-            # the hotkeys (which call the handlers directly) kept working
-            # (item 3 of the 2026-10-23 acceptance list).
-            try:
-                action = MeasurementAction(action)
-            except ValueError:
-                return
-        if not check_window_permission(self, Permission.EDIT_MEASUREMENTS):
-            return
-        if self._multiview_tool_blocked(f"measure:{action}"):
-            return
-        self._prepared_draw.cancel()
-        if action in {MeasurementAction.MANUAL_SIMPSON, MeasurementAction.MBS_SIMPSON}:
-            self._controller.set_simpson_workflow_context(
-                phase=phase,
-                view=view,
-                chamber="LV",
-            )
-        handlers: dict[MeasurementAction, object] = {
-            MeasurementAction.CALIBRATION: self._on_calibration_requested,
-            MeasurementAction.RESET: self._on_reset_measurements_requested,
-            MeasurementAction.SPLINE_AREA: self._on_spline_area_requested,
-            MeasurementAction.SPLINE_VOLUME: self._on_spline_volume_requested,
-            MeasurementAction.ORGAN_VOLUME: self._on_organ_volume_requested,
-            MeasurementAction.IMT_SEMIAUTO: lambda: _run_dialog_action(self, show_imt_editor),
-            MeasurementAction.MANUAL_SIMPSON: (lambda: self._on_manual_simpson_requested(view, phase)),
-            MeasurementAction.MBS_SIMPSON: (lambda: self._on_mbs_simpson_requested(view, phase)),
-            MeasurementAction.AUTO_EF: lambda: _run_dialog_action(self, launch_auto_ef),
-            MeasurementAction.LV2D_ALL_DIASTOLE: self._on_lv2d_all_diastole,
-            MeasurementAction.LV2D_ES: self._on_lv2d_es,
-            MeasurementAction.LA_DIAMETER: self._on_la_diameter,
-            MeasurementAction.LAV_4C: self._on_lav_4c,
-            MeasurementAction.LAV_4C_AUTO: self._on_lav_4c_auto,
-            MeasurementAction.LAV_4C_AI_PLUS: self._on_lav_4c_ai_plus,
-            MeasurementAction.LAV_BI: self._on_lav_bi,
-            MeasurementAction.RA_DIAMETER: self._on_ra_diameter,
-            MeasurementAction.RA_AREA: self._on_ra_area,
-            MeasurementAction.RAV_VOLUME: self._on_rav_volume,
-            MeasurementAction.RV_BASAL: self._on_rv_basal,
-            MeasurementAction.RV_TAPSE: lambda: start_mode_caliper_hint(self, "TAPSE", "status.rv_tapse_tool"),
-            MeasurementAction.RV_S_PRIME: self._on_rv_s_prime,
-            MeasurementAction.RV_FAC: self._on_rv_fac,
-            MeasurementAction.RV_FREE_WALL: lambda: start_rv_free_wall_trace(self),
-            MeasurementAction.LA_STRAIN: lambda: start_la_strain_trace(self),
-            MeasurementAction.IVC_MMODE_EXPIR: lambda: start_mode_caliper(self, "IVC-EXP", "menu.ivc_exp"),
-            MeasurementAction.IVC_MMODE_INSP: lambda: start_mode_caliper(self, "IVC-INSP", "menu.ivc_insp"),
-            MeasurementAction.AUTO_SEGMENT: self._request_auto_segment_shortcut,
-            MeasurementAction.SPECKLE_TRACKING: self._on_speckle_tracking_requested,
-            MeasurementAction.STRAIN_CURVES: self._on_strain_curves_requested,
-            MeasurementAction.STE_VIEW_A4C: lambda: self._on_ste_view_selected("A4C"),
-            MeasurementAction.STE_VIEW_A2C: lambda: self._on_ste_view_selected("A2C"),
-            MeasurementAction.STE_VIEW_A3C: lambda: self._on_ste_view_selected("A3C"),
-            MeasurementAction.MMODE: self._toggle_mmode,
-            MeasurementAction.MMODE_CALIPER: self._on_mmode_caliper_requested,
-            MeasurementAction.MMODE_TIME_HR: self._on_mmode_time_hr_from_menu,
-            MeasurementAction.TEICHHOLZ_ED: self._on_teichholz_ed_from_menu,
-            MeasurementAction.TEICHHOLZ_ES: self._on_teichholz_es_from_menu,
-            MeasurementAction.AREA_COMPARE: self._on_area_compare_requested,
-            MeasurementAction.AR_JET_DIAMETER_COMPARE: (lambda: self._on_diameter_compare_requested("ar_jet_diameter")),
-            MeasurementAction.AR_JET_AREA_COMPARE: lambda: self._on_area_compare_requested("ar_jet_area"),
-            MeasurementAction.HEART_RATE: self._on_heart_rate_requested,
-        }
-        if action == MeasurementAction.CALIPER:
-            self._on_caliper_requested(extra or None)
-            return
-        if action == MeasurementAction.DIAMETER_COMPARE:
-            self._on_diameter_compare_requested()
-            return
-        if action == MeasurementAction.DOPPLER_PEAK:
-            self._on_doppler_peak_tool(extra or None)
-            return
-        if action == MeasurementAction.DOPPLER_MITRAL_INFLOW:
-            self._on_doppler_mitral_inflow()
-            return
-        if action == MeasurementAction.DOPPLER_INTERVAL:
-            self._on_doppler_interval_tool(extra or None)
-            return
-        if action == MeasurementAction.DOPPLER_TRACE:
-            self._on_doppler_trace_tool(extra or "VTI")
-            return
-        if action == MeasurementAction.DOPPLER_TRACE_AUTO:
-            self._on_doppler_trace_auto()
-            return
-        if action == MeasurementAction.DOPPLER_TRACE_AUTO_REGION:
-            self._on_doppler_trace_auto_region(extra or "VTI")
-            return
-        if action == MeasurementAction.VESSEL_PSV_EDV:
-            if self._viewer.start_vessel_psv(extra or ""):
-                self._show_status(tr("status.vessel_psv"))
-            return
-        if action == MeasurementAction.VESSEL_AUTO_TRACE_UP:
-            preset = self._tool_panel.measure.vessel_preset()
-            if self._viewer.start_vessel_auto_trace(preset, direction="up"):
-                self._show_status(tr("status.vessel_auto_trace"))
-            return
-        if action == MeasurementAction.VESSEL_AUTO_TRACE_DOWN:
-            preset = self._tool_panel.measure.vessel_preset()
-            if self._viewer.start_vessel_auto_trace(preset, direction="down"):
-                self._show_status(tr("status.vessel_auto_trace"))
-            return
-        if action == MeasurementAction.VESSEL_AVERAGE:
-            if self._viewer.average_vessel_cycles():
-                self._show_status(tr("status.vessel_average"))
-            return
-        if action == MeasurementAction.VESSEL_CLEAR:
-            self._viewer.clear_vessel_measurement()
-            return
-        if action == MeasurementAction.VESSEL_ACCEPT:
-            self._viewer.accept_vessel_measurement()
-            return
-        if action == MeasurementAction.VESSEL_STENOSIS_DIAMETER:
-            if self._viewer.start_vessel_stenosis_diameter():
-                self._show_status(tr("status.vessel_stenosis_diameter"))
-            return
-        if action == MeasurementAction.VESSEL_STENOSIS_AREA:
-            if self._viewer.start_vessel_stenosis_area():
-                self._show_status(tr("status.vessel_stenosis_area"))
-            return
-        handler = handlers.get(action)
-        if handler is not None:
-            handler()  # type: ignore[operator]  # mypy does not check this file (outside tool.mypy.files)
+        on_measure_action(self, action, view, phase, extra)
 
     def _on_spline_area_requested(self) -> None:
         self._tool_panel.measure.clear_action_highlight()
