@@ -119,7 +119,7 @@ def test_issue_1_generic_dist_crosshair_stays_armed_and_shared_endpoints_drag_in
     QTest.mouseMove(viewport, QPoint(220, 120))
     assert viewport.cursor().shape() == Qt.CursorShape.CrossCursor
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(220, 120))
-    QTest.mouseMove(viewport, QPoint(260, 140))
+    QTest.mouseMove(viewport, QPoint(80, 260))
     QApplication.processEvents()
     assert latest_measurements and any(m.label.startswith("Dist") for m in latest_measurements[-1])
     assert viewer.is_linear_caliper_active

@@ -2,9 +2,8 @@
   "comment": "Ratcheted ceiling of mypy --strict errors in presentation modules not yet in [tool.mypy].files (#476). Counts may only decrease; modules reaching 0 errors (with clean presentation imports) graduate to [tool.mypy].files via --fix.",
   "origin_issue": 476,
   "python_version": "3.11",
-  "total_files": 64,
   "total_files": 66,
-  "total_errors": 706,
+  "total_errors": 705,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
       "no-untyped-def": 7,
@@ -45,9 +44,6 @@
     "src/echo_personal_tool/presentation/main_window.py": {
       "arg-type": 18,
       "assignment": 2,
-      "attr-defined": 14,
-      "call-overload": 2,
-      "assignment": 3,
       "attr-defined": 13,
       "call-overload": 1,
       "misc": 1,

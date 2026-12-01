@@ -641,9 +641,13 @@ class Win32Chrome:
             # focus shifts.  Keep our dark non-client band painted and answer
             # «handled» without asking DefWindowProc.
             if self._api is not None and hwnd:
-                handled, _ = self._api.dwm_def_window_proc(hwnd, WM_NCACTIVATE, int(msg.wParam), int(msg.lParam))
-                if not handled:
-                    self._api.paint_nonclient_band(hwnd, NCBAND_COLOR_COLORREF)
+                dwm_fn = getattr(self._api, "dwm_def_window_proc", None)
+                paint_fn = getattr(self._api, "paint_nonclient_band", None)
+                handled = False
+                if callable(dwm_fn):
+                    handled, _ = dwm_fn(hwnd, WM_NCACTIVATE, int(msg.wParam), int(msg.lParam))
+                if not handled and callable(paint_fn):
+                    paint_fn(hwnd, NCBAND_COLOR_COLORREF)
             return True, 1
 
         return None
