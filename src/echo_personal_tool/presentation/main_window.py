@@ -180,6 +180,7 @@ from echo_personal_tool.presentation.window.preferences import apply_user_prefer
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
 from echo_personal_tool.presentation.window.speckle import on_speckle_result_ready, on_speckle_tracking_requested
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
+from echo_personal_tool.presentation.window.state_changed import on_state_changed
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
     RESIZE_ZONES,
@@ -4139,58 +4140,9 @@ class MainWindow(QMainWindow):
         self._viewer.set_hint(message)
 
     @_prof
+    @_prof
     def _on_state_changed(self, state: object) -> None:
-        if not isinstance(state, ViewerState):
-            return
-        self._tab_coordinator.apply_pending_view(state)
-        if self._prepared_anatomy.annotation is not None:
-            if not self._prepared_source_matches(state):
-                self._clear_prepared_anatomy()
-            elif state.current_frame_index != self._prepared_display_index:
-                self._prepared_draw.cancel()
-                # State can lead pixels during cine navigation. Never show
-                # a new frame's teaching polygons on the old image.
-                self._prepared_anatomy.clear()
-        self._presenter.forward_state(state)
-        instance_uid = state.instance.sop_instance_uid if state.instance else None
-        instance_changed = instance_uid != self._overlay_sync_instance_uid
-        self._sync_phase_timeline(state, instance_uid)
-        content_changed = False
-        if self._last_overlay_state is not None:
-            previous = self._last_overlay_state
-            content_changed = (
-                previous.contours != state.contours
-                or previous.linear_measurements != state.linear_measurements
-                or previous.measurement_snapshot != state.measurement_snapshot
-            )
-        if instance_changed:
-            self._overlay_sync_instance_uid = instance_uid
-            self._viewer.reset_results_overlay_cleared()
-            self._restore_results_overlay_position(instance_uid)
-            self._sync_results_overlay(state)
-        elif content_changed:
-            self._sync_results_overlay(state)
-        if instance_changed or content_changed:
-            # a measurement change rebuilds the sheet (debounced
-            # 300 ms in the preview; a no-op while the tab shows the images).
-            self.report_coordinator.request_refresh()
-        self._last_overlay_state = state
-        if instance_changed:
-            self._refresh_dicom_inspector()
-        self._update_properties_panel(state)
-        # the strip and the floating plate mirror the same state the
-        # built-in transport does; on a frame tick that is two labels and one
-        # slider, not a rebuild.
-        if self._focus_layout_active:
-            self._sync_focus_view()
-        snapshot = state.measurement_snapshot
-        self._tool_panel.set_calculations(
-            snapshot.calculations if snapshot is not None else None,
-            has_study=state.instance is not None,
-        )
-        if self._multiview_enabled():
-            self._comparison.sync_left_pane_from_controller()
-            self._multiview.on_main_frame_changed(state.current_frame_index)
+        on_state_changed(self, state)
 
     def _update_properties_panel(self, state: ViewerState) -> None:
         update_properties_panel(self, state)
