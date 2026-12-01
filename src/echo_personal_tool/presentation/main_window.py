@@ -115,7 +115,6 @@ from echo_personal_tool.presentation.doppler_repeats import show_doppler_repeats
 from echo_personal_tool.presentation.download_coordinator import DownloadCoordinator
 from echo_personal_tool.presentation.focus_mode import (
     FocusHeaderInfo,
-    focus_plan,
     measurement_lines,
     should_enter_focus,
 )
@@ -125,9 +124,7 @@ from echo_personal_tool.presentation.key_images import show_key_images
 from echo_personal_tool.presentation.layout.presets import (
     PRESETS,
     SLOT_GALLERY,
-    SLOT_PANES,
     SLOT_RAIL,
-    SLOT_SPLIT,
     SLOT_TOOL_PANEL,
     SLOT_TOOL_ROW,
     TOOL_BUTTONS_PANEL,
@@ -178,6 +175,7 @@ from echo_personal_tool.presentation.window.measure_action import on_measure_act
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
+from echo_personal_tool.presentation.window.rebuild_layout import rebuild_layout
 from echo_personal_tool.presentation.window.speckle import on_speckle_result_ready, on_speckle_tracking_requested
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window.state_changed import on_state_changed
@@ -1996,141 +1994,7 @@ class MainWindow(QMainWindow):
             gallery.set_horizontal_mode(horizontal, compact_side_panel=compact_side_panel)
 
     def _rebuild_layout(self) -> None:
-        """Assemble the content row from the slot table (spec §8.1: no flag branches)."""
-        document = self._layout_document
-        multiview = self._multiview_mode
-        # the focus view is a tab-scoped overlay over the chosen preset,
-        # not a preset of its own, so it contributes a plan and nothing else.
-        # Leaving it reassembles the same document untouched.
-        if self._focus_layout_active and not multiview:
-            plan = focus_plan()
-        else:
-            plan = slot_plan(document, multiview=multiview)
-        # The «В правой панели» mount must be released before the plan re-claims
-        # the row (row mode) or before it is re-mounted in _apply_layout_visibility.
-        self._tool_panel.set_tools_header(None)
-        self._gallery.set_multiview_enabled(multiview)
-        self._comparison.set_start_hint(None)
-        self._content_widget.setUpdatesEnabled(False)
-        try:
-            self._teardown_multiview()
-            self._release_content_layout()
-            self._teardown_bottom_gallery()
-            self._clear_splitter(self._content_splitter)
-            self._sync_gallery_mode(plan)
-
-            if SLOT_RAIL in (plan.left, plan.right):
-                self._ensure_tool_rail()
-
-            use_splitter = plan.center == SLOT_SPLIT
-            column = self._ensure_viewer_column()
-            core = self._viewer_stack
-
-            if multiview and not self._has_loaded_study:
-                # A persisted Multiview preference must not hide the empty-tab
-                # welcome page on startup. Panes are created when data arrive.
-                self._viewer_stack.setCurrentWidget(self._start_page)
-                column.set_center(core)
-                column.set_top(self._column_top_widget(plan))
-                column.set_bottom(self.protocol.ensure_step_bar())
-                self.protocol.sync_step_bar()
-                center: QWidget = column
-            elif plan.center == SLOT_PANES:
-                self._ensure_multiview_panes()
-                assert self._pane_left is not None and self._pane_right is not None
-                self._content_splitter.addWidget(self._pane_left)
-                self._content_splitter.addWidget(self._pane_right)
-                self._content_splitter.setHandleWidth(2)
-                self._content_splitter.setChildrenCollapsible(False)
-                self._content_splitter.setStretchFactor(0, 1)
-                self._content_splitter.setStretchFactor(1, 1)
-                self._content_splitter.blockSignals(True)
-                self._content_splitter.setSizes([800, 800])
-                self._content_splitter.blockSignals(False)
-                self._ensure_multiview_transport()
-                # The two panes are the column's payload already split, and the
-                # row is never assembled in Multiview (§10.2 of the comparison
-                # spec: the tools are refused there), so the splitter goes into
-                # the content row on its own.
-                column.set_center(None)
-                column.set_top(None)
-                center = self._content_splitter
-            else:
-                if self._mmode_active:
-                    # M-mode: viewer + trace in a vertical splitter, the tool row
-                    # above both of them (§4.1 — one strip per snapshot column).
-                    # This applies to every single-view preset, not only the
-                    # classic centre splitter, so a rebuild cannot drop the trace.
-                    core = self._prepare_mmode_splitter()
-                column.set_center(core)
-                column.set_top(self._column_top_widget(plan))
-                # the step bar lives in the column's bottom slot, between
-                # the image and (later) the cine loop; it hides itself when no
-                # protocol runs.
-                column.set_bottom(self.protocol.ensure_step_bar())
-                self.protocol.sync_step_bar()
-                if use_splitter:
-                    self._content_splitter.setChildrenCollapsible(True)
-                    self._content_splitter.blockSignals(True)
-                    self._content_splitter.addWidget(column)
-                    self._content_splitter.addWidget(self._tool_panel)
-                    self._content_splitter.setStretchFactor(0, 1)
-                    self._content_splitter.setStretchFactor(1, 0)
-                    self._content_splitter.setSizes([800, self._tool_panel_preferred_width()])
-                    self._content_splitter.blockSignals(False)
-                    # QSplitter can retain a minimum computed while the tool
-                    # row was still wide; let its children reflow on shrink.
-                    self._content_splitter.setMinimumWidth(0)
-                    center = self._content_splitter
-                else:
-                    center = column
-
-            if not multiview:
-                self._detach_viewer2()
-
-            left = self._slot_widget(plan.left)
-            right = self._slot_widget(plan.right)
-
-            if left is not None:
-                left.show()
-                self._content_layout.addWidget(left)
-            if center is not None:
-                center.show()
-                self._content_layout.addWidget(center, stretch=1)
-            if right is not None:
-                right.show()
-                self._content_layout.addWidget(right)
-
-            if plan.bottom is not None:
-                self._bottom_container = QWidget()
-                bottom_layout = QHBoxLayout(self._bottom_container)
-                bottom_layout.setContentsMargins(0, 0, 0, 0)
-                bottom_layout.addWidget(self._gallery)
-                if self.statusBar() is not None:
-                    status_index = self._root_layout.indexOf(self.statusBar())
-                    self._root_layout.insertWidget(status_index, self._bottom_container)
-                else:
-                    self._root_layout.addWidget(self._bottom_container)
-
-            self.statusBar().setVisible(document.status_bar_visible)
-            self._apply_layout_visibility(
-                document, multiview=multiview, plan=plan, use_splitter=use_splitter, left=left, right=right
-            )
-            if SLOT_RAIL in (plan.left, plan.right):
-                self._attach_pinned_tool_panel()
-            self._apply_tool_panel_frame(self._user_preferences)
-            self._save_layout_state()
-        finally:
-            self._content_widget.setUpdatesEnabled(True)
-        if self._mmode_active and not multiview:
-            self._sync_mmode_surface_visibility()
-        elif self._mmode_vertical_splitter is not None:
-            self._mmode_vertical_splitter.hide()
-        if multiview:
-            # Rebalance only after the splitter has a real on-screen width.
-            # Calling setSizes while it is still hidden can preserve the old
-            # viewer/tool-panel ratio on Windows (especially at high DPI).
-            QTimer.singleShot(0, self._balance_multiview_splitter)
+        rebuild_layout(self)
 
     def _balance_multiview_splitter(self) -> None:
         if not self._multiview_enabled() or self._content_splitter.count() != 2:
