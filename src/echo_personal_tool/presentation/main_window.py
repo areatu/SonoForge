@@ -74,7 +74,6 @@ from echo_personal_tool.domain.models.viewer_state import ViewerState
 from echo_personal_tool.domain.protocol_definitions import PROTOCOLS
 from echo_personal_tool.domain.services.measurement_results_formatter import (
     format_results_overlay,
-    format_results_overlay_html,
 )
 from echo_personal_tool.keyboard_shortcuts import (
     event_matches_shortcut,
@@ -177,6 +176,7 @@ from echo_personal_tool.presentation.window.preferences import apply_user_prefer
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
 from echo_personal_tool.presentation.window.rebuild_layout import rebuild_layout
 from echo_personal_tool.presentation.window.reset_measurements import on_reset_measurements_requested
+from echo_personal_tool.presentation.window.results_overlay_sync import sync_results_overlay
 from echo_personal_tool.presentation.window.speckle import on_speckle_result_ready, on_speckle_tracking_requested
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window.state_changed import on_state_changed
@@ -4023,50 +4023,9 @@ class MainWindow(QMainWindow):
         return False
 
     @_prof
-    def _sync_results_overlay(self, state: ViewerState) -> None:
-        time_calibrated = self._viewer.doppler.is_time_calibrated()
-        instance = state.instance
-        instance_uid = instance.sop_instance_uid if instance is not None else None
-
-        overlay_snapshot = self._controller.compute_overlay_snapshot(state)
-        fresh_html = format_results_overlay_html(
-            overlay_snapshot,
-            time_calibrated=time_calibrated,
-            length_display_unit=self._user_preferences.length_display_unit,
-        )
-        logger.debug(
-            "_sync_overlay: uid=%s html_len=%d linear=%d",
-            instance_uid,
-            len(fresh_html),
-            len(overlay_snapshot.linear_measurements) if overlay_snapshot else 0,
-        )
-
-        if instance_uid is not None:
-            if fresh_html.strip():
-                self._instance_overlay_cache[instance_uid] = fresh_html
-                # Cap cache size to prevent unbounded growth
-                if len(self._instance_overlay_cache) > 500:
-                    oldest = next(iter(self._instance_overlay_cache))
-                    del self._instance_overlay_cache[oldest]
-                display_text = fresh_html
-            else:
-                self._instance_overlay_cache.pop(instance_uid, None)
-                display_text = ""
-        else:
-            display_text = fresh_html
-
-        self._viewer.set_results_overlay(display_text)
-        self._presenter.forward_results_overlay(display_text)
-
-        snapshot = state.measurement_snapshot
-        if snapshot is not None:
-            indexed = snapshot.indexed
-            self._tool_panel.set_patient_metrics(
-                snapshot.height_cm,
-                snapshot.weight_kg,
-                indexed.bsa_basis if indexed is not None else None,
-            )
-        self._sync_doppler_tool_availability()
+    @_prof
+    def _sync_results_overlay(self, state: object) -> None:
+        sync_results_overlay(self, state)
 
     def _build_report_coordinator(self) -> ReportCoordinator:
         return build_window_report_coordinator(self)

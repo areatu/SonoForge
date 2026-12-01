@@ -96,7 +96,9 @@ def main_window(mock_controller, tmp_path, qtbot):
             return_value=tmp_path / "orthanc-cache",
         ),
         patch("echo_personal_tool.presentation.main_window.apply_clinical_theme"),
-        patch("echo_personal_tool.presentation.main_window.format_results_overlay_html", return_value=""),
+        patch(
+            "echo_personal_tool.presentation.window.results_overlay_sync.format_results_overlay_html", return_value=""
+        ),
         patch.object(mock_controller, "compute_overlay_snapshot", return_value=None),
     ):
         w = MainWindow(controller=mock_controller, user_preferences=prefs)
@@ -647,7 +649,10 @@ class TestOnContourCompleted:
         new_state = replace(main_window._controller.state_manager.snapshot, contours=(contour,))
         main_window._controller.state_manager.snapshot = new_state
         with (
-            patch("echo_personal_tool.presentation.main_window.format_results_overlay_html", return_value=""),
+            patch(
+                "echo_personal_tool.presentation.window.results_overlay_sync.format_results_overlay_html",
+                return_value="",
+            ),
             patch.object(main_window._controller, "compute_overlay_snapshot", return_value=None),
             patch(
                 "echo_personal_tool.domain.services.planimeter_formatter.format_planimeter_overlay_line",
@@ -972,7 +977,10 @@ class TestOrthancCacheStartupCleanup:
         with (
             patch("echo_personal_tool.infrastructure.paths.orthanc_cache_root", return_value=root),
             patch("echo_personal_tool.presentation.main_window.apply_clinical_theme"),
-            patch("echo_personal_tool.presentation.main_window.format_results_overlay_html", return_value=""),
+            patch(
+                "echo_personal_tool.presentation.window.results_overlay_sync.format_results_overlay_html",
+                return_value="",
+            ),
             patch.object(mock_controller, "compute_overlay_snapshot", return_value=None),
         ):
             window = MainWindow(controller=mock_controller, user_preferences=prefs)
@@ -1236,7 +1244,10 @@ class TestStatusBarTokens:
         with (
             patch("echo_personal_tool.presentation.main_window.apply_clinical_theme"),
             patch("echo_personal_tool.infrastructure.i18n.set_language"),
-            patch("echo_personal_tool.presentation.main_window.format_results_overlay_html", return_value=""),
+            patch(
+                "echo_personal_tool.presentation.window.results_overlay_sync.format_results_overlay_html",
+                return_value="",
+            ),
             patch.object(main_window._controller, "compute_overlay_snapshot", return_value=None),
             patch.object(main_window, "apply_status_bar_tokens") as repaint,
         ):
@@ -1260,7 +1271,10 @@ class TestSettingsApplyDoesNotFreeze:
         with (
             patch("echo_personal_tool.presentation.main_window.apply_clinical_theme") as theme,
             patch("echo_personal_tool.infrastructure.i18n.set_language"),
-            patch("echo_personal_tool.presentation.main_window.format_results_overlay_html", return_value=""),
+            patch(
+                "echo_personal_tool.presentation.window.results_overlay_sync.format_results_overlay_html",
+                return_value="",
+            ),
             patch.object(main_window._controller, "compute_overlay_snapshot", return_value=None),
             patch.object(main_window._viewer, "apply_user_preferences"),
         ):
@@ -1300,7 +1314,10 @@ class TestApplyAreaToolMode:
         with (
             patch("echo_personal_tool.presentation.main_window.apply_clinical_theme"),
             patch("echo_personal_tool.infrastructure.i18n.set_language"),
-            patch("echo_personal_tool.presentation.main_window.format_results_overlay_html", return_value=""),
+            patch(
+                "echo_personal_tool.presentation.window.results_overlay_sync.format_results_overlay_html",
+                return_value="",
+            ),
             patch.object(main_window._controller, "compute_overlay_snapshot", return_value=None),
             patch.object(main_window._viewer, "set_area_tool_mode") as mock_set,
         ):
@@ -1327,7 +1344,10 @@ class TestApplyAreaToolMode:
         with (
             patch("echo_personal_tool.presentation.main_window.apply_clinical_theme"),
             patch("echo_personal_tool.infrastructure.i18n.set_language"),
-            patch("echo_personal_tool.presentation.main_window.format_results_overlay_html", return_value=""),
+            patch(
+                "echo_personal_tool.presentation.window.results_overlay_sync.format_results_overlay_html",
+                return_value="",
+            ),
             patch.object(main_window._controller, "compute_overlay_snapshot", return_value=None),
             patch.object(main_window._viewer, "set_area_tool_mode") as mock_set,
         ):
@@ -1340,7 +1360,10 @@ class TestApplyMagneticSnap:
         with (
             patch("echo_personal_tool.presentation.main_window.apply_clinical_theme"),
             patch("echo_personal_tool.infrastructure.i18n.set_language"),
-            patch("echo_personal_tool.presentation.main_window.format_results_overlay_html", return_value=""),
+            patch(
+                "echo_personal_tool.presentation.window.results_overlay_sync.format_results_overlay_html",
+                return_value="",
+            ),
             patch.object(main_window._controller, "compute_overlay_snapshot", return_value=None),
         ):
             main_window._apply_user_preferences(replace(main_window._user_preferences, magnetic_snap_enabled=enabled))
@@ -2219,7 +2242,7 @@ class TestPairedToolsContinueOnTheNextClick:
         # The window refreshes the results overlay right after the contour; the
         # fixture keeps a mock controller, so only the arming matters here.
         with patch(
-            "echo_personal_tool.presentation.main_window.format_results_overlay_html",
+            "echo_personal_tool.presentation.window.results_overlay_sync.format_results_overlay_html",
             return_value="",
         ):
             main_window._on_contour_completed(contour)
