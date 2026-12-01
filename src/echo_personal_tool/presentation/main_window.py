@@ -76,7 +76,6 @@ from echo_personal_tool.domain.services.measurement_results_formatter import (
     format_results_overlay,
     format_results_overlay_html,
 )
-from echo_personal_tool.domain.services.phase_source import store_forced_phase_source
 from echo_personal_tool.keyboard_shortcuts import (
     event_matches_shortcut,
     install_qshortcuts,
@@ -112,7 +111,7 @@ from echo_personal_tool.presentation.coordinators.user_session_coordinator impor
 )
 from echo_personal_tool.presentation.ctmr_surface_controller import CtMrSurfaceController
 from echo_personal_tool.presentation.dark_theme import apply_clinical_theme
-from echo_personal_tool.presentation.display_formats import format_confidence_pct, format_fps, format_whole_pct
+from echo_personal_tool.presentation.display_formats import format_confidence_pct, format_fps
 from echo_personal_tool.presentation.doppler_repeats import show_doppler_repeats
 from echo_personal_tool.presentation.download_coordinator import DownloadCoordinator
 from echo_personal_tool.presentation.focus_mode import (
@@ -152,11 +151,6 @@ from echo_personal_tool.presentation.prepared_anatomy_draw import PreparedDrawTo
 from echo_personal_tool.presentation.prepared_anatomy_layer import PreparedAnatomyLayer
 from echo_personal_tool.presentation.presenter_view import TOP_EDGE_REVEAL_PX, PresenterMode
 from echo_personal_tool.presentation.protocol_step_bar import ProtocolStepBar
-from echo_personal_tool.presentation.speckle_settings_dialog import (
-    SpeckleSettingsDialog,
-    phase_source_label,
-    speckle_ed_es_hint,
-)
 from echo_personal_tool.presentation.start_page import RecentStudySummary, StartPage
 from echo_personal_tool.presentation.study_comparison import open_previous_study_comparison
 from echo_personal_tool.presentation.study_loading_overlay import StudyLoadingOverlay
@@ -176,9 +170,12 @@ from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
+from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
+from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
+from echo_personal_tool.presentation.window.speckle import on_speckle_result_ready, on_speckle_tracking_requested
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
@@ -270,6 +267,15 @@ def _run_dialog_action(window: Any, opener: Callable[[Any], None]) -> None:
 
 class MainWindow(QMainWindow):
     """Clinical-style layout: thumbnails | viewer | tool panel."""
+
+    #: Phase-timeline slots initialised lazily in
+    #: ``window.phase_timeline.sync_phase_timeline``.
+    _phase_timeline_uid: str | None
+    _phase_timeline_key: tuple[object, ...] | None
+    _phase_timeline_generation: int
+    _phase_timelines: dict[tuple[object, ...], object]
+    _phase_workers: dict[int, object]
+    _phase_markers_forced_uids: set[str]
 
     @property
     def _browser(self):
@@ -1945,65 +1951,9 @@ class MainWindow(QMainWindow):
         left: QWidget | None,
         right: QWidget | None,
     ) -> None:
-        if self._viewer_stack.indexOf(self._viewer) < 0:
-            self._viewer.show()
-        if self._ctmr.apply_layout_visibility():
-            return
-        if multiview and self._has_loaded_study:
-            if self._pane_left is not None:
-                self._pane_left.show()
-            if self._pane_right is not None:
-                self._pane_right.show()
-        elif multiview:
-            # Persisted pane wrappers can remain parented to the content widget
-            # while an empty workspace displays the welcome stack.
-            for pane in (self._pane_left, self._pane_right):
-                if pane is not None and self._content_splitter.indexOf(pane) < 0:
-                    pane.hide()
-
-        if plan.bottom is not None:
-            if self._bottom_container is not None:
-                self._bottom_container.show()
-            self._gallery.show()
-        elif left is self._gallery or right is self._gallery:
-            self._gallery.show()
-        else:
-            # the focus view gives the whole row to the image.  A gallery
-            # left out of every slot is detached, not deleted — hiding it here
-            # keeps it from floating over the snapshot at its old geometry.
-            self._gallery.hide()
-
-        rail = SLOT_RAIL in (plan.left, plan.right)
-        if self._tool_rail is not None:
-            self._tool_rail.setVisible(rail)
-            # §4.8: focus has no study panels, so the rail hides the toggle that
-            # would bring them back; the normal view returns it.
-            self._tool_rail.set_panels_button_visible(not self._focus_layout_active)
-        panel_buttons = self._panel_tool_buttons(document, multiview)
-        if panel_buttons:
-            # Layout «В правой панели»: the row is the panel's own tools
-            # block — mounted at the top of the right panel, where it folds
-            # into «Ещё» at panel width instead of disappearing.
-            self._tool_panel.set_tools_header(self._ensure_tool_row())
-        elif self._tool_row is not None:
-            # The row is the head of the snapshot column, so the column decides
-            # whether it is on screen; the plan only says whether it exists.
-            self._tool_row.setVisible(plan.top == SLOT_TOOL_ROW)
-        placed = use_splitter or SLOT_TOOL_PANEL in (plan.left, plan.right)
-        if placed:
-            self._tool_panel.show()
-        elif rail and self._rail_panels_pinned and not self._focus_layout_active:
-            # The rail's bottom button can bring the wide panel back even where the
-            # preset gives it no slot of its own (§4.2); the pin survives a rebuild.
-            self._tool_panel.show()
-            self._attach_pinned_tool_panel()
-        else:
-            # §4.2: the rail takes the place of the wide panel only where the
-            # preset gives that panel no slot of its own.  Under a filmstrip both
-            # sides are free, so the rail sits left of the image and the panel
-            # keeps the right slot.
-            self._tool_panel.hide()
-        self._refresh_tool_buttons()
+        apply_layout_visibility(
+            self, document, multiview=multiview, plan=plan, use_splitter=use_splitter, left=left, right=right
+        )
 
     def _slot_widget(self, slot: str | None) -> QWidget | None:
         """The widget that fills a side slot of the table (the rail is ensured before)."""
@@ -4249,75 +4199,8 @@ class MainWindow(QMainWindow):
         self.setFocus()
         self.activateWindow()
 
-    @_prof
     def _sync_phase_timeline(self, state: ViewerState, instance_uid: str | None) -> None:
-        """(Re)start phase detection when the active cine instance changes.
-
-        Phase state is initialised lazily here: ``MainWindow.__init__`` is
-        grandfathered by the function-length ratchet and must not grow.
-        """
-        if not hasattr(self, "_phase_timeline_generation"):
-            self._phase_timeline_uid = None
-            self._phase_timeline_key: tuple[object, ...] | None = None
-            self._phase_timeline_generation = 0
-            self._phase_timelines: dict[tuple[object, ...], object] = {}
-            self._phase_workers: dict[int, object] = {}
-        if not hasattr(self, "_phase_markers_forced_uids"):
-            self._phase_markers_forced_uids: set[str] = set()
-        # ``total_frames`` is often 0 on the first state emission and filled in
-        # after decoding, so the key includes it: the worker must start then.
-        from echo_personal_tool.domain.services.cardiac_study import is_cardiac_cine
-
-        instance = state.instance
-        forced = bool(instance_uid and instance_uid in self._phase_markers_forced_uids)
-        eligible = instance is not None and is_cardiac_cine(
-            clip_mode=instance.clip_mode,
-            body_part=instance.body_part,
-            series_description=instance.series_description,
-            study_description=instance.study_description,
-            allow_unlabeled=forced,
-        )
-        # The FILE's timebase, not the playback one: an FPS override of the
-        # transport is a viewing retiming, and the RR math of the detector
-        # (and its 35–200 bpm gates) must not move with it.
-        file_frame_time_ms = instance.frame_time_ms if instance is not None else None
-        key = (instance_uid, int(state.total_frames), eligible, forced, file_frame_time_ms)
-        if key == self._phase_timeline_key:
-            return
-        self._phase_timeline_key = key
-        self._phase_timeline_uid = instance_uid
-        self._phase_timeline_generation += 1
-        # Old workers are kept alive until their queued signals arrive; the
-        # generation check discards their results, not their Python objects.
-        self._viewer.set_phase_timeline(None)
-        if not eligible or instance is None or instance.path is None or state.total_frames < 4:
-            return
-        cache_key = (instance_uid, state.total_frames, file_frame_time_ms)
-        cached = self._phase_timelines.get(cache_key)
-        if cached is not None:
-            self._viewer.set_phase_timeline(cached)
-            # A forced D/S toggle on an already-analysed clip lands here; the
-            # «found / not found» hint must still speak (the worker is not
-            # re-run — its inputs, unlike eligibility, do not change).
-            self._show_phase_markers_hint(instance_uid, cached)
-            return
-
-        from echo_personal_tool.application.workers.cine_phase_worker import CinePhaseWorker
-
-        generation = self._phase_timeline_generation
-        worker = CinePhaseWorker(
-            source_path=Path(instance.path),
-            media_format=instance.media_format,
-            frame_time_ms=file_frame_time_ms,
-            n_frames=state.total_frames,
-            instance_uid=instance_uid or "",
-            generation=generation,
-        )
-        worker.signals.finished.connect(self._on_phase_timeline_ready, Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(self._on_phase_timeline_failed, Qt.ConnectionType.QueuedConnection)
-        # Keep the QRunnable alive until its queued signals arrive.
-        self._phase_workers[generation] = worker
-        QThreadPool.globalInstance().start(worker)
+        sync_phase_timeline(self, state, instance_uid)
 
     def _on_phase_timeline_ready(self, timeline: object, instance_uid: str, generation: int) -> None:
         self._phase_workers.pop(generation, None)
@@ -5357,82 +5240,7 @@ class MainWindow(QMainWindow):
         self._show_status(tr("status.es_frame", idx=idx))
 
     def _on_speckle_tracking_requested(self) -> None:
-        if self._viewer._current_frame is None:
-            self._show_status("Load a frame first")
-            return
-        # Respect the position chosen with the Стрейн toolbar buttons: the ED
-        # contour of that view is used when present (the A4C preference here is
-        # only a fallback for the historical default).
-        ste_view = (self._ste_position or "A4C").upper()
-        contour = (
-            self._viewer.get_lv_contour(phase="ED", view=ste_view)
-            or self._viewer.get_lv_contour(phase="ED", view="A4C")
-            or self._viewer.get_lv_contour()
-        )
-        if contour is None:
-            self._show_status(tr("status.speckle_no_contour"))
-            return
-        created_epi = self._viewer.ensure_lv_epicardial_contours(
-            view=contour.view,
-            thickness_mm=self._ste_wall_thickness_mm,
-        )
-        if created_epi:
-            self._controller.on_contours_changed(self._viewer.contours())
-            self._show_status("Epicardial contours created — edit nodes if needed, then press STE again")
-            return
-
-        phase_contours = {
-            item.phase.upper(): item
-            for item in self._viewer.contours()
-            if item.chamber == "LV" and item.view.upper() == contour.view.upper() and item.frame_index is not None
-        }
-        ed_from_contour = self._manual_ed_frame is None and phase_contours.get("ED") is not None
-        es_from_contour = self._manual_es_frame is None and phase_contours.get("ES") is not None
-        if ed_from_contour:
-            self._manual_ed_frame = phase_contours["ED"].frame_index
-        if es_from_contour:
-            self._manual_es_frame = phase_contours["ES"].frame_index
-        pins = (ed_from_contour, es_from_contour, self._manual_ed_frame is not None, self._manual_es_frame is not None)
-        ed_es_hint = speckle_ed_es_hint(pins, last_result=self._strain_result_for_window)
-        current_idx = self._get_current_frame_index() or 0
-        n_frames = self._controller.frame_access.status().frame_count
-        settings = SpeckleSettingsDialog(
-            self,
-            current_frame=current_idx,
-            manual_ed=self._manual_ed_frame,
-            manual_es=self._manual_es_frame,
-            n_frames=n_frames,
-            ed_es_hint=ed_es_hint,
-            initial_view=contour.view,
-        )
-        from echo_personal_tool.presentation.ui_animations import exec_animated
-
-        if exec_animated(settings) != QDialog.DialogCode.Accepted:
-            self._show_status(tr("status.speckle_cancelled"))
-            return
-        config = settings.get_config()
-        config_preset = settings.selected_preset_name()
-        self._ste_wall_thickness_mm = float(config.wall_thickness_mm)
-        self._ste_position = settings.selected_view()
-        store_forced_phase_source(settings.phase_source_pref)
-        self._manual_ed_frame = settings.manual_ed
-        self._manual_es_frame = settings.manual_es
-        self._viewer.clear_speckle_overlay()
-        manual_both = self._manual_ed_frame is not None and self._manual_es_frame is not None
-        phase_hint = (
-            f"ED={self._manual_ed_frame}, ES={self._manual_es_frame}"
-            if manual_both
-            else tr("status.speckle_phase_hint")
-        )
-        self._show_status(tr("status.speckle_compute", phase_hint=phase_hint))
-        self._controller.run_speckle_tracking(
-            contour,
-            config=config,
-            config_preset=config_preset,
-            manual_ed=self._manual_ed_frame,
-            manual_es=self._manual_es_frame,
-            view=self._ste_position,
-        )
+        on_speckle_tracking_requested(self)
 
     def _reset_strain_window(self) -> None:
         """Drop the strain window; it is built in the language it opened in."""
@@ -5462,80 +5270,7 @@ class MainWindow(QMainWindow):
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
 
     def _on_speckle_result_ready(self, result: object) -> None:
-        from echo_personal_tool.domain.models.speckle import StrainResult
-
-        if not isinstance(result, StrainResult):
-            return
-        gls = result.gls
-        ncc_pct = result.tracking_quality_mean * 100.0
-        qc_pct = result.qc_score * 100.0
-        preset_name = self._format_speckle_preset_name(result.config_preset)
-
-        # Quality gate info
-        total = result.kernels_total_count
-        accepted = result.kernels_accepted_count
-        rejected = result.kernels_rejected_count
-        if total > 0:
-            accepted_pct = (accepted / total) * 100.0
-            kernels_detail = f"{accepted}/{total} ({format_whole_pct(accepted_pct)}%)"
-            quality_info = tr("status.speckle_kernels", detail=kernels_detail)
-            if rejected > 0:
-                quality_info += " " + tr("status.speckle_kernels_rejected", count=rejected)
-        else:
-            quality_info = ""
-
-        # Honest QC: NCC alone can read >90% while the deformation is
-        # implausible; show the score and the physiology check together (issue #3).
-        qc_info = tr("status.speckle_qc", detail=format_whole_pct(qc_pct))
-        if not result.qc_physiology_ok and result.qc_physiology_reasons:
-            qc_info += f" [⚠ {result.qc_physiology_reasons[0]}]"
-
-        drift_key = "status.speckle_drift_on" if result.drift_compensation_applied else "status.speckle_drift_off"
-        status_parts = [
-            f"GLS: {_fmt('lv.gls', gls, '%')}%",
-            qc_info,
-            tr("status.speckle_ncc", pct=format_whole_pct(ncc_pct)),
-            quality_info,
-            f"{tr('status.phase_gating')}: {phase_source_label(str(result.ed_es_source))}",
-            tr("status.speckle_drift", mode=tr(drift_key)),
-            tr("status.speckle_preset", name=preset_name),
-        ]
-        self._show_status(" | ".join(filter(None, status_parts)))
-        self._viewer.show_speckle_result(result)
-
-        # The cine frames the worker actually tracked on travel with the
-        # result, so the results window can always animate kernels over the
-        # ultrasound even when the main viewer's cache dropped frames. Falls
-        # back to the cache for older result objects.
-        frames: np.ndarray | None = getattr(result, "cine_frames", None)
-        if frames is None:
-            frames = self._controller.frame_access.full_cine()
-        # Keep the last result so the "Strain curves" button can reopen it
-        self._strain_result_for_window = result
-        self._strain_frames_for_window = frames
-        window = self._ensure_strain_window()
-        window.set_position(self._ste_position)
-        # One accumulation of analysed views for the window and the protocol:
-        # the controller owns it, the window adopts it (plan §5.3 п.6).
-        window.set_study(self._controller.strain_study())
-        # Stress-echo WMSI is session state: start from what the session has (plan А.11).
-        window.set_stress_echo(self._controller.stress_echo)
-        # DICOM provenance for the gold-contour JSON (§11.2 п.1).
-        snapshot = self._controller.state_manager.snapshot
-        spacing = snapshot.effective_pixel_spacing or (1.0, 1.0)
-        study_uid = ""
-        sop_uid = ""
-        instance = getattr(snapshot, "instance", None)
-        if instance is not None:
-            study_uid = str(getattr(instance, "study_instance_uid", "") or "")
-            sop_uid = str(getattr(instance, "sop_instance_uid", "") or "")
-        window.show_result(
-            result,
-            frames=frames,
-            study_uid=study_uid,
-            sop_instance_uid=sop_uid,
-            pixel_spacing_mm=(float(spacing[0]), float(spacing[1])),
-        )
+        on_speckle_result_ready(self, result)
 
     def _on_ste_view_selected(self, view: str) -> None:
         """Record which apical view (A4C/A2C/A3C) the current clip represents.
