@@ -105,7 +105,6 @@ from echo_personal_tool.presentation.coordinators.user_session_coordinator impor
     lock_window_session,
     open_window_users,
     populate_window_user_menu,
-    shutdown_window_user_session,
     switch_window_user,
     sync_window_user_session_ui,
 )
@@ -168,6 +167,7 @@ from echo_personal_tool.presentation.view_recognition_ui import ViewRecognitionU
 from echo_personal_tool.presentation.viewer.compare_tools import start_hint
 from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
+from echo_personal_tool.presentation.window.close_event import on_close_event
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
 from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
@@ -3703,67 +3703,7 @@ class MainWindow(QMainWindow):
         self._download_coordinator.send_to_server()
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self._download_coordinator.has_active_download():
-            self._download_coordinator.show_active_dialog()
-            self._show_status(tr("orthanc.finish_download_before_exit"))
-            event.ignore()
-            return
-        # If M-mode is active, close it instead of closing the app
-        if self._mmode_active:
-            self._toggle_mmode()
-            event.ignore()
-            self.setFocus()
-            self.activateWindow()
-            return
-        if not self._confirm_prepared_discard():
-            event.ignore()
-            return
-        self._download_coordinator.close_idle_dialog()
-        persistence = getattr(self._controller, "measurement_persistence", None)
-        if persistence is not None and not self._settle_unsaved_measurements():
-            event.ignore()
-            return
-        if persistence is not None and not persistence.close():
-            # The data decision is already settled above; only a repository
-            # shutdown failure lands here. Do not delete the cache behind it.
-            event.ignore()
-            self._on_persistence_blocked()
-            return
-        if self._presenter.active:
-            self._presenter.stop()
-        if not self._prepared_cleanup_done:
-            self._prepared_cleanup_done = True
-            self._prepared_dirty = False
-            self._prepared_draw.dispose()
-            self._viewer._view._prepared_draw_tool = None
-            self._prepared_anatomy.dispose()
-        if self.isFullScreen():
-            self._remove_fullscreen_chrome_filter()
-        if self._multiview_mode:
-            # Closing from Multiview: hand the interface back to the initial
-            # single-view layout first (the window may stay visible for up to
-            # 2 s while pending workers drain below). Do not start restoring a
-            # gallery-only tab after persistence has already been closed.
-            self._tab_coordinator.comparison_origin_tab_id = None
-            self._on_multiview_button()
-        shutdown_window_user_session(self)
-        self._multiview.shutdown()
-        self._viewer.disconnect_display_controls()
-        # Wait briefly for pending workers to finish so signals don't fire
-        # on destroyed C++ objects.  2s cap avoids hanging on stuck tasks.
-        pool = QThreadPool.globalInstance()
-        if pool.activeThreadCount() > 0:
-            pool.waitForDone(2000)
-        if getattr(self._user_preferences, "orthanc_cache_clear_on_exit", True):
-            self._download_coordinator.clear_all()
-        app = QApplication.instance()
-        if app is not None:
-            try:
-                app.focusChanged.disconnect(self._on_application_focus_changed)
-            except RuntimeError:
-                pass
-        self._on_application_focus_changed(self._alt_focus_widget, None)
-        super().closeEvent(event)
+        on_close_event(self, event)
 
     @_prof
     def _on_studies_loaded(self, studies: object) -> None:
