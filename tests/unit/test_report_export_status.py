@@ -56,11 +56,11 @@ def test_the_pdf_sheet_keeps_status_and_notices_off_the_page(tmp_path: Path) -> 
     JSON/CSV exports keep it (see the tests above) and the report-mode notice
     banner shows it (test_report_preview).
     """
-    import fitz
+    import pymupdf
 
     document = _document(draft=True)
     path = export_report_document_pdf(document, tmp_path / "report.pdf")
-    with fitz.open(path) as pdf:
+    with pymupdf.open(path) as pdf:
         text = "\n".join(page.get_text() for page in pdf)
 
     flat = " ".join(text.split())

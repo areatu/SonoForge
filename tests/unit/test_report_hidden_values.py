@@ -153,7 +153,7 @@ def test_two_rows_with_the_same_label_get_different_keys() -> None:
 def test_the_exports_lose_the_same_rows(tmp_path) -> None:
     import json
 
-    import fitz
+    import pymupdf
 
     from echo_personal_tool.application.report_export import (
         export_report_document_pdf,
@@ -174,6 +174,6 @@ def test_the_exports_lose_the_same_rows(tmp_path) -> None:
     assert label not in csv_text
 
     pdf_path = export_report_document_pdf(hidden, tmp_path / "report.pdf")
-    with fitz.open(pdf_path) as pdf:
+    with pymupdf.open(pdf_path) as pdf:
         text = "\n".join(page.get_text() for page in pdf)
     assert label not in text

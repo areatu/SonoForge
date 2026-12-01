@@ -244,7 +244,7 @@ def test_the_pdf_sheet_is_titled_by_the_document(
 
 
 def _pdf_text(path) -> str:
-    import fitz  # PyMuPDF
+    import pymupdf
 
-    with fitz.open(path) as pdf:
+    with pymupdf.open(path) as pdf:
         return "\n".join(page.get_text() for page in pdf)
