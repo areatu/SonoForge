@@ -170,6 +170,7 @@ from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
+from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
@@ -1950,65 +1951,9 @@ class MainWindow(QMainWindow):
         left: QWidget | None,
         right: QWidget | None,
     ) -> None:
-        if self._viewer_stack.indexOf(self._viewer) < 0:
-            self._viewer.show()
-        if self._ctmr.apply_layout_visibility():
-            return
-        if multiview and self._has_loaded_study:
-            if self._pane_left is not None:
-                self._pane_left.show()
-            if self._pane_right is not None:
-                self._pane_right.show()
-        elif multiview:
-            # Persisted pane wrappers can remain parented to the content widget
-            # while an empty workspace displays the welcome stack.
-            for pane in (self._pane_left, self._pane_right):
-                if pane is not None and self._content_splitter.indexOf(pane) < 0:
-                    pane.hide()
-
-        if plan.bottom is not None:
-            if self._bottom_container is not None:
-                self._bottom_container.show()
-            self._gallery.show()
-        elif left is self._gallery or right is self._gallery:
-            self._gallery.show()
-        else:
-            # the focus view gives the whole row to the image.  A gallery
-            # left out of every slot is detached, not deleted — hiding it here
-            # keeps it from floating over the snapshot at its old geometry.
-            self._gallery.hide()
-
-        rail = SLOT_RAIL in (plan.left, plan.right)
-        if self._tool_rail is not None:
-            self._tool_rail.setVisible(rail)
-            # §4.8: focus has no study panels, so the rail hides the toggle that
-            # would bring them back; the normal view returns it.
-            self._tool_rail.set_panels_button_visible(not self._focus_layout_active)
-        panel_buttons = self._panel_tool_buttons(document, multiview)
-        if panel_buttons:
-            # Layout «В правой панели»: the row is the panel's own tools
-            # block — mounted at the top of the right panel, where it folds
-            # into «Ещё» at panel width instead of disappearing.
-            self._tool_panel.set_tools_header(self._ensure_tool_row())
-        elif self._tool_row is not None:
-            # The row is the head of the snapshot column, so the column decides
-            # whether it is on screen; the plan only says whether it exists.
-            self._tool_row.setVisible(plan.top == SLOT_TOOL_ROW)
-        placed = use_splitter or SLOT_TOOL_PANEL in (plan.left, plan.right)
-        if placed:
-            self._tool_panel.show()
-        elif rail and self._rail_panels_pinned and not self._focus_layout_active:
-            # The rail's bottom button can bring the wide panel back even where the
-            # preset gives it no slot of its own (§4.2); the pin survives a rebuild.
-            self._tool_panel.show()
-            self._attach_pinned_tool_panel()
-        else:
-            # §4.2: the rail takes the place of the wide panel only where the
-            # preset gives that panel no slot of its own.  Under a filmstrip both
-            # sides are free, so the rail sits left of the image and the panel
-            # keeps the right slot.
-            self._tool_panel.hide()
-        self._refresh_tool_buttons()
+        apply_layout_visibility(
+            self, document, multiview=multiview, plan=plan, use_splitter=use_splitter, left=left, right=right
+        )
 
     def _slot_widget(self, slot: str | None) -> QWidget | None:
         """The widget that fills a side slot of the table (the rail is ensured before)."""
