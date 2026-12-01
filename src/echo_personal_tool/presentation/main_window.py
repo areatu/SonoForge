@@ -170,6 +170,7 @@ from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
 from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
+from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
@@ -4135,70 +4136,7 @@ class MainWindow(QMainWindow):
         self._viewer.spectral_calibration_completed.connect(lambda *_: self._sync_tool_panel_context())
 
     def _on_instance_selected(self, selected: object) -> None:
-        if not isinstance(selected, InstanceMetadata):
-            return
-        if self._multiview_route_gallery_click(selected):
-            return
-        self._click_to_frame_started_at = perf_counter()
-        previous = self._controller.state_manager.snapshot.instance
-        if previous is not None:
-            self._instance_overlay_cache[previous.sop_instance_uid] = self._viewer.results_overlay_text()
-            if self._viewer.results_overlay_custom_position():
-                x_ratio, y_ratio = self._viewer.results_overlay_position()
-                self._instance_overlay_positions[previous.sop_instance_uid] = (x_ratio, y_ratio)
-                if self._viewer.results_overlay_controller.is_pinned():
-                    study_uid = self._controller.resolve_study_uid(previous)
-                    self._study_overlay_positions[study_uid] = (x_ratio, y_ratio)
-            frame_index = self._controller.state_manager.snapshot.current_frame_index
-            self._controller.save_doppler_for_frame(
-                previous.sop_instance_uid,
-                frame_index,
-                self._viewer.doppler.get_dto(),
-            )
-            calibration = self._viewer.doppler.get_calibration_state()
-            self._controller.save_current_doppler_calibration(calibration)
-            if calibration is not None:
-                self._controller.save_doppler_calibration_for_frame(
-                    previous.sop_instance_uid,
-                    frame_index,
-                    calibration,
-                )
-            mmode_cal = self._viewer.mmode.calibration_state
-            if mmode_cal is not None:
-                self._controller.on_mmode_calibration_changed(mmode_cal)
-
-        # Reset M-mode when switching files
-        if self._mmode_active:
-            self._controller.set_playing(False)
-            self._viewer.mmode.cancel_line()
-            if self._mmode_widget is not None:
-                self._mmode_widget.clear_buffer()
-                self._mmode_widget.clear_calibration()
-            # Restart M-mode line placement for new file
-            self._viewer.mmode.start_line()
-
-        # Hide properties tab when switching files
-        self._tool_panel.hide_properties_tab()
-
-        label = _loaded_file_label(selected)
-        self._system_bar.set_study_context(label)
-        # Hold the old frame AND its overlays until the new file's first frame
-        # is decoded: clearing here, on click, popped graphics off the still
-        # visible old anatomy (a flicker before the actual swap). The results
-        # text is re-synced by _on_state_changed at swap time; the STE reset
-        # below is armed and runs once in _on_frame_loaded, atomically with
-        # the new pixels. Re-selecting the same instance keeps its results.
-        self._pending_swap_uid = (
-            selected.sop_instance_uid
-            if previous is None or previous.sop_instance_uid != selected.sop_instance_uid
-            else None
-        )
-        self._controller.load_instance(selected)
-        # clicking a thumbnail in the gallery must move focus to the main
-        # window at once, so Space immediately plays/pauses and Up/Down arrows
-        # switch files without an extra click on the viewer.
-        self.setFocus()
-        self.activateWindow()
+        on_instance_selected(self, selected)
 
     def _sync_phase_timeline(self, state: ViewerState, instance_uid: str | None) -> None:
         sync_phase_timeline(self, state, instance_uid)
