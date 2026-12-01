@@ -101,9 +101,7 @@ from echo_personal_tool.presentation.coordinators.user_session_coordinator impor
     bind_main_window_user_session,
     check_window_permission,
     lock_window_session,
-    open_window_users,
     populate_window_user_menu,
-    switch_window_user,
     sync_window_user_session_ui,
 )
 from echo_personal_tool.presentation.ctmr_surface_controller import CtMrSurfaceController
@@ -163,6 +161,7 @@ from echo_personal_tool.presentation.viewer.compare_tools import start_hint
 from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.close_event import on_close_event
+from echo_personal_tool.presentation.window.command_handlers import command_handlers
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
 from echo_personal_tool.presentation.window.export_mp4 import on_export_mp4_requested
 from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
@@ -1723,47 +1722,7 @@ class MainWindow(QMainWindow):
         self._title_bar.set_command_text("")
 
     def _command_handlers(self) -> dict[str, object]:
-        """Action id of the catalogue -> handler of this window (spec §4.1).
-
-        Every :data:`~echo_personal_tool.presentation.command_catalog.COMMANDS`
-        action must have an entry here; ``test_command_handlers_cover_the_whole_catalogue``
-        keeps the field from offering a command that does nothing.
-        """
-        handlers: dict[str, object] = {
-            "open_folder": self._open_folder,
-            "load_server": self._open_orthanc_dialog,
-            "new_tab": self._open_empty_tab_shortcut,
-            "settings": self._show_user_preferences,
-            "layout": self._show_layout_menu,
-            "open_calculators": self._open_calculators,
-            "references": self._show_references,
-            "key_images": lambda: show_key_images(self),
-            "compare_previous": lambda: open_previous_study_comparison(self),
-            "doppler_repeats": lambda: show_doppler_repeats(self),
-            "help": self._show_help,
-            "guide": self._open_user_guide,
-            "about": self._show_about,
-            "caliper": lambda: self._on_caliper_requested(),
-            "tool_spline_area": lambda: self._on_tool_button_requested("tool.area"),
-            "tool_spline_volume": lambda: self._on_tool_button_requested("tool.volume"),
-            "tool_manual_contour": lambda: self._on_tool_button_requested("manual_contour"),
-            "tool_model_contour": lambda: self._on_tool_button_requested("model_contour"),
-            "tool_vti_trace": lambda: self._on_tool_button_requested("vti_trace"),
-            "tool_doppler_interval": lambda: self._on_tool_button_requested("doppler_interval"),
-            "tool_auto_segment": lambda: self._on_tool_button_requested("auto_segment"),
-            "heart_rate": self._on_heart_rate_requested,
-            "calibration_bmode": self._on_calibration_requested,
-            "calibration_doppler": self._on_doppler_calibration_requested,
-            "reset": self._on_reset_measurements_requested,
-            "multiview": self._on_multiview_button,
-            "focus": self.toggle_focus_mode,
-            "users": lambda: open_window_users(self),
-            "switch_user": lambda: switch_window_user(self),
-            "lock_session": lambda: lock_window_session(self),
-            "presenter": self._presenter.toggle,
-            "quit": self.close,
-        }
-        return handlers
+        return command_handlers(self)
 
     def _run_command(self, action: str) -> None:
         """Dispatch a command-catalogue action to the handler it names."""
