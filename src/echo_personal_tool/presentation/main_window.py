@@ -84,7 +84,6 @@ from echo_personal_tool.keyboard_shortcuts import (
     shortcut_label,
 )
 from echo_personal_tool.presentation.anonymization_filter import frame_masker
-from echo_personal_tool.presentation.auto_ef_dialog import launch_auto_ef
 from echo_personal_tool.presentation.command_catalog import (
     command_label,
     commands_for_profile,
@@ -123,10 +122,8 @@ from echo_personal_tool.presentation.focus_mode import (
     should_enter_focus,
 )
 from echo_personal_tool.presentation.focus_widgets import FocusHeader, FocusLayer
-from echo_personal_tool.presentation.free_wall_trace_action import start_rv_free_wall_trace
 from echo_personal_tool.presentation.imt_editor import show_imt_editor
 from echo_personal_tool.presentation.key_images import show_key_images
-from echo_personal_tool.presentation.la_strain_trace_action import start_la_strain_trace
 from echo_personal_tool.presentation.layout.presets import (
     PRESETS,
     SLOT_GALLERY,
@@ -148,10 +145,6 @@ from echo_personal_tool.presentation.layout.presets import (
 from echo_personal_tool.presentation.loop_coordinator import LoopCoordinator
 from echo_personal_tool.presentation.measurement_action import MeasurementAction
 from echo_personal_tool.presentation.mmode_widget import MModeWidget
-from echo_personal_tool.presentation.mode_caliper_actions import (
-    start_mode_caliper,
-    start_mode_caliper_hint,
-)
 from echo_personal_tool.presentation.multiview_controller import MultiViewController
 from echo_personal_tool.presentation.multiview_pane import MultiViewPaneWidget
 from echo_personal_tool.presentation.multiview_transport import MultiViewTransportBar
@@ -165,7 +158,6 @@ from echo_personal_tool.presentation.speckle_settings_dialog import (
     speckle_ed_es_hint,
 )
 from echo_personal_tool.presentation.start_page import RecentStudySummary, StartPage
-from echo_personal_tool.presentation.start_page_helpers import stored_record_summaries
 from echo_personal_tool.presentation.study_comparison import open_previous_study_comparison
 from echo_personal_tool.presentation.study_loading_overlay import StudyLoadingOverlay
 from echo_personal_tool.presentation.system_bar import SystemBar
@@ -184,7 +176,10 @@ from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
+from echo_personal_tool.presentation.window.measure_action import on_measure_action
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
+from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
+from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
     RESIZE_ZONES,
@@ -3649,84 +3644,7 @@ class MainWindow(QMainWindow):
         self._saved_records_listing = None
 
     def _refresh_start_page_recents(self) -> None:
-        """Fill «Недавние исследования» from folder/server history and Z2-M (Э5 §7.3)."""
-        start_page = getattr(self, "_start_page", None)
-        if start_page is None:
-            return
-        from datetime import datetime
-
-        from echo_personal_tool.application.localization import tr_plural
-
-        run_records = sorted(
-            [
-                (record, "folder", self._folder_study_roots.get(record.study_uid, ""))
-                for record in self._folder_study_history.records()
-            ]
-            + [(record, "server", "") for record in self._download_history.records()],
-            key=lambda entry: entry[0].downloaded_at,
-            reverse=True,
-        )
-        summaries: list[RecentStudySummary] = []
-        seen: set[str] = set()
-        for record, origin, folder in run_records:
-            if record.study_uid in seen:
-                continue
-            seen.add(record.study_uid)
-            date = record.study_datetime.strftime("%Y-%m-%d") if isinstance(record.study_datetime, datetime) else ""
-            title = " · ".join(part for part in (date, str(record.description or "")) if part)
-            origin_label = tr(
-                "start_page.recent_studies_local" if origin == "folder" else "start_page.recent_studies_server"
-            )
-            clip_count = int(record.clip_count or 0)
-            details = f"{tr_plural('start_page.recent_studies_clips', clip_count)} · {origin_label}"
-            summaries.append(
-                RecentStudySummary(
-                    key=str(record.study_uid or title),
-                    title=title or origin_label,
-                    details=details,
-                    origin=origin,
-                    folder=folder,
-                    study_uid=str(record.study_uid or ""),
-                    available=bool(folder) if origin == "folder" else True,
-                    study_date=date,
-                    clip_count=clip_count,
-                    patient_surname=(
-                        (self._folder_study_history if origin == "folder" else self._download_history).patient_surname(
-                            record.study_uid
-                        )
-                        if self._user_preferences.start_page_show_patient_data
-                        else ""
-                    ),
-                )
-            )
-        if self._user_preferences.measurement_persistence_enabled:
-            # Stored rows are matched to this run's studies through the same
-            # opaque key the repository writes, so no patient/study UID has to
-            # be exposed to the start page (N-01, S-09).
-            from echo_personal_tool.application.saved_records import optional_study_key_for_uid
-
-            seen_keys = {key for study_uid in seen if (key := optional_study_key_for_uid(study_uid)) is not None}
-            # a stored record matched to a row of this run turns the row
-            # into a draft («N изм. · черновик») — the count rides on the
-            # reopenable row instead of vanishing with the skipped stored row.
-            listing = self._request_saved_records()
-            if listing is not None:
-                counts_by_key = {
-                    record.key: int(record.measurement_count or 0)
-                    for record in getattr(listing, "records", ())
-                    if record.readable
-                }
-                if counts_by_key:
-                    from dataclasses import replace as _replace_summary
-
-                    merged: list[RecentStudySummary] = []
-                    for summary in summaries:
-                        key = optional_study_key_for_uid(summary.study_uid) if summary.study_uid else None
-                        count = counts_by_key.get(key, 0) if key is not None else 0
-                        merged.append(_replace_summary(summary, measurement_count=count) if count > 0 else summary)
-                    summaries = merged
-            summaries.extend(stored_record_summaries(listing, seen_keys))
-        start_page.set_recent_studies(summaries[:8])
+        refresh_start_page_recents(self)
 
     def _ask_frame_range(self, instance: InstanceMetadata) -> tuple[int, int] | None | bool:
         """Ask «whole file or a consecutive frame range?» before an export.
@@ -4642,93 +4560,7 @@ class MainWindow(QMainWindow):
             self._multiview.on_main_frame_changed(state.current_frame_index)
 
     def _update_properties_panel(self, state: ViewerState) -> None:
-        """Update the properties panel with current instance info.
-
-        The DICOM header read inside ``extract_properties_snapshot`` is cached
-        per instance path so that rapid state changes (frame scrubbing, mode
-        switches 2D/doppler/M) do not re-read the file from disk on every tick
-        — that was freezing the UI on Windows 10.
-        """
-        from dataclasses import replace as _replace
-
-        panel = self._tool_panel.properties_panel
-        self._system_bar.set_calibration_status(
-            state.effective_calibration, state.calibration_reason, visible=state.instance is not None
-        )
-        if state.instance is None or state.instance.path is None:
-            panel.clear_all()
-            self._viewer.doppler.set_dicom_mode(None)
-            self._sync_tool_panel_context()
-            return
-
-        from echo_personal_tool.application.dicom_io import (
-            extract_properties_snapshot,
-            spectral_doppler_mode,
-        )
-
-        mmode = self._viewer.mmode.calibration_state
-        doppler = self._viewer.doppler.get_calibration_state()
-
-        try:
-            path = state.instance.path
-            cached = self._properties_cache.get(path)
-            if cached is None:
-                snap = extract_properties_snapshot(
-                    path,
-                    depth_ok=state.effective_pixel_spacing is not None,
-                    mmode_calibrated=mmode.is_complete() if mmode else False,
-                    mmode_has_time_scale=mmode.has_time_scale() if mmode else False,
-                    mmode_vertical_mm_per_pixel=mmode.vertical_mm_per_pixel if mmode else None,
-                    mmode_horizontal_ms_per_pixel=mmode.horizontal_ms_per_pixel if mmode else None,
-                    mmode_has_depth_from_dicom=mmode.has_depth_from_dicom() if mmode else False,
-                    mmode_has_time_from_dicom=mmode.has_time_from_dicom() if mmode else False,
-                    doppler_calibrated=doppler.is_complete() if doppler else False,
-                    doppler_has_time_from_dicom=doppler.has_time_scale_from_dicom() if doppler else False,
-                    doppler_has_velocity_from_dicom=doppler.has_velocity_scale_from_dicom() if doppler else False,
-                    doppler_partial=doppler is not None and not doppler.is_complete(),
-                )
-                self._properties_cache[path] = snap
-            else:
-                snap = _replace(
-                    cached,
-                    depth_calibrated=state.effective_pixel_spacing is not None,
-                    mmode_calibrated=mmode.is_complete() if mmode else False,
-                    mmode_has_time_scale=mmode.has_time_scale() if mmode else False,
-                    mmode_vertical_mm_per_pixel=mmode.vertical_mm_per_pixel if mmode else None,
-                    mmode_horizontal_ms_per_pixel=mmode.horizontal_ms_per_pixel if mmode else None,
-                    mmode_has_depth_from_dicom=mmode.has_depth_from_dicom() if mmode else False,
-                    mmode_has_time_from_dicom=mmode.has_time_from_dicom() if mmode else False,
-                    doppler_calibrated=doppler.is_complete() if doppler else False,
-                    doppler_has_time_from_dicom=doppler.has_time_scale_from_dicom() if doppler else False,
-                    doppler_has_velocity_from_dicom=doppler.has_velocity_scale_from_dicom() if doppler else False,
-                    doppler_partial=doppler is not None and not doppler.is_complete(),
-                )
-            panel.update_from_snapshot(snap, state=state)
-            # DICOM acquisition mode for Doppler display units (Э2); the
-            # manual override in the Measures menu wins over it.
-            self._viewer.doppler.set_dicom_mode(spectral_doppler_mode(snap))
-        except (FileNotFoundError, PermissionError, OSError):
-            panel.update_instance_info(
-                modality=state.instance.modality,
-                series_desc=state.instance.series_description,
-                frame_time_ms=state.instance.frame_time_ms,
-                number_of_frames=state.instance.number_of_frames,
-                media_format=state.instance.media_format,
-            )
-            self._viewer.doppler.set_dicom_mode(None)
-
-        # Latest measurement
-        if state.linear_measurements:
-            m = state.linear_measurements[-1]
-            panel.update_measurement_info(
-                label=m.label,
-                value_mm=m.millimeter_length,
-                start=m.start,
-                end=m.end,
-            )
-        else:
-            panel.update_measurement_info()
-        self._sync_tool_panel_context()
+        update_properties_panel(self, state)
 
     def _restore_doppler_for_current_frame(self) -> None:
         instance = self._controller.state_manager.snapshot.instance
@@ -5179,132 +5011,7 @@ class MainWindow(QMainWindow):
         phase: str,
         extra: str = "",
     ) -> None:
-        if not isinstance(action, MeasurementAction):
-            # The tool row and the rail hand over the catalog payload as it is
-            # written in the catalog — a plain string («caliper»), not the enum
-            # member.  ``MeasurementAction`` *is* a string enum, so nothing
-            # downstream ever noticed, but the ``isinstance`` gate above turned
-            # every click of the first three buttons into a silent no-op while
-            # the hotkeys (which call the handlers directly) kept working
-            # (item 3 of the 2026-10-23 acceptance list).
-            try:
-                action = MeasurementAction(action)
-            except ValueError:
-                return
-        if not check_window_permission(self, Permission.EDIT_MEASUREMENTS):
-            return
-        if self._multiview_tool_blocked(f"measure:{action}"):
-            return
-        self._prepared_draw.cancel()
-        if action in {MeasurementAction.MANUAL_SIMPSON, MeasurementAction.MBS_SIMPSON}:
-            self._controller.set_simpson_workflow_context(
-                phase=phase,
-                view=view,
-                chamber="LV",
-            )
-        handlers: dict[MeasurementAction, object] = {
-            MeasurementAction.CALIBRATION: self._on_calibration_requested,
-            MeasurementAction.RESET: self._on_reset_measurements_requested,
-            MeasurementAction.SPLINE_AREA: self._on_spline_area_requested,
-            MeasurementAction.SPLINE_VOLUME: self._on_spline_volume_requested,
-            MeasurementAction.ORGAN_VOLUME: self._on_organ_volume_requested,
-            MeasurementAction.IMT_SEMIAUTO: lambda: _run_dialog_action(self, show_imt_editor),
-            MeasurementAction.MANUAL_SIMPSON: (lambda: self._on_manual_simpson_requested(view, phase)),
-            MeasurementAction.MBS_SIMPSON: (lambda: self._on_mbs_simpson_requested(view, phase)),
-            MeasurementAction.AUTO_EF: lambda: _run_dialog_action(self, launch_auto_ef),
-            MeasurementAction.LV2D_ALL_DIASTOLE: self._on_lv2d_all_diastole,
-            MeasurementAction.LV2D_ES: self._on_lv2d_es,
-            MeasurementAction.LA_DIAMETER: self._on_la_diameter,
-            MeasurementAction.LAV_4C: self._on_lav_4c,
-            MeasurementAction.LAV_4C_AUTO: self._on_lav_4c_auto,
-            MeasurementAction.LAV_4C_AI_PLUS: self._on_lav_4c_ai_plus,
-            MeasurementAction.LAV_BI: self._on_lav_bi,
-            MeasurementAction.RA_DIAMETER: self._on_ra_diameter,
-            MeasurementAction.RA_AREA: self._on_ra_area,
-            MeasurementAction.RAV_VOLUME: self._on_rav_volume,
-            MeasurementAction.RV_BASAL: self._on_rv_basal,
-            MeasurementAction.RV_TAPSE: lambda: start_mode_caliper_hint(self, "TAPSE", "status.rv_tapse_tool"),
-            MeasurementAction.RV_S_PRIME: self._on_rv_s_prime,
-            MeasurementAction.RV_FAC: self._on_rv_fac,
-            MeasurementAction.RV_FREE_WALL: lambda: start_rv_free_wall_trace(self),
-            MeasurementAction.LA_STRAIN: lambda: start_la_strain_trace(self),
-            MeasurementAction.IVC_MMODE_EXPIR: lambda: start_mode_caliper(self, "IVC-EXP", "menu.ivc_exp"),
-            MeasurementAction.IVC_MMODE_INSP: lambda: start_mode_caliper(self, "IVC-INSP", "menu.ivc_insp"),
-            MeasurementAction.AUTO_SEGMENT: self._request_auto_segment_shortcut,
-            MeasurementAction.SPECKLE_TRACKING: self._on_speckle_tracking_requested,
-            MeasurementAction.STRAIN_CURVES: self._on_strain_curves_requested,
-            MeasurementAction.STE_VIEW_A4C: lambda: self._on_ste_view_selected("A4C"),
-            MeasurementAction.STE_VIEW_A2C: lambda: self._on_ste_view_selected("A2C"),
-            MeasurementAction.STE_VIEW_A3C: lambda: self._on_ste_view_selected("A3C"),
-            MeasurementAction.MMODE: self._toggle_mmode,
-            MeasurementAction.MMODE_CALIPER: self._on_mmode_caliper_requested,
-            MeasurementAction.MMODE_TIME_HR: self._on_mmode_time_hr_from_menu,
-            MeasurementAction.TEICHHOLZ_ED: self._on_teichholz_ed_from_menu,
-            MeasurementAction.TEICHHOLZ_ES: self._on_teichholz_es_from_menu,
-            MeasurementAction.AREA_COMPARE: self._on_area_compare_requested,
-            MeasurementAction.AR_JET_DIAMETER_COMPARE: (lambda: self._on_diameter_compare_requested("ar_jet_diameter")),
-            MeasurementAction.AR_JET_AREA_COMPARE: lambda: self._on_area_compare_requested("ar_jet_area"),
-            MeasurementAction.HEART_RATE: self._on_heart_rate_requested,
-        }
-        if action == MeasurementAction.CALIPER:
-            self._on_caliper_requested(extra or None)
-            return
-        if action == MeasurementAction.DIAMETER_COMPARE:
-            self._on_diameter_compare_requested()
-            return
-        if action == MeasurementAction.DOPPLER_PEAK:
-            self._on_doppler_peak_tool(extra or None)
-            return
-        if action == MeasurementAction.DOPPLER_MITRAL_INFLOW:
-            self._on_doppler_mitral_inflow()
-            return
-        if action == MeasurementAction.DOPPLER_INTERVAL:
-            self._on_doppler_interval_tool(extra or None)
-            return
-        if action == MeasurementAction.DOPPLER_TRACE:
-            self._on_doppler_trace_tool(extra or "VTI")
-            return
-        if action == MeasurementAction.DOPPLER_TRACE_AUTO:
-            self._on_doppler_trace_auto()
-            return
-        if action == MeasurementAction.DOPPLER_TRACE_AUTO_REGION:
-            self._on_doppler_trace_auto_region(extra or "VTI")
-            return
-        if action == MeasurementAction.VESSEL_PSV_EDV:
-            if self._viewer.start_vessel_psv(extra or ""):
-                self._show_status(tr("status.vessel_psv"))
-            return
-        if action == MeasurementAction.VESSEL_AUTO_TRACE_UP:
-            preset = self._tool_panel.measure.vessel_preset()
-            if self._viewer.start_vessel_auto_trace(preset, direction="up"):
-                self._show_status(tr("status.vessel_auto_trace"))
-            return
-        if action == MeasurementAction.VESSEL_AUTO_TRACE_DOWN:
-            preset = self._tool_panel.measure.vessel_preset()
-            if self._viewer.start_vessel_auto_trace(preset, direction="down"):
-                self._show_status(tr("status.vessel_auto_trace"))
-            return
-        if action == MeasurementAction.VESSEL_AVERAGE:
-            if self._viewer.average_vessel_cycles():
-                self._show_status(tr("status.vessel_average"))
-            return
-        if action == MeasurementAction.VESSEL_CLEAR:
-            self._viewer.clear_vessel_measurement()
-            return
-        if action == MeasurementAction.VESSEL_ACCEPT:
-            self._viewer.accept_vessel_measurement()
-            return
-        if action == MeasurementAction.VESSEL_STENOSIS_DIAMETER:
-            if self._viewer.start_vessel_stenosis_diameter():
-                self._show_status(tr("status.vessel_stenosis_diameter"))
-            return
-        if action == MeasurementAction.VESSEL_STENOSIS_AREA:
-            if self._viewer.start_vessel_stenosis_area():
-                self._show_status(tr("status.vessel_stenosis_area"))
-            return
-        handler = handlers.get(action)
-        if handler is not None:
-            handler()  # type: ignore[operator]  # mypy does not check this file (outside tool.mypy.files)
+        on_measure_action(self, action, view, phase, extra)
 
     def _on_spline_area_requested(self) -> None:
         self._tool_panel.measure.clear_action_highlight()
