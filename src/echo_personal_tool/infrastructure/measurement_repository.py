@@ -89,6 +89,17 @@ class MeasurementRepository:
             self._lock_file.close()  # OS releases advisory lock on close/process death.
             self._lock_file = None
 
+    def read_record_bytes(self, path: Path) -> tuple[bytes, int]:
+        """Read and, when encrypted, decrypt raw record bytes for listing/summary."""
+        with path.open("rb") as file:
+            size = os.fstat(file.fileno()).st_size
+            raw = file.read(MAX_DOCUMENT_BYTES + 1)
+        if is_encrypted_envelope(raw):
+            if self._cipher is None:
+                raise MeasurementStorageError("encrypted_unavailable")
+            raw = self._cipher.decrypt(raw, aad=path.stem)
+        return raw, size
+
     def load(self, uid: str) -> dict | None:
         path = self._path(uid)
         try:

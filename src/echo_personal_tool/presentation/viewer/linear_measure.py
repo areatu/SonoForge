@@ -161,6 +161,9 @@ def commit_linear_measurement_from_endpoints(v: Any, start: tuple[float, float],
     else:
         v._linear_caliper_active = False
     v._sync_persistent_loupe()
+    refresh_cursor = getattr(v, "_apply_viewport_cursor", None)
+    if refresh_cursor is not None:
+        refresh_cursor()
     if was_free_caliper:
         v._open_label_picker_for_caliper(committed_key, measurement)
 

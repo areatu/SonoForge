@@ -10,6 +10,7 @@ from echo_personal_tool.domain.services.ultrasound_region_physics import (
     PHYSICAL_UNIT_CM,
     PHYSICAL_UNIT_CM_PER_SEC,
     PHYSICAL_UNIT_MM,
+    PHYSICAL_UNIT_SEC,
     horizontal_ms_per_pixel,
     vertical_mm_per_pixel,
 )
@@ -46,7 +47,12 @@ class UltrasoundPanel:
         """B-mode horizontal scale (mm/px); None on time/velocity axes."""
         if self.physical_delta_x is None or self.physical_units_x is None:
             return None
-        if self.physical_units_x not in (PHYSICAL_UNIT_CM, PHYSICAL_UNIT_MM):
+        dicom_cm_bmode = (
+            self.kind == PanelKind.B_MODE
+            and self.physical_units_x == PHYSICAL_UNIT_SEC
+            and self.physical_units_y == PHYSICAL_UNIT_SEC
+        )
+        if self.physical_units_x not in (PHYSICAL_UNIT_CM, PHYSICAL_UNIT_MM) and not dicom_cm_bmode:
             return None
         return vertical_mm_per_pixel(abs(self.physical_delta_x), self.physical_units_x)
 

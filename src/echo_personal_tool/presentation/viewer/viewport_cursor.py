@@ -22,7 +22,7 @@ def apply_viewport_cursor(v: Any) -> None:
         return
     if v.zoom.loupe_active:
         viewport.setCursor(magnifier_cursor())
-    elif v.mmode.line_active:
+    elif v.mmode.line_active or getattr(v, "_linear_caliper_active", False):
         viewport.setCursor(Qt.CursorShape.CrossCursor)
     else:
         viewport.unsetCursor()

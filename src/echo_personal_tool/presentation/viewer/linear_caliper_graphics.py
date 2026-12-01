@@ -67,6 +67,9 @@ def render_persistent_linear_calipers(v: Any) -> None:
             measurement.end,
             key,
         )
+        if getattr(v, "_selected_caliper_key", None) == key:
+            start_node.set_selected(True)
+            end_node.set_selected(True)
         v._persistent_linear_graphics.append((line_item, start_node, end_node, key))
         if v._show_caliper_inline_labels:
             update_caliper_label_graphics(
@@ -92,6 +95,25 @@ def create_linear_graphics_items(
     line_item.setAcceptHoverEvents(True)
     line_item.setData([start[0], end[0]], [start[1], end[1]])
     line_item.sigClicked.connect(lambda _, k=caliper_key: v._select_caliper(k))
+    orig_line_press = line_item.mousePressEvent
+    orig_curve_click = line_item.curve.mouseClickEvent
+
+    def _guarded_line_press(ev: Any) -> None:
+        can_edit = getattr(v, "_caliper_node_edit_allowed", None)
+        if callable(can_edit) and not can_edit():
+            ev.ignore()
+            return
+        orig_line_press(ev)
+
+    def _guarded_curve_click(ev: Any) -> None:
+        can_edit = getattr(v, "_caliper_node_edit_allowed", None)
+        if callable(can_edit) and not can_edit():
+            ev.ignore()
+            return
+        orig_curve_click(ev)
+
+    line_item.mousePressEvent = _guarded_line_press
+    line_item.curve.mouseClickEvent = _guarded_curve_click
     v._view.addItem(line_item)
     start_node = _CaliperNodeItem(
         v,
@@ -178,6 +200,8 @@ def update_caliper_label_graphics(
         if v._active_caliper_label_item is None:
             v._active_caliper_label_item = pg.TextItem(color=color, anchor=(0.5, 0.5))
             v._active_caliper_label_item.setZValue(27)
+            v._active_caliper_label_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            v._active_caliper_label_item.setAcceptHoverEvents(False)
             v._view.addItem(v._active_caliper_label_item)
         item = v._active_caliper_label_item
     else:

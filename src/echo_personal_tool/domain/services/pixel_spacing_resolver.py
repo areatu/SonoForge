@@ -21,9 +21,13 @@ from echo_personal_tool.domain.models.calibration import (
     select_calibration,
 )
 from echo_personal_tool.domain.services.ultrasound_region_physics import (
+    COLOR_FLOW_DATA_TYPE,
     PHYSICAL_UNIT_CM,
+    PHYSICAL_UNIT_HZ,
     PHYSICAL_UNIT_MM,
     PHYSICAL_UNIT_SEC,
+    SPATIAL_2D,
+    is_maybe_doppler_from_units,
     is_spatial_calibration_region,
     region_physical_deltas,
 )
@@ -290,16 +294,31 @@ def _spacing_context_from_ultrasound_region(region: Dataset) -> CalibrationConte
 
     assumed = False
 
-    def _delta_to_mm(delta: float, units: int | None, *, tissue_2d: bool) -> float | None:
+    spatial = int(region.get("RegionSpatialFormat", 0) or 0)
+    data_type = int(region.get("RegionDataType", 0) or 0)
+    tissue_2d = spatial == SPATIAL_2D and data_type in (0, 1, COLOR_FLOW_DATA_TYPE)
+    # Per DICOM PS3.3 C.8.5.5.1.2, unit code 0003H (3) is centimeters (cm) and
+    # 0004H (4) is seconds.  A 2D spatial region with 0003H on BOTH X and Y axes
+    # (e.g. Samsung RS85, GE, Philips standard US regions) is true cm calibration,
+    # whereas mixed axis units (e.g. X=3, Y=1) or 0004H on a 2D region remain assumed.
+    dicom_standard_cm_pair = (
+        spatial in (0, SPATIAL_2D)
+        and data_type in (0, 1, COLOR_FLOW_DATA_TYPE)
+        and units_x == PHYSICAL_UNIT_SEC
+        and units_y == PHYSICAL_UNIT_SEC
+        and not is_maybe_doppler_from_units(region)
+    )
+
+    def _delta_to_mm(delta: float, units: int | None, *, tissue_2d_axis: bool) -> float | None:
         nonlocal assumed
         magnitude = abs(delta)
         if not isfinite(magnitude):
             return None
-        if units in (None, PHYSICAL_UNIT_CM):
+        if units in (None, PHYSICAL_UNIT_CM) or (dicom_standard_cm_pair and units == PHYSICAL_UNIT_SEC):
             result = magnitude * 10.0
         elif units == PHYSICAL_UNIT_MM:
             result = magnitude
-        elif tissue_2d and units == PHYSICAL_UNIT_SEC and magnitude < 1.0:
+        elif tissue_2d_axis and units in (PHYSICAL_UNIT_SEC, PHYSICAL_UNIT_HZ) and magnitude < 1.0:
             # Vendor heuristic: seconds used where length was intended.  Keep
             # the value usable but mark it as an assumption, not spatial truth.
             assumed = True
@@ -308,11 +327,8 @@ def _spacing_context_from_ultrasound_region(region: Dataset) -> CalibrationConte
             return None
         return result if isfinite(result) and result > 0.0 else None
 
-    spatial = int(region.get("RegionSpatialFormat", 0) or 0)
-    data_type = int(region.get("RegionDataType", 0) or 0)
-    tissue_2d = spatial == 1 and data_type == 1
-    col_mm = _delta_to_mm(delta_x, units_x, tissue_2d=tissue_2d)
-    row_mm = _delta_to_mm(delta_y, units_y, tissue_2d=tissue_2d)
+    col_mm = _delta_to_mm(delta_x, units_x, tissue_2d_axis=tissue_2d)
+    row_mm = _delta_to_mm(delta_y, units_y, tissue_2d_axis=tissue_2d)
     if col_mm is None or row_mm is None:
         return None
     confidence = CalibrationConfidence.ASSUMED if assumed else CalibrationConfidence.DERIVED

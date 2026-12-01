@@ -110,7 +110,7 @@ def velocity_span_cm_s_from_region(height_px: float, delta_y: float, units_y: in
 
 def is_spatial_calibration_region(region: Dataset) -> bool:
     """True when region deltas describe B-mode distance (cm/mm), not time/velocity."""
-    if is_spectral_doppler_region(region):
+    if is_spectral_doppler_region(region) or is_mmode_region(region):
         return False
     spatial = int(region.get("RegionSpatialFormat", 0) or 0)
     data_type = int(region.get("RegionDataType", 0) or 0)
@@ -119,6 +119,15 @@ def is_spatial_calibration_region(region: Dataset) -> bool:
     _, _, units_x, units_y = region_physical_deltas(region)
     if units_x is None or units_y is None:
         return False
+    # DICOM PS3.3 C.8.5.5.1.2 defines 0003H (3) as centimeters on spatial 2D regions.
+    if (
+        spatial in (0, SPATIAL_2D)
+        and data_type in (0, 1, COLOR_FLOW_DATA_TYPE)
+        and units_x == PHYSICAL_UNIT_SEC
+        and units_y == PHYSICAL_UNIT_SEC
+        and not is_maybe_doppler_from_units(region)
+    ):
+        return True
     if units_x not in _SPATIAL_UNIT_CODES:
         return False
     if units_y not in _SPATIAL_UNIT_CODES:

@@ -35,53 +35,7 @@ def update_properties_panel(w: Any, state: ViewerState) -> None:
         w._sync_tool_panel_context()
         return
 
-    from echo_personal_tool.application.dicom_io import (
-        extract_properties_snapshot,
-        spectral_doppler_mode,
-    )
-
-    mmode = w._viewer.mmode.calibration_state
-    doppler = w._viewer.doppler.get_calibration_state()
-
-    try:
-        path = state.instance.path
-        cached = w._properties_cache.get(path)
-        if cached is None:
-            snap = extract_properties_snapshot(
-                path,
-                depth_ok=state.effective_pixel_spacing is not None,
-                mmode_calibrated=mmode.is_complete() if mmode else False,
-                mmode_has_time_scale=mmode.has_time_scale() if mmode else False,
-                mmode_vertical_mm_per_pixel=mmode.vertical_mm_per_pixel if mmode else None,
-                mmode_horizontal_ms_per_pixel=mmode.horizontal_ms_per_pixel if mmode else None,
-                mmode_has_depth_from_dicom=mmode.has_depth_from_dicom() if mmode else False,
-                mmode_has_time_from_dicom=mmode.has_time_from_dicom() if mmode else False,
-                doppler_calibrated=doppler.is_complete() if doppler else False,
-                doppler_has_time_from_dicom=doppler.has_time_scale_from_dicom() if doppler else False,
-                doppler_has_velocity_from_dicom=doppler.has_velocity_scale_from_dicom() if doppler else False,
-                doppler_partial=doppler is not None and not doppler.is_complete(),
-            )
-            w._properties_cache[path] = snap
-        else:
-            snap = _replace(
-                cached,
-                depth_calibrated=state.effective_pixel_spacing is not None,
-                mmode_calibrated=mmode.is_complete() if mmode else False,
-                mmode_has_time_scale=mmode.has_time_scale() if mmode else False,
-                mmode_vertical_mm_per_pixel=mmode.vertical_mm_per_pixel if mmode else None,
-                mmode_horizontal_ms_per_pixel=mmode.horizontal_ms_per_pixel if mmode else None,
-                mmode_has_depth_from_dicom=mmode.has_depth_from_dicom() if mmode else False,
-                mmode_has_time_from_dicom=mmode.has_time_from_dicom() if mmode else False,
-                doppler_calibrated=doppler.is_complete() if doppler else False,
-                doppler_has_time_from_dicom=doppler.has_time_scale_from_dicom() if doppler else False,
-                doppler_has_velocity_from_dicom=doppler.has_velocity_scale_from_dicom() if doppler else False,
-                doppler_partial=doppler is not None and not doppler.is_complete(),
-            )
-        panel.update_from_snapshot(snap, state=state)
-        # DICOM acquisition mode for Doppler display units (Э2); the
-        # manual override in the Measures menu wins over it.
-        w._viewer.doppler.set_dicom_mode(spectral_doppler_mode(snap))
-    except (FileNotFoundError, PermissionError, OSError):
+    if getattr(state.instance, "media_format", "dicom") != "dicom":
         panel.update_instance_info(
             modality=state.instance.modality,
             series_desc=state.instance.series_description,
@@ -90,6 +44,62 @@ def update_properties_panel(w: Any, state: ViewerState) -> None:
             media_format=state.instance.media_format,
         )
         w._viewer.doppler.set_dicom_mode(None)
+    else:
+        from echo_personal_tool.application.dicom_io import (
+            extract_properties_snapshot,
+            spectral_doppler_mode,
+        )
+
+        mmode = w._viewer.mmode.calibration_state
+        doppler = w._viewer.doppler.get_calibration_state()
+
+        try:
+            path = state.instance.path
+            cached = w._properties_cache.get(path)
+            if cached is None:
+                snap = extract_properties_snapshot(
+                    path,
+                    depth_ok=state.effective_pixel_spacing is not None,
+                    mmode_calibrated=mmode.is_complete() if mmode else False,
+                    mmode_has_time_scale=mmode.has_time_scale() if mmode else False,
+                    mmode_vertical_mm_per_pixel=mmode.vertical_mm_per_pixel if mmode else None,
+                    mmode_horizontal_ms_per_pixel=mmode.horizontal_ms_per_pixel if mmode else None,
+                    mmode_has_depth_from_dicom=mmode.has_depth_from_dicom() if mmode else False,
+                    mmode_has_time_from_dicom=mmode.has_time_from_dicom() if mmode else False,
+                    doppler_calibrated=doppler.is_complete() if doppler else False,
+                    doppler_has_time_from_dicom=doppler.has_time_scale_from_dicom() if doppler else False,
+                    doppler_has_velocity_from_dicom=doppler.has_velocity_scale_from_dicom() if doppler else False,
+                    doppler_partial=doppler is not None and not doppler.is_complete(),
+                )
+                w._properties_cache[path] = snap
+            else:
+                snap = _replace(
+                    cached,
+                    depth_calibrated=state.effective_pixel_spacing is not None,
+                    mmode_calibrated=mmode.is_complete() if mmode else False,
+                    mmode_has_time_scale=mmode.has_time_scale() if mmode else False,
+                    mmode_vertical_mm_per_pixel=mmode.vertical_mm_per_pixel if mmode else None,
+                    mmode_horizontal_ms_per_pixel=mmode.horizontal_ms_per_pixel if mmode else None,
+                    mmode_has_depth_from_dicom=mmode.has_depth_from_dicom() if mmode else False,
+                    mmode_has_time_from_dicom=mmode.has_time_from_dicom() if mmode else False,
+                    doppler_calibrated=doppler.is_complete() if doppler else False,
+                    doppler_has_time_from_dicom=doppler.has_time_scale_from_dicom() if doppler else False,
+                    doppler_has_velocity_from_dicom=doppler.has_velocity_scale_from_dicom() if doppler else False,
+                    doppler_partial=doppler is not None and not doppler.is_complete(),
+                )
+            panel.update_from_snapshot(snap, state=state)
+            # DICOM acquisition mode for Doppler display units (Э2); the
+            # manual override in the Measures menu wins over it.
+            w._viewer.doppler.set_dicom_mode(spectral_doppler_mode(snap))
+        except (FileNotFoundError, PermissionError, OSError):
+            panel.update_instance_info(
+                modality=state.instance.modality,
+                series_desc=state.instance.series_description,
+                frame_time_ms=state.instance.frame_time_ms,
+                number_of_frames=state.instance.number_of_frames,
+                media_format=state.instance.media_format,
+            )
+            w._viewer.doppler.set_dicom_mode(None)
 
     # Latest measurement
     if state.linear_measurements:

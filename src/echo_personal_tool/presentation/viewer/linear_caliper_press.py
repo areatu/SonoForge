@@ -36,6 +36,9 @@ def begin_linear_caliper(v: Any, label: str) -> bool:
     v._linear_caliper_start = None
     v._measurement_label.setText(tr("viewer.linear_caliper_click_start", label=label))
     v._sync_persistent_loupe()
+    refresh_cursor = getattr(v, "_apply_viewport_cursor", None)
+    if refresh_cursor is not None:
+        refresh_cursor()
     return True
 
 
@@ -63,6 +66,9 @@ def clear_linear_caliper(v: Any) -> None:
     v.mmode.reset_session_vertical_labels()
     v._measurement_label.setText(f"{v._current_caliper_label()}: —")
     v._sync_persistent_loupe()
+    refresh_cursor = getattr(v, "_apply_viewport_cursor", None)
+    if refresh_cursor is not None:
+        refresh_cursor()
     if not v._syncing_state:
         v._emit_stored_linear_measurements()
 

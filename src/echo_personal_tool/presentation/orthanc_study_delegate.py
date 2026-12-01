@@ -481,6 +481,9 @@ class OrthancRowDelegate(QStyledItemDelegate):
 
 def configure_pacs_tab_order(dlg: Any) -> None:
     """Wire reading-order keyboard Tab chain across PACS study browser controls (issue 484)."""
+    from PySide6.QtWidgets import QPushButton
+
+    max_btn = dlg.findChild(QPushButton, "maximizeButton")
     chain: tuple[QWidget, ...] = (
         dlg._search_edit,
         dlg._find_btn,
@@ -503,7 +506,108 @@ def configure_pacs_tab_order(dlg: Any) -> None:
         dlg._load_btn,
         dlg._save_disk_btn,
         dlg._cancel_btn,
+        *((max_btn,) if max_btn is not None else ()),
         dlg._close_btn,
     )
     for first, second in zip(chain, chain[1:]):
         dlg.setTabOrder(first, second)
+
+
+def render_study_details_banner(
+    study: StudyInfo,
+    *,
+    stats: Any = None,
+    enrichment: Any = None,
+    series: list[SeriesInfo] | tuple[SeriesInfo, ...] | None = None,
+    extra_demographics: tuple[str, ...] = (),
+) -> str:
+    """Render HTML study details banner for the PACS loader right pane."""
+    import html
+
+    from echo_personal_tool.application.localization import tr
+    from echo_personal_tool.domain.services.patient_display import format_study_details
+    from echo_personal_tool.domain.services.study_mode_classifier import MODE_ORDER
+
+    stress_text = ""
+    ste_text = ""
+    if enrichment is not None:
+        if getattr(enrichment, "is_stress", False):
+            stages = " / ".join(getattr(enrichment, "stress_stages", ()) or ())
+            views = " / ".join(getattr(enrichment, "stress_views", ()) or ())
+            if stages or views:
+                stress_text = tr("orthanc.tooltip_stress", stages=stages or "—", views=views or "—")
+            else:
+                stress_text = tr("orthanc.badge_stress")
+        if getattr(enrichment, "ste_candidate", False):
+            ste_text = tr("orthanc.badge_ste")
+
+    plain = format_study_details(
+        study,
+        stats=stats,
+        enrichment=enrichment,
+        series=series,
+        sex_labels={
+            "M": tr("orthanc.sex_male"),
+            "F": tr("orthanc.sex_female"),
+            "O": tr("orthanc.sex_other"),
+        },
+        age_year_forms=(
+            tr("orthanc.age_year_one"),
+            tr("orthanc.age_year_few"),
+            tr("orthanc.age_year_many"),
+        ),
+        dob_fmt=tr("orthanc.detail_dob", date="{date}"),
+        extra_demographics=extra_demographics,
+        no_description=tr("orthanc.no_description"),
+        series_badge_fmt=tr("orthanc.badge_series", count="{count}"),
+        instances_badge_fmt=tr("orthanc.badge_instances", count="{count}"),
+        mb_label=tr("orthanc.detail_mb"),
+        gb_label=tr("orthanc.detail_gb"),
+        receiving_label=tr("orthanc.badge_receiving"),
+        mode_order=tuple(MODE_ORDER),
+        stress_text=stress_text,
+        ste_text=ste_text,
+        uid_fmt=tr("orthanc.detail_uid", uid="{uid}"),
+    )
+    lines = plain.splitlines()
+    if not lines:
+        return ""
+    head = f"<b>{html.escape(lines[0])}</b>"
+    tail = "".join(f"<br>{html.escape(line)}" for line in lines[1:])
+    return head + tail
+
+
+def build_study_badges(study: StudyInfo, stats: Any = None, enrich: Any = None) -> tuple[Badge, ...]:
+    """Assemble metadata badges painted in the study tree row."""
+    from echo_personal_tool.application.localization import tr
+    from echo_personal_tool.domain.services.patient_display import format_size_mb
+    from echo_personal_tool.domain.services.study_mode_classifier import MODE_ORDER
+
+    badges: list[Badge] = []
+    modalities = (study.modalities_in_study or "").strip()
+    if modalities:
+        badges.append(Badge(modalities.replace(", ", "/"), "accent"))
+    if study.series_count:
+        badges.append(Badge(tr("orthanc.badge_series", count=study.series_count)))
+    if study.instances_count:
+        badges.append(Badge(tr("orthanc.badge_instances", count=study.instances_count)))
+    if stats is not None:
+        size = format_size_mb(stats.size_mb, mb=tr("orthanc.detail_mb"), gb=tr("orthanc.detail_gb"))
+        if size:
+            badges.append(Badge(f"≈ {size}"))
+        if stats.is_stable is False:
+            badges.append(Badge(tr("orthanc.badge_receiving"), "warning"))
+    accession = (study.accession_number or "").strip()
+    if accession:
+        badges.append(Badge(f"№ {accession}"))
+    if enrich is not None:
+        ordered_modes = [mode for mode in MODE_ORDER if mode in enrich.modes]
+        if ordered_modes:
+            badges.append(Badge("/".join(ordered_modes)))
+        if enrich.is_stress:
+            badges.append(Badge(tr("orthanc.badge_stress"), "warning"))
+        if enrich.ste_candidate:
+            badges.append(Badge(tr("orthanc.badge_ste"), "accent"))
+        if enrich.device_kind:
+            badges.append(Badge(enrich.device_kind))
+    return tuple(badges)

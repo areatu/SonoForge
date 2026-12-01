@@ -83,4 +83,6 @@ def on_instance_selected(w: Any, selected: object) -> None:
     # window at once, so Space immediately plays/pauses and Up/Down arrows
     # switch files without an extra click on the viewer.
     w.setFocus()
-    w.activateWindow()
+    is_active = getattr(w, "isActiveWindow", None)
+    if not (callable(is_active) and is_active() is True):
+        w.activateWindow()
