@@ -361,6 +361,7 @@ files = [
     "src/echo_personal_tool/presentation/window/__init__.py",
     "src/echo_personal_tool/presentation/window/keyboard.py",
     "src/echo_personal_tool/presentation/window/measure_action.py",
+    "src/echo_personal_tool/presentation/window/phase_timeline.py",
     "src/echo_personal_tool/presentation/window/preferences.py",
     "src/echo_personal_tool/presentation/window/properties_panel.py",
     "src/echo_personal_tool/presentation/window/speckle.py",
