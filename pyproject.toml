@@ -358,6 +358,9 @@ files = [
     "src/echo_personal_tool/presentation/viewer_column.py",
     "src/echo_personal_tool/presentation/viewer_contract.py",
     "src/echo_personal_tool/presentation/viewer_measurement_helpers.py",
+    "src/echo_personal_tool/presentation/window/__init__.py",
+    "src/echo_personal_tool/presentation/window/keyboard.py",
+    "src/echo_personal_tool/presentation/window/preferences.py",
 ]
 strict = true
 disallow_any_generics = false

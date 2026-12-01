@@ -58,7 +58,7 @@ from echo_personal_tool.application.tab_session import (
     TAB_ORIGIN_SERVER,
     TabSessionManager,
 )
-from echo_personal_tool.application.training_archive_runtime import complete_archive, confirm_archive
+from echo_personal_tool.application.training_archive_runtime import confirm_archive
 from echo_personal_tool.application.user_preferences import (
     SESSION_SOURCE_FOLDER,
     SESSION_SOURCE_SERVER,
@@ -67,25 +67,21 @@ from echo_personal_tool.application.user_preferences import (
 )
 from echo_personal_tool.domain.doppler_catalog import HEART_RATE_INTERVAL_LABEL
 from echo_personal_tool.domain.measurement_catalog import format_measurement as _fmt
-from echo_personal_tool.domain.models import Contour, InstanceMetadata, StudyMetadata
+from echo_personal_tool.domain.models import InstanceMetadata, StudyMetadata
 from echo_personal_tool.domain.models.multiview import PaneId, PlaybackMode
 from echo_personal_tool.domain.models.user import Permission
 from echo_personal_tool.domain.models.viewer_state import ViewerState
 from echo_personal_tool.domain.protocol_definitions import PROTOCOLS
 from echo_personal_tool.domain.services.measurement_results_formatter import (
-    chamber_volume_status_lines,
     format_results_overlay,
     format_results_overlay_html,
 )
 from echo_personal_tool.domain.services.phase_source import store_forced_phase_source
 from echo_personal_tool.keyboard_shortcuts import (
-    configure_shortcuts,
     event_matches_shortcut,
-    favorite_shortcut_index,
     install_qshortcuts,
     main_window_shortcuts,
     shortcut_label,
-    shortcuts_for_profile,
 )
 from echo_personal_tool.presentation.anonymization_filter import frame_masker
 from echo_personal_tool.presentation.auto_ef_dialog import launch_auto_ef
@@ -185,7 +181,10 @@ from echo_personal_tool.presentation.user_preferences_dialog import show_user_pr
 from echo_personal_tool.presentation.view_recognition_ui import ViewRecognitionUi
 from echo_personal_tool.presentation.viewer.compare_tools import start_hint
 from echo_personal_tool.presentation.viewer_column import ViewerColumn
-from echo_personal_tool.presentation.viewer_widget import ViewerWidget, spacing_for_points
+from echo_personal_tool.presentation.viewer_widget import ViewerWidget
+from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
+from echo_personal_tool.presentation.window.keyboard import handle_key_press
+from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
     RESIZE_ZONES,
@@ -199,7 +198,6 @@ from echo_personal_tool.presentation.window_chrome import (
     zone_to_cursor_shape,
     zone_to_qt_edges,
 )
-from echo_personal_tool.resources.bundled_fonts import ui_font
 from echo_personal_tool.ui.strain_window import StrainWindow
 
 logger = logging.getLogger(__name__)
@@ -3109,135 +3107,12 @@ class MainWindow(QMainWindow):
             self._applying_preferences = False
 
     def _apply_user_preferences_inner(self, preferences: UserPreferences) -> None:
-        # Presenter mode may overlay the projector preset: the caller's
-        # object is kept as the base, the effective copy is applied.
-        stored = preferences  # the object the settings dialog already persisted
-        preferences = self._presenter.intercept_preferences(preferences)
-        self._enforce_profile_preferences(preferences)
-        if not preferences.tabs_enabled and not self._close_extra_tabs_for_single_mode():
-            # The dialog persists before on_apply. Cancel/failure must restore
-            # both the runtime flag and QSettings, without undoing other settings.
-            stored.tabs_enabled = preferences.tabs_enabled = True
-            save_user_preferences(stored)
-        self._user_preferences = preferences
-        configure_shortcuts(preferences.shortcut_overrides_json)
-        self._apply_layout_preferences(preferences)
-        self._title_bar.set_tabs_visible(
-            self._profile_capabilities.tabs
-            and preferences.tabs_enabled
-            and (not self.isFullScreen() or not self._title_bar.isHidden())
+        apply_user_preferences_inner(
+            self,
+            preferences,
+            save_user_preferences=save_user_preferences,
+            apply_clinical_theme=apply_clinical_theme,
         )
-        start_page = getattr(self, "_start_page", None)
-        if start_page is not None:
-            start_page.set_measurement_persistence_enabled(preferences.measurement_persistence_enabled)
-            start_page.set_show_patient_data(preferences.start_page_show_patient_data)
-            start_page.set_continue_target(
-                preferences.last_session_source,
-                preferences.last_opened_folder,
-                date=preferences.last_session_date,
-                clip_count=preferences.last_session_clip_count,
-            )
-            start_page.set_ui_font_size(preferences.ui_font_size)
-        if not preferences.results_overlay_custom_position:
-            self._instance_overlay_positions.clear()
-            self._study_overlay_positions.clear()
-            self._last_overlay_position = None
-            self._current_overlay_study_uid = None
-        from echo_personal_tool.application.localization import set_language
-
-        set_language(preferences.language)
-        # Recompute captions after set_language so both frame anonymisation and
-        # live language changes update tab titles and close-button tooltips.
-        self._tab_coordinator.refresh_strip()
-        self._reload_ui_language()
-        app = QApplication.instance()
-        if app is not None:
-            app.setFont(ui_font(pixel_size=preferences.ui_font_size))
-        # A full theme pass rebuilds and re-polishes the whole shell (the Win10
-        # freeze after «Применить»); skip it when the three inputs did not change.
-        theme_key = (preferences.ui_font_size, preferences.theme_mode, preferences.accent_palette)
-        if theme_key != getattr(self, "_applied_theme_key", None):
-            self._applied_theme_key = theme_key
-            apply_clinical_theme(
-                font_size=preferences.ui_font_size,
-                theme=preferences.theme_mode,
-                accent_palette=preferences.accent_palette,
-            )
-        if start_page is not None:
-            start_page.set_theme(preferences.theme_mode)
-            start_page.set_language(preferences.language)
-            start_page.refresh_theme()
-        self._gallery.reload_text()
-        # Chrome sizes are font-derived (Э4): re-measure after a font change.
-        self._tool_panel.update_font_metrics()
-        for widget in (getattr(self, "_tool_row", None), getattr(self, "_tool_rail", None)):
-            if widget is not None:  # built on demand, may be off
-                widget.update_font_metrics()
-        self.report_coordinator.apply_preferences(preferences)
-        focus_header = getattr(self, "_focus_header", None)
-        if focus_header is not None:  # built on first entry into the focus view
-            focus_header.apply_theme()
-        focus_layer = getattr(self, "_focus_layer", None)
-        if focus_layer is not None:
-            focus_layer.apply_theme()
-        # Update window icon to match theme
-        from PySide6.QtGui import QIcon
-
-        from echo_personal_tool.presentation.dark_theme import get_logo_path
-
-        self.setWindowIcon(QIcon(str(get_logo_path())))
-        # Frame flags: only touch the native window when the preference actually
-        # changed. Calling setWindowFlags/show on every theme/font pass leaves
-        # ghost windows on X11/KDE (the multi-window cascade of 2026-10-25).
-        native_frame = bool(getattr(preferences, "native_window_frame", False))
-        last_native = getattr(self, "_last_native_frame_applied", None)
-        if last_native is None or last_native != native_frame:
-            self.apply_window_frame_mode(native_frame)
-            self._last_native_frame_applied = native_frame
-        if not self.is_native_window_frame():
-            # The chrome controller itself skips an install with the same
-            # (hwnd, dark, round_corners) — see Win32Chrome.install — so this
-            # call no longer runs SetWindowLong + SetWindowPos on every apply.
-            self._install_win32_chrome()
-        self._system_bar.reload_icons()
-        # The caption is font-derived (Э4): its height, the tabs inside it and
-        # the window controls are re-measured after every font/scale change.
-        self._title_bar.reload_icons()
-        self._title_bar.update_control_height()
-        # The tool buttons tint their glyphs and rebuild their stylesheet from the
-        # active theme (UI-2 PR-3, UA-14: a reload must not need a restart).
-        for widget in (self._tool_row, self._tool_rail):
-            if widget is not None:
-                widget.reload_icons()
-        self.apply_status_bar_tokens()
-        self._refresh_reference_window_theme()
-        self._viewer.refresh_hint_theme()
-        with QSignalBlocker(self._tool_panel.controls._magnetic_snap_check):
-            self._tool_panel.controls._magnetic_snap_check.setChecked(preferences.magnetic_snap_enabled)
-        self._tool_panel.set_auto_play(preferences.auto_play)
-        self._viewer.set_magnetic_snap_enabled(preferences.magnetic_snap_enabled)
-        self._viewer.set_area_tool_mode(preferences.area_tool_mode)
-        self._viewer.set_lv_contour_input(preferences.lv_contour_input)
-        self._viewer.set_atrial_contour_input(preferences.atrial_contour_input)
-        self._viewer.apply_user_preferences(preferences)
-        self._gallery.apply_scale(preferences.thumbnail_scale)
-        self._gallery.set_sort_mode(preferences.thumbnail_sort_mode)
-        self._controller.set_playback_speed_multiplier(preferences.playback_speed_multiplier)
-        self._tool_panel.set_dicom_inspector_visible(preferences.show_dicom_tag_inspector)
-        self._refresh_dicom_inspector()
-        self._apply_tool_button_gates(preferences)
-        self._tool_panel.rebuild_menu_with_preferences(preferences)
-        # the rebuild may have swapped the Measures tab in place — the
-        # card hooks and the remembered «Нормы» switch go to the new instance.
-        self._tool_panel.set_reference_sex_provider(self._row_reference_sex)
-        self._tool_panel.set_norms_visible(bool(getattr(preferences, "reference_norm_dots", False)))
-        self._apply_tool_panel_frame(preferences)
-        # Item 11: the header button always shows the stored study profile,
-        # including the first apply pass after a restart.
-        self._system_bar.set_study_profile(getattr(preferences, "study_profile", ""))
-        self._sync_results_overlay(self._controller.state_manager.snapshot)
-        self._sync_measurement_persistence(stored, preferences)
-        self._refresh_start_page_recents()
 
     def _apply_tool_button_gates(self, preferences: UserPreferences) -> None:
         """Hide the experimental buttons the settings keep off (item 5).
@@ -6225,131 +6100,7 @@ class MainWindow(QMainWindow):
             self._show_status(f"Load a frame first or cancel the active tool ({shortcut_label('cancel_tool')})")
 
     def _on_contour_completed(self, contour: object) -> None:
-        if not isinstance(contour, Contour):
-            return
-        complete_archive(self._controller, self._viewer.contours())
-        chamber = contour.chamber.upper()
-        if chamber not in {"LV", "LA", "RA", "RV", "AREA", "VOL"}:
-            return
-        extra_lines: tuple[str, ...] = ()
-        if chamber in {"AREA", "VOL"}:
-            if self._viewer._comparison_state.kind in {"area", "ar_jet_area"}:
-                self._viewer._handle_area_compare_contour(contour)
-                self._sync_results_overlay(self._controller.state_manager.snapshot)
-                return
-            if self._viewer._comparison_state.kind == "stenosis_area":
-                self._viewer._handle_stenosis_area_contour(contour)
-                self._sync_results_overlay(self._controller.state_manager.snapshot)
-                return
-            spacing, calibrated = spacing_for_points(self._viewer.current_state(), contour.points)
-            from echo_personal_tool.domain.services.planimeter_formatter import (
-                format_planimeter_overlay_line,
-            )
-
-            line = format_planimeter_overlay_line(
-                contour,
-                spacing,
-                spacing_calibrated=calibrated,
-            )
-            if line:
-                self._show_status(tr("status.ready_done", line=line))
-            self._viewer._refresh_frame_overlays()
-            self._sync_results_overlay(self._controller.state_manager.snapshot)
-            return
-        if not contour.is_open_arc:
-            return
-
-        if chamber == "LV" and contour.phase.upper() == "ED":
-            mode = "mbs" if contour.source in {"model", "ai"} else "manual"
-            view = contour.view.upper()
-            es_action = MeasurementAction.MBS_SIMPSON if mode == "mbs" else MeasurementAction.MANUAL_SIMPSON
-            self._tool_panel.measure.highlight_action(es_action, view=view, phase="ES")
-            view_label = "4C" if view == "A4C" else "2C"
-            es_name = "ESV Auto" if mode == "mbs" else "LVEF Simpson ESV"
-            extra_lines = (tr("status.press_es", es_name=es_name, view_label=view_label),)
-            status = tr("status.press_es", es_name=es_name, view_label=view_label)
-            # Same chain for the volumes: after the ED contour the next click on
-            # the systolic frame starts the ES contour, so «КДО · 4-кам.» and
-            # «КСО · 4-кам.» live next to each other in Quick/Favorites (ТЗ п. 2).
-            if not self._viewer.is_protocol_active():
-                self._viewer.arm_next_contour(
-                    chamber="LV",
-                    view=view,
-                    phase="ES",
-                    model=mode == "mbs",
-                )
-                status = tr(
-                    "status.next_click_es",
-                    es_name=es_name,
-                    view_label=view_label,
-                )
-                extra_lines = (status,)
-            if self._controller.state_manager.snapshot.effective_pixel_spacing is None:
-                status += tr("status.lv_no_pixel_spacing", calibration_key=shortcut_label("calibration_toggle"))
-            self._show_status(status)
-        elif chamber == "LV" and contour.phase.upper() == "ES":
-            self._tool_panel.measure.clear_action_highlight()
-        elif chamber == "LA" and contour.phase.upper() == "ES":
-            if self._lav_bi_active and contour.view.upper() == "A4C":
-                self._tool_panel.measure.highlight_action(MeasurementAction.LAV_BI)
-                extra_lines = (
-                    *extra_lines,
-                    tr("status.lavbi_go_2c"),
-                )
-            elif contour.view.upper() == "A2C":
-                self._lav_bi_active = False
-                self._tool_panel.measure.clear_action_highlight()
-
-            spacing, spacing_calibrated = spacing_for_points(self._viewer.current_state(), contour.points)
-            from echo_personal_tool.domain.calculations.lvef_simpson import format_contour_overlay
-
-            line = format_contour_overlay(
-                contour,
-                spacing,
-                spacing_calibrated=spacing_calibrated,
-                finish_key=shortcut_label("finish_tool"),
-            )
-            self._show_status(line)
-            snapshot = self._controller.state_manager.snapshot.measurement_snapshot
-            if snapshot is not None:
-                extra_lines = (
-                    *extra_lines,
-                    *chamber_volume_status_lines(snapshot, chamber="LA", view=contour.view),
-                )
-        elif chamber == "RA" and contour.phase.upper() == "ES":
-            spacing, spacing_calibrated = spacing_for_points(self._viewer.current_state(), contour.points)
-            from echo_personal_tool.domain.calculations.lvef_simpson import format_contour_overlay
-
-            line = format_contour_overlay(
-                contour, spacing, spacing_calibrated=spacing_calibrated, finish_key=shortcut_label("finish_tool")
-            )
-            self._show_status(line)
-            snapshot = self._controller.state_manager.snapshot.measurement_snapshot
-            if snapshot is not None:
-                extra_lines = (
-                    *extra_lines,
-                    *chamber_volume_status_lines(snapshot, chamber="RA", view=contour.view),
-                )
-        elif chamber == "RV":
-            spacing, spacing_calibrated = spacing_for_points(self._viewer.current_state(), contour.points)
-            from echo_personal_tool.domain.calculations.rv_fac import format_rv_area_overlay_line
-
-            line = format_rv_area_overlay_line(contour, spacing, spacing_calibrated=spacing_calibrated)
-            self._show_status(line)
-            phase = contour.phase.upper()
-            if phase == "ED":
-                self._rv_fac_awaiting_es = True
-                self._tool_panel.measure.highlight_action(MeasurementAction.RV_FAC)
-                extra_lines = (*extra_lines, tr("status.press_fac"))
-            elif phase == "ES":
-                self._rv_fac_awaiting_es = False
-                self._tool_panel.measure.clear_action_highlight()
-                overlay_snap = self._controller.compute_overlay_snapshot(self._controller.state_manager.snapshot)
-                if overlay_snap is not None and overlay_snap.rv_fac_percent is not None:
-                    extra_lines = (*extra_lines, f"FAC: {_fmt('rv.fac', overlay_snap.rv_fac_percent, '%')} %")
-
-        self._viewer._refresh_frame_overlays(extra_lines=extra_lines)
-        self._sync_results_overlay(self._controller.state_manager.snapshot)
+        on_contour_completed(self, contour)
 
     def _on_rv_basal(self) -> None:
         if self._viewer.start_linear_caliper_for("RV basal"):
@@ -6476,150 +6227,4 @@ class MainWindow(QMainWindow):
     )
 
     def _handle_key_press(self, event: QKeyEvent) -> bool:
-        v = self._active_viewer or self._viewer
-        if v.is_label_picker_visible() and v.handle_label_picker_key(event):
-            return True
-        if self._multiview_enabled():
-            active_shortcut_ids = {shortcut.id for shortcut in shortcuts_for_profile(self._profile_name)}
-            if any(
-                shortcut_id in active_shortcut_ids and event_matches_shortcut(event, shortcut_id)
-                for shortcut_id in self._MULTIVIEW_BLOCKED_SHORTCUTS
-            ) and self._multiview_tool_blocked("hotkey"):
-                event.accept()
-                return True
-        elif (
-            self._tool_panel.is_v2
-            and not event.isAutoRepeat()
-            and (favorite_index := favorite_shortcut_index(event)) is not None
-            and self._tool_panel.activate_favorite(favorite_index)
-        ):
-            # The favourites' visible 1–9 badges must work while the user is
-            # focused on the image, not only after tabbing into the panel.
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "panel_search") and not event.isAutoRepeat():
-            if getattr(self._tool_panel, "is_v2", False):
-                self._focus_panel_search()
-                event.accept()
-                return True
-        if event_matches_shortcut(event, "play_pause", exact_modifiers=False):
-            if self._controller.state_manager.snapshot.decode_in_progress:
-                event.accept()
-                return True
-            if self._multiview_enabled():
-                # Space drives shared playback in sync modes and the active
-                # pane's own playback in independent mode (spec §5.3).
-                self._multiview.toggle_play(self._multiview.session.active_pane)
-            else:
-                self._controller.toggle_playback()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "caliper"):
-            v.toggle_linear_caliper()
-            self._sync_tool_button_active()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "calibration_toggle"):
-            # One implementation for the key and the button (D-09 TP).
-            self._toggle_calibration_tool()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "calibration_clear"):
-            self._controller.clear_manual_calibration()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "cycle_caliper_label"):
-            v.cycle_caliper_label()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "manual_contour"):
-            if v.start_contour():
-                self._show_hint("Manual contour: click MA septal, lateral, then arc")
-            else:
-                self._show_status("Load a frame first (or finish the active contour)")
-            self._sync_tool_button_active()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "model_contour"):
-            if v.doppler.get_tool_mode() != "none":
-                v.doppler.set_tool_mode("peak")
-                self._show_hint(f"Doppler peak ({shortcut_label('model_contour')})")
-            elif v.start_model_contour():
-                self._show_hint("MBS-lite: click MA septal, lateral, then apex")
-            else:
-                self._show_status("Load a frame first (or finish the active contour)")
-            self._sync_tool_button_active()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "doppler_interval"):
-            self._start_doppler_interval_tool()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "vti_trace"):
-            if self._ensure_doppler_ready(require_time=True):
-                self._on_doppler_trace_tool("VTI")
-            self._sync_tool_button_active()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "refine_contour"):
-            self._refine_active_contour()
-            event.accept()
-            return True
-        if self._profile_capabilities.ai_segmentation and event_matches_shortcut(event, "auto_segment"):
-            self._request_auto_segment_shortcut()
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "finish_tool", exact_modifiers=False):
-            trace_active = v.doppler.get_tool_mode() == "trace"
-            if trace_active and v.doppler.finish_trace():
-                self._sync_tool_button_active()
-                event.accept()
-                return True
-            if v.finish_contour():
-                self._sync_tool_button_active()
-                event.accept()
-                return True
-        if (
-            event_matches_shortcut(event, "delete_selection", exact_modifiers=False)
-            and event.key() == Qt.Key.Key_Backspace
-            and v.rollback_freehand_segment()
-        ):
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "delete_selection", exact_modifiers=False):
-            if v._delete_selected_caliper():
-                self._show_status(tr("status.caliper_deleted"))
-                event.accept()
-                return True
-            if v.delete_contour_for_current_phase():
-                self._controller.on_contours_changed(v.contours())
-                self._show_status(tr("status.contour_deleted"))
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "cancel_tool", exact_modifiers=False):
-            self._cancel_active_tool()
-            self._sync_tool_button_active()
-            event.accept()
-            return True
-        # Ghost overlay keys (temporal fusion).
-        if event_matches_shortcut(event, "ghost_toggle"):
-            mode = v.toggle_ghost_mode()
-            self._show_hint(f"Ghost: {mode}")
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "ghost_neighbor"):
-            v.set_ghost_mode("neighbor")
-            self._show_hint("Ghost: neighbor")
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "ghost_previous", exact_modifiers=False):
-            v.cycle_neighbor_ghost(-1)
-            self._show_hint(f"Ghost: neighbor {v.ghost_mode}")
-            event.accept()
-            return True
-        if event_matches_shortcut(event, "ghost_next", exact_modifiers=False):
-            v.cycle_neighbor_ghost(1)
-            self._show_hint(f"Ghost: neighbor {v.ghost_mode}")
-            event.accept()
-            return True
-        return False
+        return handle_key_press(self, event)
