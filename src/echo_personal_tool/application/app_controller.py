@@ -35,7 +35,11 @@ from echo_personal_tool.application.composition import (
     segmenter_for_view,
     services_of,
 )
-from echo_personal_tool.application.contour_calibration import contour_spacing_resolver, express_contours_on_grid
+from echo_personal_tool.application.controller.contours_changed import on_contours_changed
+from echo_personal_tool.application.controller.gold_annotation import save_gold_annotation
+from echo_personal_tool.application.controller.measurement_snapshot import build_measurement_snapshot
+from echo_personal_tool.application.controller.overlay_snapshot import compute_overlay_snapshot
+from echo_personal_tool.application.controller.recompute_measurements import recompute_measurements
 from echo_personal_tool.application.decode_gate import DecodeGate, DecodePriority, cancel_request
 from echo_personal_tool.application.frame_access import FrameAccess
 from echo_personal_tool.application.fusion_delivery import (
@@ -46,13 +50,11 @@ from echo_personal_tool.application.fusion_delivery import (
     observe_publication_owners,
 )
 from echo_personal_tool.application.fusion_jobs import AssistTicket, FusionTicket, finalize_fused_contour
-from echo_personal_tool.application.localization import get_language
 from echo_personal_tool.application.segmentation_delivery import connect_segmentation
 from echo_personal_tool.application.state_manager import StateManager
 from echo_personal_tool.application.study_measurement_session import (
     StudyMeasurementData,
     contours_for_instance,
-    report_measurement_sources,
 )
 from echo_personal_tool.application.tab_clinical_memory import TabClinicalMemory, adopt_loaded_bsa
 from echo_personal_tool.application.thumbnail_queue_coordinator import ThumbnailQueueCoordinator
@@ -66,21 +68,10 @@ from echo_personal_tool.application.workers.onnx_worker import OnnxWorker
 from echo_personal_tool.application.workers.scan_worker import ScanWorker
 from echo_personal_tool.application.workers.thumbnail_loader_worker import ThumbnailLoaderWorker
 from echo_personal_tool.application.workers.video_decode_worker import VideoDecodeWorker
-from echo_personal_tool.domain.calculations.body_surface import compute_indexed_measurements, resolve_bsa_basis
-from echo_personal_tool.domain.calculations.chamber_simpson import calculate_chamber
-from echo_personal_tool.domain.calculations.doppler_metrics import compute
-from echo_personal_tool.domain.calculations.la_area_length import (
-    from_measurements as la_from_measurements,
-)
 from echo_personal_tool.domain.calculations.lvef_simpson import (
     _contour_arc_span_px,
-    calculate,
     explain_lv_auto_reject_reason,
 )
-from echo_personal_tool.domain.calculations.lvm import from_linear_measurements as lvm_from_linear
-from echo_personal_tool.domain.calculations.rv_fac import from_rv_contours
-from echo_personal_tool.domain.calculations.rwt import from_linear_measurements as rwt_from_linear
-from echo_personal_tool.domain.calculations.teichholz import from_linear_measurements
 from echo_personal_tool.domain.calculators.engine import evaluate as evaluate_calculators
 from echo_personal_tool.domain.calculators.models import SOURCE_DICOM, CalculationsSnapshot
 from echo_personal_tool.domain.doppler_catalog import flow_site_from_trace_label
@@ -98,7 +89,6 @@ from echo_personal_tool.domain.models.doppler import DopplerMeasurementDTO
 from echo_personal_tool.domain.models.doppler_roi import DopplerCalibrationState
 from echo_personal_tool.domain.models.frame_panels import MmodeCalibrationState
 from echo_personal_tool.domain.models.measurements import DopplerResults, LvefResult, MeasurementSnapshot
-from echo_personal_tool.domain.models.report_repeat import ReportRepeat
 from echo_personal_tool.domain.models.result_provenance import BsaBasis, BsaRecordStatus
 from echo_personal_tool.domain.models.speckle import SpeckleConfig, StrainResult
 from echo_personal_tool.domain.models.ste_analysis import (
@@ -115,10 +105,8 @@ from echo_personal_tool.domain.services.auto_depth_calibration import (
 )
 from echo_personal_tool.domain.services.bsa_provenance import evaluate_bsa_record_status
 from echo_personal_tool.domain.services.contour_geometry import apex_point
-from echo_personal_tool.domain.services.diastology_workflow import diastology_for_snapshot
 from echo_personal_tool.domain.services.doppler_freshness import DopplerBasis
 from echo_personal_tool.domain.services.lv_temporal_fusion import compute_window
-from echo_personal_tool.domain.services.planimeter_formatter import planimeter_results_from_contours
 from echo_personal_tool.domain.services.provenance_notes import (
     evaluate_derived_record_status,
     evaluate_doppler_record_status,
@@ -1097,102 +1085,12 @@ class AppController(QObject):
 
     def save_gold_annotation(self, *, phase: str, frame_index: int, chamber: str = "LV") -> None:
         """Save the accepted contour on the given frame as gold annotation."""
-        from echo_personal_tool.domain.services.gold_store import (
-            gold_filename,
-            make_gold_frame,
-            make_gold_study,
-            merge_frame_into_gold,
-            rebuild_manifest_from_gold_dir,
-            save_gold,
-            try_load_gold,
-        )
-
-        chamber = chamber.upper()
-        if chamber == "LA":
-            if phase != "ES":
-                self.status_message.emit(tr("app.gold_la_requires_es_a4c"))
-                return
-
-        snapshot = self._state_manager.snapshot
-        instance = snapshot.instance
-        if instance is None or instance.media_format != "dicom":
-            return
-
-        import os
-
-        from echo_personal_tool.infrastructure.user_preferences import _read_bool, _settings_store
-
-        store = _settings_store()
-        gold_enabled = _read_bool(store.value("gold_annotation_enabled"), False)
-        if not gold_enabled and os.environ.get("ECHO_GOLD_EXPORT", "") != "1":
-            return
-
-        gold_path_str = str(store.value("gold_dataset_path", ""))
-        if not gold_path_str:
-            gold_path_str = os.environ.get("ECHO_GOLD_PATH", "")
-        gold_root = Path(gold_path_str)
-        if not gold_root.is_dir():
-            self.status_message.emit(tr("app.gold_path_invalid"))
-            return
-
-        study_uid = self._resolve_study_uid(instance)
-        gold_dir = gold_root / "gold"
-        gold_path = gold_dir / gold_filename(study_uid, chamber)
-
-        # Find accepted contour on this frame matching chamber
-        contour = None
-        for c in snapshot.contours:
-            if not self._gold_contour_matches(c, chamber=chamber, phase=phase, frame_index=frame_index):
-                continue
-            contour = c
-            break
-        if contour is None:
-            self.status_message.emit(tr("app.gold_no_contour", phase=phase, chamber=chamber))
-            return
-        if chamber == "LA" and contour.view != "A4C":
-            self.status_message.emit(tr("app.gold_la_requires_es_a4c"))
-            return
-        if contour.mitral_annulus is None:
-            self.status_message.emit(tr("app.gold_no_annulus", chamber=chamber))
-            return
-
-        pixel_spacing = snapshot.effective_pixel_spacing
-        ps_mm = list(pixel_spacing) if pixel_spacing else [0.0, 0.0]
-        source = "ai_corrected" if contour.source == "ai" else "manual"
-
-        frame_data = make_gold_frame(
-            frame_index=frame_index,
+        return save_gold_annotation(
+            self,
             phase=phase,
+            frame_index=frame_index,
             chamber=chamber,
-            points=[list(p) for p in contour.points],
-            mitral_annulus=[list(contour.mitral_annulus[0]), list(contour.mitral_annulus[1])],
-            apex_landmark=list(contour.apex_landmark) if contour.apex_landmark else None,
-            source=source,
-            annotator="",
-            view="A4C",
-            sop_instance_uid=instance.sop_instance_uid,
-            instance_path=str(instance.path),
         )
-
-        existing = try_load_gold(gold_path)
-        if existing is not None:
-            merged = merge_frame_into_gold(existing, frame_data)
-        else:
-            merged = make_gold_study(
-                study_id=study_uid,
-                instance_path=str(instance.path),
-                pixel_spacing_mm=ps_mm,
-                chamber=chamber,
-                sop_instance_uid=instance.sop_instance_uid,
-            )
-            merged = merge_frame_into_gold(merged, frame_data)
-
-        gold_path.parent.mkdir(parents=True, exist_ok=True)
-        save_gold(gold_path, merged)
-
-        rebuild_manifest_from_gold_dir(gold_root)
-
-        self.status_message.emit(tr("app.gold_saved", phase=phase, frame=frame_index + 1, path=str(gold_path)))
 
     @staticmethod
     def _gold_contour_matches(
@@ -1463,58 +1361,7 @@ class AppController(QObject):
         )
 
     def on_contours_changed(self, contours: object) -> None:
-        if self._study_switching:
-            return
-        if not isinstance(contours, list) or not all(isinstance(contour, Contour) for contour in contours):
-            raise TypeError("Expected a list of Contour objects")
-
-        instance = self._current_instance or self._state_manager.snapshot.instance
-        if instance is None:
-            return
-        tagged: list[Contour] = []
-        for contour in contours:
-            if contour.frame_index is None:
-                contour = dataclasses.replace(contour, frame_index=self._state_manager.snapshot.current_frame_index)
-            if contour.sop_instance_uid != instance.sop_instance_uid:
-                tagged.append(dataclasses.replace(contour, sop_instance_uid=instance.sop_instance_uid))
-            else:
-                tagged.append(contour)
-        contour_tuple = tuple(tagged)
-        training_archive_runtime.observe_archive(
-            self, contour_tuple, self._current_frame_pixels, self._loaded_frame_index, self._resolve_study_uid()
-        )
-        self._state_manager.set_contours(contour_tuple, emit=False)
-        segmentation_jobs_of(self).observe_state(
-            self._state_manager.snapshot,
-            self._current_instance,
-            self._resolve_study_uid,
-            self._study_load_generation,
-            self._loaded_frame_index,
-        )
-        # emit=False bypasses _on_state_changed, so the fusion and assist owners are
-        # observed here too: a contour edit mid-run/while pending revokes publication.
-        observe_publication_owners(self, self._state_manager.snapshot)
-        study_uid = self._resolve_study_uid()
-        # The viewer reports every contour of the clip it shows, so for that
-        # clip the report is authoritative: a planimeter polygon it no longer
-        # lists was deleted and must not resurface on the next visit.
-        self._measurement_session.merge_contours(
-            study_uid,
-            contour_tuple,
-            authoritative_instance_uid=instance.sop_instance_uid,
-        )
-        active_state = self._state_manager.snapshot
-        spacing = active_state.effective_pixel_spacing or (1.0, 1.0)
-        session = self._measurement_session.get(study_uid)
-        self._measurement_session.merge_simpson_areas(
-            study_uid,
-            contour_tuple,
-            spacing,
-            calibration_for=contour_spacing_resolver(
-                active_state, session, self._instance_metadata, self.measurement_persistence.sources
-            ),
-        )
-        self._recompute_measurements()
+        return on_contours_changed(self, contours)
 
     def on_linear_measurements_changed(self, measurements: object) -> None:
         if self._study_switching:
@@ -1830,65 +1677,7 @@ class AppController(QObject):
         return active.series_uid
 
     def compute_overlay_snapshot(self, state: ViewerState) -> MeasurementSnapshot | None:
-        """Recompute metrics from study-wide measurements (for on-image overlay)."""
-        instance = state.instance
-        if instance is None:
-            return None
-        study_uid = self._resolve_study_uid(instance)
-        session = self._measurement_session.get(study_uid)
-        logger.debug(
-            "compute_overlay: uid=%s session_linear=%d",
-            instance.sop_instance_uid,
-            len(session.linear_measurements),
-        )
-        frame_index = state.current_frame_index
-        display_dto = self._measurement_session.get_doppler_for_instance(
-            study_uid,
-            instance.sop_instance_uid,
-        )
-        if display_dto is None:
-            display_dto = self._measurement_session.get_doppler_for_instance_frame(
-                study_uid,
-                instance.sop_instance_uid,
-                frame_index,
-            )
-        if display_dto is None and instance.number_of_frames <= 1:
-            display_dto = self._measurement_session.get_doppler_for_instance(
-                study_uid,
-                instance.sop_instance_uid,
-            )
-        study_dto = session.all_doppler_dto
-        # Filter contours to current instance so volumes use the correct pixel spacing.
-        # Fall back to study-wide contours when the current instance has none.
-        instance_uid = instance.sop_instance_uid
-        instance_contours = tuple(c for c in session.contours if c.sop_instance_uid == instance_uid)
-        contours = instance_contours
-        from echo_personal_tool.application.study_measurement_session import (
-            linear_measurements_for_instance,
-            vessel_measurements_for_instance,
-        )
-
-        instance_linear = linear_measurements_for_instance(
-            session.linear_measurements,
-            instance_uid,
-        )
-        instance_vessel = vessel_measurements_for_instance(
-            session.vessel_measurements,
-            instance_uid,
-        )
-        logger.debug(
-            "compute_overlay: filtered=%d",
-            len(instance_linear),
-        )
-        return self._build_measurement_snapshot(
-            contours=contours,
-            linear_measurements=instance_linear,
-            doppler_dto=study_dto,
-            display_doppler_dto=display_dto,
-            state=state,
-            session=session,
-            vessel_measurements=instance_vessel,
-        )
+        return compute_overlay_snapshot(self, state)
 
     def compute_study_snapshot(self, *, report_choices: Mapping[str, str] | None = None) -> MeasurementSnapshot | None:
         """All clips of the study. For a report, resolve repeats before deriving any values."""
@@ -1956,45 +1745,7 @@ class AppController(QObject):
         return self._projection_timer.isActive()
 
     def _recompute_measurements(self) -> None:
-        state = self._state_manager.snapshot
-        study_uid = self._resolve_study_uid()
-        session = self._measurement_session.get(study_uid)
-        display_doppler_dto = self._current_doppler_dto(session)
-        study_dto = session.all_doppler_dto
-        # Filter linear measurements to current instance only
-        instance_uid = state.instance.sop_instance_uid if state.instance else ""
-        from echo_personal_tool.application.study_measurement_session import (
-            linear_measurements_for_instance,
-            vessel_measurements_for_instance,
-        )
-
-        instance_linear = linear_measurements_for_instance(
-            session.linear_measurements,
-            instance_uid,
-        )
-        instance_vessel = vessel_measurements_for_instance(
-            session.vessel_measurements,
-            instance_uid,
-        )
-        logger.debug(
-            "_recompute: uid=%s session_total=%d filtered=%d",
-            instance_uid,
-            len(session.linear_measurements),
-            len(instance_linear),
-        )
-        snapshot = self._build_measurement_snapshot(
-            contours=session.contours,
-            linear_measurements=instance_linear,
-            doppler_dto=study_dto,
-            display_doppler_dto=display_doppler_dto,
-            state=state,
-            session=session,
-            vessel_measurements=instance_vessel,
-        )
-        self._state_manager.set_measurement_snapshot(snapshot, emit=False)
-        self._state_manager.set_linear_measurements(instance_linear, emit=False)
-        self._state_manager.emit_state()
-        self._schedule_study_projection_changed()
+        return recompute_measurements(self)
 
     def _build_measurement_snapshot(
         self,
@@ -2008,133 +1759,16 @@ class AppController(QObject):
         vessel_measurements: tuple[VesselMeasurement, ...] = (),
         report_choices: Mapping[str, str] | None = None,
     ) -> MeasurementSnapshot:
-        doppler = compute(doppler_dto) if doppler_dto is not None else None
-        display_doppler = compute(display_doppler_dto) if display_doppler_dto is not None else None
-        pixel_spacing, spacing_calibrated = self._resolve_pixel_spacing(
-            state,
-            session.manual_pixel_spacing,
-        )
-
-        spacing_for_contour = contour_spacing_resolver(
-            state, session, self._instance_metadata, self.measurement_persistence.sources
-        )
-        contours = express_contours_on_grid(contours, pixel_spacing, spacing_for_contour)
-        repeats: tuple[ReportRepeat, ...] = ()
-        if report_choices is not None:
-            session, repeats = report_measurement_sources(
-                dataclasses.replace(session, contours=contours), report_choices, pixel_spacing, spacing_calibrated
-            )
-            contours, linear_measurements, vessel_measurements = (
-                session.contours,
-                session.linear_measurements,
-                session.vessel_measurements,
-            )
-        lvef = calculate(contours, pixel_spacing)
-        if report_choices is None and lvef is not None and lvef.method != "simpson_biplan":
-            # Simpson Biplane combines LV 4C (one file) with LV 2C (another file).
-            # Contours from the whole study let BP volumes appear on the overlay even
-            # when the current instance holds only a single view.
-            lv_study_contours = tuple(c for c in session.contours if c.chamber.upper() == "LV")
-            study_lvef = calculate(
-                express_contours_on_grid(lv_study_contours, pixel_spacing, spacing_for_contour), pixel_spacing
-            )
-            if study_lvef is not None and study_lvef.method == "simpson_biplan":
-                lvef = dataclasses.replace(
-                    lvef,
-                    edv_bi_ml=study_lvef.edv_bi_ml,
-                    esv_bi_ml=study_lvef.esv_bi_ml,
-                )
-        # Millimetres on a caliper are evidence even when the 2D spacing is ambiguous.
-        linear_ok = spacing_calibrated or any(m.millimeter_length is not None for m in linear_measurements)
-        teichholz = from_linear_measurements(linear_measurements, spacing_calibrated=linear_ok)
-        la_simpson = calculate_chamber(contours, "LA", pixel_spacing)
-        ra_simpson = calculate_chamber(contours, "RA", pixel_spacing)
-        rv_simpson = calculate_chamber(contours, "RV", pixel_spacing)
-        la_volume = la_from_measurements(contours, linear_measurements, pixel_spacing if spacing_calibrated else None)
-        lvm_g = lvm_from_linear(linear_measurements, spacing_calibrated=linear_ok)
-        rwt = rwt_from_linear(linear_measurements)
-        rv_fac_percent = from_rv_contours(contours, pixel_spacing) if spacing_calibrated else None
-        planimeter = planimeter_results_from_contours(
-            contours,
-            pixel_spacing,
-            spacing_calibrated=spacing_calibrated,
-        )
-        base_snapshot = MeasurementSnapshot(
-            doppler=doppler,
-            lvef=lvef,
-            teichholz=teichholz,
-            la_volume=la_volume,
-            la_simpson=la_simpson,
-            ra_simpson=ra_simpson,
-            rv_simpson=rv_simpson,
-            lvm_g=lvm_g,
-            rwt=rwt,
-            rv_fac_percent=rv_fac_percent,
+        return build_measurement_snapshot(
+            self,
+            contours=contours,
             linear_measurements=linear_measurements,
-            spacing_calibrated=spacing_calibrated,
-            unreviewed_contours=sum(1 for c in contours if c.review_pending),
-            height_cm=session.height_cm,
-            weight_kg=session.weight_kg,
-            planimeter=planimeter,
+            doppler_dto=doppler_dto,
+            display_doppler_dto=display_doppler_dto,
+            state=state,
+            session=session,
             vessel_measurements=vessel_measurements,
-        )
-        # One BSA for the whole study: a typed value wins over Du Bois for the
-        # indexed panel exactly as for every calculator output, report and PDF.
-        manual_bsa = self._calculator_inputs.manual(self._resolve_study_uid(state.instance)).get("bsa")
-        bsa_basis = resolve_bsa_basis(
-            height_cm=session.height_cm,
-            weight_kg=session.weight_kg,
-            manual_bsa_m2=manual_bsa,
-        )
-        indexed = compute_indexed_measurements(
-            base_snapshot,
-            height_cm=session.height_cm,
-            weight_kg=session.weight_kg,
-            manual_bsa_m2=manual_bsa,
-        )
-        bsa_record_status = self._bsa_record_status(session, bsa_basis)
-        # per-family freshness (Simpson/Doppler/derived)
-        simpson_current = self._current_simpson_basis(session, pixel_spacing, lvef)
-        simpson_record_status = self._simpson_record_status(session, simpson_current)
-        doppler_current = self._current_doppler_basis(session)
-        doppler_record_status = self._doppler_record_status(session, doppler_current)
-        # Turnkey diastology (plan А.10): fields + criteria + honest gaps even
-        # when the grade itself is insufficient (no LAVi, few criteria).
-        diastology, diastology_grade = diastology_for_snapshot(
-            doppler, indexed=indexed, la_simpson=la_simpson, language=get_language()
-        )
-        calculations = self._compute_calculations(doppler, session, state, indexed=indexed)
-        derived_record_status = self._derived_record_status(session, calculations)
-        return MeasurementSnapshot(
-            doppler=doppler,
-            display_doppler=display_doppler,
-            report_repeats=repeats,
-            lvef=lvef,
-            teichholz=teichholz,
-            la_volume=la_volume,
-            la_simpson=la_simpson,
-            ra_simpson=ra_simpson,
-            rv_simpson=rv_simpson,
-            lvm_g=lvm_g,
-            rwt=rwt,
-            rv_fac_percent=rv_fac_percent,
-            diastology_grade=diastology_grade,
-            diastology=diastology,
-            linear_measurements=linear_measurements,
-            spacing_calibrated=spacing_calibrated,
-            unreviewed_contours=sum(1 for c in contours if c.review_pending),
-            height_cm=session.height_cm,
-            weight_kg=session.weight_kg,
-            indexed=indexed,
-            planimeter=planimeter,
-            vessel_measurements=vessel_measurements,
-            strain=session.strain,
-            stress_echo=session.stress_echo,
-            calculations=calculations,
-            bsa_record_status=bsa_record_status,
-            simpson_record_status=simpson_record_status,
-            doppler_record_status=doppler_record_status,
-            derived_record_status=derived_record_status,
+            report_choices=report_choices,
         )
 
     def _bsa_record_status(self, session: StudyMeasurementData, current: BsaBasis) -> BsaRecordStatus | None:
