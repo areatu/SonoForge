@@ -103,6 +103,7 @@ from echo_personal_tool.presentation.orthanc_date_filter import (
 )
 from echo_personal_tool.presentation.orthanc_dialog.build_ui import build_ui
 from echo_personal_tool.presentation.orthanc_dialog.filter_row import build_filter_row
+from echo_personal_tool.presentation.orthanc_dialog.studies_loaded import on_studies_loaded
 from echo_personal_tool.presentation.orthanc_preview_loader import OrthancPreviewLoader
 from echo_personal_tool.presentation.orthanc_study_delegate import (
     ROLE_CHECKED,
@@ -1049,44 +1050,7 @@ class OrthancStudyDialog(QDialog):
 
     # ── study list ──────────────────────────────────────────────────
     def _on_studies_loaded(self, studies: list, error: str | None = None) -> None:
-        if not self._is_alive():
-            return
-        log.info("[DLG] _on_studies_loaded: count=%d failed=%s", len(studies), bool(error))
-        self._studies = list(studies or [])
-        self._studies_by_uid = {study.study_uid: study for study in self._studies}
-        self._series_cache.clear()
-        self._series_errors.clear()
-        self._series_loaded.clear()
-        self._study_stats.clear()
-        self._study_thumbnails.clear()
-        self._selection.clear()
-        self._study_states.clear()
-        self._prefetch_queue = [s.study_uid for s in self._studies if s.study_uid]
-        self._prefetching.clear()
-        self._current_study_uid = ""
-        self._history_patient = ""
-        self._render_patient_history("", [])
-        self._build_study_rows(self._studies)
-        # Re-apply the period: rows are rebuilt on every query, and an exact
-        # day (or a lookback window) must not silently show studies the user
-        # just filtered out.
-        self._apply_client_filters()
-        self._start_enrichment()
-        self._apply_preselected_study()
-        if error and not studies:
-            # Server unreachable / auth failure / DIMSE refused — surface the
-            # reason instead of showing an empty "Ready" list.
-            self._set_status(tr("orthanc.find_error", message=error[:200]))
-        elif error:
-            self._set_status(tr("orthanc.find_error", message=error[:200]))
-        elif not studies:
-            self._set_status(tr("orthanc.ready"))
-        else:
-            self._set_status(tr("orthanc.studies_found", count=len(self._studies)))
-        self._update_load_button()
-        self._update_empty_states()
-        self._update_selection_summary()
-        QTimer.singleShot(0, self._prefetch_visible_studies)
+        on_studies_loaded(self, studies, error)
 
     def _build_study_rows(self, studies: list) -> None:
         self._studies_list.blockSignals(True)
