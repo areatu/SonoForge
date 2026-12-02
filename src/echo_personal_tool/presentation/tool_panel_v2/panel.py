@@ -1778,33 +1778,11 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
         self._protocol_card.set_auto_advance(protocol_id, enabled)
 
     def radial_sectors(self, context: str) -> tuple[str, ...]:
-        """Tool ids of the radial menu for a viewer context (TP-6, §4.4).
+        """Tool ids of the radial menu for a viewer context (TP-6, §4.4)."""
+        from echo_personal_tool.domain.tool_panel_view import resolve_radial_sectors
 
-        The active profile's ``radial`` map wins; an unset context falls back
-        to :func:`default_radial`, so the wheel works before an editor exists.
-        Either way the study profile (item 11) drops what the examination does
-        not use.
-        """
-        from echo_personal_tool.domain.study_profiles import normalize_profile_id, study_profile
-        from echo_personal_tool.domain.tool_panel_view import (
-            PANEL_CONTEXT_VESSELS,
-            default_radial,
-            filter_tool_ids_for_profile,
-            normalize_panel_context,
-        )
-
-        normalized = normalize_panel_context(context)
-        layout_profile = self._layout_v3.profile()
-        configured = layout_profile.radial.get(normalized) if layout_profile is not None else None
-        sectors = tuple(configured) if configured else default_radial(normalized)
         study_profile_id = str(getattr(self._preferences, "study_profile", "") or "")
-        if not study_profile_id:
-            return sectors
-        return filter_tool_ids_for_profile(
-            sectors,
-            study_profile(normalize_profile_id(study_profile_id)),
-            applies=normalized != PANEL_CONTEXT_VESSELS,
-        )
+        return resolve_radial_sectors(self._layout_v3, context, study_profile_id)
 
     def set_tool_statuses(self, statuses: Iterable[Any]) -> None:
         """Apply provider states to the matching rows (§8.5).

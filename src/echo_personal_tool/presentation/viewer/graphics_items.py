@@ -47,12 +47,20 @@ class ContourViewBox(pg.ViewBox):
         v = self._viewer_widget
         if v is None:
             return True
+        doppler = getattr(v, "doppler", None)
+        mmode = getattr(v, "mmode", None)
+        doppler_active = (
+            bool(doppler.has_active_tool()) if doppler is not None and hasattr(doppler, "has_active_tool") else False
+        )
+        mmode_active = (
+            bool(mmode.has_active_tool()) if mmode is not None and hasattr(mmode, "has_active_tool") else False
+        )
         if (
-            getattr(v, "_caliper_mode_active", False)
-            or getattr(v, "_calibration_mode_active", False)
-            or getattr(v, "_contour_mode_active", False)
-            or v.doppler.any_tool_active()
-            or v.mmode.has_active_tool()
+            bool(getattr(v, "_linear_caliper_active", False))
+            or bool(getattr(v, "_calibration_active", False))
+            or bool(getattr(v, "_contour_mode_active", False))
+            or doppler_active
+            or mmode_active
         ):
             return False
         return True

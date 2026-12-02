@@ -27,6 +27,12 @@ from echo_personal_tool.application.localization import tr
 def begin_linear_caliper(v: Any, label: str) -> bool:
     if v._comparison_state.kind:
         v._comparison_state.reset()
+    clear_armed = getattr(v, "clear_armed_next", None)
+    if callable(clear_armed):
+        clear_armed()
+    set_hint = getattr(v, "set_hint", None)
+    if callable(set_hint):
+        set_hint("")
     v._clear_linear_caliper_graphics()
     v._clear_calibration_caliper()
     if v._current_frame is None:

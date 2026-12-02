@@ -105,6 +105,9 @@ class WindowTitleBar(CaptionDragMixin, QWidget):
         self._command_completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
         self._command_edit.setCompleter(self._command_completer)
         self._command_edit.installEventFilter(self)
+        # Top-bar inline search is hidden to avoid duplicating the tool-panel
+        # search; Ctrl+K opens CommandPalette directly.
+        self._command_edit.hide()
 
         self._user_button = QToolButton(self)
         self._user_button.setObjectName("activeUserButton")
@@ -144,7 +147,6 @@ class WindowTitleBar(CaptionDragMixin, QWidget):
         self._content_layout = layout
         self._content_index = layout.count()
         layout.addStretch(1)
-        layout.addWidget(self._command_edit, 0)
         layout.addWidget(self._user_button, 0)
         layout.addWidget(self._window_controls, 0)
 

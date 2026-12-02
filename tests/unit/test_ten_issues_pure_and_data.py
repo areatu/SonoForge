@@ -254,11 +254,11 @@ def test_issue_10_custom_and_deleted_labels_roundtrip_and_smoothing_and_anchor(t
     with pytest.raises(AnnotationError):
         update_shape_label(renamed, 0, "lv", "bad\nmultiline")
 
-    # 5-division smoothing: level 0 keeps exact vertices; levels 1..4 subdivide & smooth cleanly.
+    # 5-division smoothing: level 0 keeps exact vertices; levels 1..4 uniformly resample & smooth monotonically.
     square = ((0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8))
     assert smooth_closed_contour(square, 0) == square
     counts = [len(smooth_closed_contour(square, lvl)) for lvl in range(5)]
-    assert counts == [4, 8, 16, 32, 64]
+    assert counts == [4, 192, 192, 192, 192]
 
     # Crescent polygon (myocardial wall wrapping an inner cavity): anchor must lie INSIDE the crescent,
     # not inside the hollow cavity where vertex mean falls!

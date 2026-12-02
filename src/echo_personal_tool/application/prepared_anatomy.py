@@ -270,41 +270,96 @@ def save_annotation(annotation: Annotation, path: Path) -> None:
             os.unlink(temporary)
 
 
-def _laplacian_closed(points: list[tuple[float, float]], weight: float) -> list[tuple[float, float]]:
-    n = len(points)
-    return [
-        (
-            points[i][0] + weight * (0.5 * (points[(i - 1) % n][0] + points[(i + 1) % n][0]) - points[i][0]),
-            points[i][1] + weight * (0.5 * (points[(i - 1) % n][1] + points[(i + 1) % n][1]) - points[i][1]),
-        )
-        for i in range(n)
-    ]
+_SMOOTHING_SAMPLE_COUNT = 192
+_SMOOTHING_SIGMAS: dict[int, float] = {
+    1: 2.0,
+    2: 4.5,
+    3: 8.5,
+    4: 15.0,
+}
+
+
+def _signed_polygon_area_pts(pts: Sequence[tuple[float, float]]) -> float:
+    n = len(pts)
+    if n < 3:
+        return 0.0
+    total = 0.0
+    for i in range(n):
+        x0, y0 = pts[i]
+        x1, y1 = pts[(i + 1) % n]
+        total += x0 * y1 - x1 * y0
+    return 0.5 * total
 
 
 def smooth_closed_contour(
     points: Sequence[tuple[float, float]],
     level: int,
 ) -> tuple[tuple[float, float], ...]:
-    """Non-destructive closed-loop contour smoothing across 5 divisions (0..4)."""
+    """Non-destructive closed-loop contour smoothing across 5 divisions (0..4).
+
+    ``level == 0`` returns the exact original vertices untouched (zero smoothing).
+    ``level`` in ``1..4`` uniformly resamples the closed perimeter by arc length
+    and applies a periodic Gaussian kernel with monotonically increasing
+    ``sigma`` (strictly low-pass with zero passband overshoot, so higher levels
+    never introduce ripples or noise) while preserving enclosed area.
+    """
     clamped_level = max(0, min(MAX_SMOOTHING_LEVEL, int(level)))
     pts = [(float(x), float(y)) for x, y in points]
     if clamped_level == 0 or len(pts) < 3:
         return tuple(pts)
-    for _ in range(clamped_level):
-        if len(pts) > 256:
-            break
-        n = len(pts)
-        subdivided: list[tuple[float, float]] = []
-        for i in range(n):
-            x0, y0 = pts[i]
-            x1, y1 = pts[(i + 1) % n]
-            subdivided.append((0.75 * x0 + 0.25 * x1, 0.75 * y0 + 0.25 * y1))
-            subdivided.append((0.25 * x0 + 0.75 * x1, 0.25 * y0 + 0.75 * y1))
-        pts = subdivided
-    for _ in range(clamped_level * 2):
-        pts = _laplacian_closed(pts, 0.45)
-        pts = _laplacian_closed(pts, -0.47)
-    return tuple((min(1.0, max(0.0, x)), min(1.0, max(0.0, y))) for x, y in pts)
+    if len(pts) > 3 and math.hypot(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]) < 1e-9:
+        pts = pts[:-1]
+    if len(pts) < 3:
+        return tuple((float(x), float(y)) for x, y in points)
+
+    n = len(pts)
+    cum_arc = [0.0]
+    for i in range(n):
+        x0, y0 = pts[i]
+        x1, y1 = pts[(i + 1) % n]
+        cum_arc.append(cum_arc[-1] + math.hypot(x1 - x0, y1 - y0))
+    perimeter = cum_arc[-1]
+    if perimeter <= 1e-12:
+        return tuple(pts)
+
+    closed = [*pts, pts[0]]
+    sampled: list[tuple[float, float]] = []
+    seg_idx = 0
+    for k in range(_SMOOTHING_SAMPLE_COUNT):
+        target_s = (k * perimeter) / _SMOOTHING_SAMPLE_COUNT
+        while seg_idx + 1 < n and cum_arc[seg_idx + 1] < target_s:
+            seg_idx += 1
+        seg_len = cum_arc[seg_idx + 1] - cum_arc[seg_idx]
+        t = (target_s - cum_arc[seg_idx]) / seg_len if seg_len > 1e-12 else 0.0
+        x0, y0 = closed[seg_idx]
+        x1, y1 = closed[seg_idx + 1]
+        sampled.append((x0 + t * (x1 - x0), y0 + t * (y1 - y0)))
+
+    orig_area = abs(_signed_polygon_area_pts(sampled))
+    sigma = _SMOOTHING_SIGMAS[clamped_level]
+    radius = min(_SMOOTHING_SAMPLE_COUNT // 2, max(3, int(math.ceil(4.0 * sigma))))
+    weights = [math.exp(-0.5 * (offset / sigma) ** 2) for offset in range(-radius, radius + 1)]
+    weight_sum = sum(weights)
+    weights = [w / weight_sum for w in weights]
+
+    smoothed: list[tuple[float, float]] = []
+    for idx in range(_SMOOTHING_SAMPLE_COUNT):
+        sx = 0.0
+        sy = 0.0
+        for w, offset in zip(weights, range(-radius, radius + 1)):
+            px, py = sampled[(idx + offset) % _SMOOTHING_SAMPLE_COUNT]
+            sx += w * px
+            sy += w * py
+        smoothed.append((sx, sy))
+
+    smooth_area = abs(_signed_polygon_area_pts(smoothed))
+    if orig_area > 1e-12 and smooth_area > 1e-12 and smooth_area < orig_area:
+        scale = min(1.35, math.sqrt(orig_area / smooth_area))
+        cx = sum(x for x, _ in smoothed) / _SMOOTHING_SAMPLE_COUNT
+        cy = sum(y for _, y in smoothed) / _SMOOTHING_SAMPLE_COUNT
+        smoothed = [(cx + (x - cx) * scale, cy + (y - cy) * scale) for x, y in smoothed]
+
+    return tuple((min(1.0, max(0.0, x)), min(1.0, max(0.0, y))) for x, y in smoothed)
 
 
 def _point_in_polygon(px: float, py: float, poly: Sequence[tuple[float, float]]) -> bool:

@@ -179,7 +179,7 @@ def test_search_finds_pasp_in_the_doppler_context(qtbot) -> None:
 def test_search_that_matches_nothing_says_so(qtbot) -> None:
     panel = _make_panel(qtbot)
     v2 = panel.measure
-    v2._search.setText("сдла")
+    v2._search.setText("несуществующий-инструмент-xyz")
     assert v2._results.item(0).text() == "Ничего не найдено"
     assert v2._results.item(0).data(Qt.ItemDataRole.UserRole) is None
 
