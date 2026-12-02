@@ -36,6 +36,7 @@ from echo_personal_tool.application.composition import (
     services_of,
 )
 from echo_personal_tool.application.contour_calibration import contour_spacing_resolver, express_contours_on_grid
+from echo_personal_tool.application.controller.overlay_snapshot import compute_overlay_snapshot
 from echo_personal_tool.application.decode_gate import DecodeGate, DecodePriority, cancel_request
 from echo_personal_tool.application.frame_access import FrameAccess
 from echo_personal_tool.application.fusion_delivery import (
@@ -1830,65 +1831,7 @@ class AppController(QObject):
         return active.series_uid
 
     def compute_overlay_snapshot(self, state: ViewerState) -> MeasurementSnapshot | None:
-        """Recompute metrics from study-wide measurements (for on-image overlay)."""
-        instance = state.instance
-        if instance is None:
-            return None
-        study_uid = self._resolve_study_uid(instance)
-        session = self._measurement_session.get(study_uid)
-        logger.debug(
-            "compute_overlay: uid=%s session_linear=%d",
-            instance.sop_instance_uid,
-            len(session.linear_measurements),
-        )
-        frame_index = state.current_frame_index
-        display_dto = self._measurement_session.get_doppler_for_instance(
-            study_uid,
-            instance.sop_instance_uid,
-        )
-        if display_dto is None:
-            display_dto = self._measurement_session.get_doppler_for_instance_frame(
-                study_uid,
-                instance.sop_instance_uid,
-                frame_index,
-            )
-        if display_dto is None and instance.number_of_frames <= 1:
-            display_dto = self._measurement_session.get_doppler_for_instance(
-                study_uid,
-                instance.sop_instance_uid,
-            )
-        study_dto = session.all_doppler_dto
-        # Filter contours to current instance so volumes use the correct pixel spacing.
-        # Fall back to study-wide contours when the current instance has none.
-        instance_uid = instance.sop_instance_uid
-        instance_contours = tuple(c for c in session.contours if c.sop_instance_uid == instance_uid)
-        contours = instance_contours
-        from echo_personal_tool.application.study_measurement_session import (
-            linear_measurements_for_instance,
-            vessel_measurements_for_instance,
-        )
-
-        instance_linear = linear_measurements_for_instance(
-            session.linear_measurements,
-            instance_uid,
-        )
-        instance_vessel = vessel_measurements_for_instance(
-            session.vessel_measurements,
-            instance_uid,
-        )
-        logger.debug(
-            "compute_overlay: filtered=%d",
-            len(instance_linear),
-        )
-        return self._build_measurement_snapshot(
-            contours=contours,
-            linear_measurements=instance_linear,
-            doppler_dto=study_dto,
-            display_doppler_dto=display_dto,
-            state=state,
-            session=session,
-            vessel_measurements=instance_vessel,
-        )
+        return compute_overlay_snapshot(self, state)
 
     def compute_study_snapshot(self, *, report_choices: Mapping[str, str] | None = None) -> MeasurementSnapshot | None:
         """All clips of the study. For a report, resolve repeats before deriving any values."""
