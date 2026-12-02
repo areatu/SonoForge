@@ -45,7 +45,6 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QScrollArea,
-    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -71,7 +70,7 @@ from echo_personal_tool.domain.tool_panel_view import (
     resolve_layout_context,
     search_tools,
 )
-from echo_personal_tool.keyboard_shortcuts import favorite_shortcut_index, shortcut_label
+from echo_personal_tool.keyboard_shortcuts import favorite_shortcut_index
 from echo_personal_tool.presentation.theme.controls import (
     SPACE_LG,
     SPACE_MD,
@@ -89,12 +88,6 @@ from echo_personal_tool.presentation.tool_panel_v2.build_panel import (
     build_panel,
 )
 from echo_personal_tool.presentation.tool_panel_v2.chip import PanelChipButton
-from echo_personal_tool.presentation.tool_panel_v2.chip_reflow import (
-    FAVORITE_MAX_COLUMNS as _FAVORITE_MAX_COLUMNS,
-)
-from echo_personal_tool.presentation.tool_panel_v2.chip_reflow import (
-    QUICK_MAX_COLUMNS as _QUICK_MAX_COLUMNS,
-)
 from echo_personal_tool.presentation.tool_panel_v2.chip_reflow import (
     apply_chip_reflow,
     reflow_tool_rows,
@@ -121,8 +114,11 @@ from echo_personal_tool.presentation.tool_panel_v2.sections_builder import (
     clear_layout,
     rebuild_sections,
 )
+from echo_personal_tool.presentation.tool_panel_v2.tiles_builder import (
+    rebuild_favorite_tiles,
+    rebuild_quick_tiles,
+)
 from echo_personal_tool.presentation.tooltip_text import wrapped_tooltip
-from echo_personal_tool.presentation.ui_animations import HoverButtonMixin
 
 #: Preferred width 420 px, the 280–560 px splitter range (§4.2).
 #:
@@ -541,78 +537,10 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
         self._schedule_chip_reflow()
 
     def _rebuild_quick(self, view: PanelView, language: str) -> None:
-        _clear_layout(self._quick_grid)
-        if not view.quick:
-            self._quick_box.setVisible(False)
-            return
-        self._quick_box.setVisible(True)
-        for index, tool in enumerate(view.quick):
-            label = tool.label(language)
-            key = shortcut_label("caliper") if tool.id == "tool.caliper" else tool.default_key
-            display_text = self._tile_text(tool, language, key)
-            button = PanelChipButton(label.short, key, object_name="panelTileButton", parent=self._quick_box)
-            button.setMinimumWidth(0)
-            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            button.setProperty("_panel_full_text", display_text)
-            button.setToolTip(self._tooltip(tool, language))
-            button.setAccessibleName(f"{label.full} ({key})" if key else label.full)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _checked=False, tool_id=tool.id: self._on_quick_tile_clicked(tool_id))
-            HoverButtonMixin.install(button)
-            self._quick_grid.addWidget(button, index // _QUICK_MAX_COLUMNS, index % _QUICK_MAX_COLUMNS)
-            button.show()
-            self._quick_buttons.append(button)
-            self._quick_ids.append(tool.id)
-            self._tile_buttons[tool.id] = button
-            if self._edit_mode:
-                from echo_personal_tool.application.localization import tr
-
-                hint = tr("panel.edit_remove_quick")
-                button.setToolTip(hint)
-                button.setAccessibleName(hint)
+        rebuild_quick_tiles(self, view, language)
 
     def _rebuild_favorites(self, view: PanelView, language: str) -> None:
-        _clear_layout(self._favorites_grid)
-        if not view.favorites:
-            self._favorites_box.setVisible(False)
-            return
-        self._favorites_box.setVisible(True)
-        for index, tool in enumerate(view.favorites[:FAVORITES_COUNT]):
-            key = shortcut_label(f"favorite_{index + 1}")
-            label = tool.label(language)
-            display_text = f"{label.short} · {key}"
-            button = PanelChipButton(label.short, key, object_name="panelFavoriteButton", parent=self._favorites_box)
-            button.setIconSize(QSize(14, 14))
-            from echo_personal_tool.presentation.icon_loader import load_svg_icon
-
-            icon_name = {
-                "distance": "activity_caliper",
-                "area": "activity_area",
-                "volume": "activity_lv2d",
-                "trace": "show_chart",
-                "interval": "activity_doppler_interval",
-                "peak": "activity_auto_s",
-            }.get(str(tool.kind), "activity_caliper")
-            button.setIcon(load_svg_icon(icon_name))
-            button.setMinimumWidth(0)
-            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            button.setProperty("_panel_full_text", display_text)
-            button.setToolTip(self._tooltip(tool, language))
-            button.setAccessibleName(f"{label.full} ({key})" if key else label.full)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _checked=False, tool_id=tool.id: self._on_favorite_tile_clicked(tool_id))
-            HoverButtonMixin.install(button)
-            self._favorites_grid.addWidget(button, index // _FAVORITE_MAX_COLUMNS, index % _FAVORITE_MAX_COLUMNS)
-            button.show()
-            self._favorite_buttons.append(button)
-            self._favorite_ids.append(tool.id)
-            self._tile_buttons[tool.id] = button
-            if self._edit_mode:
-                from echo_personal_tool.application.localization import tr
-
-                hint = tr("panel.edit_remove_favorite")
-                button.setToolTip(hint)
-                button.setAccessibleName(hint)
+        rebuild_favorite_tiles(self, view, language)
 
     def _rebuild_hidden_line(self, view: PanelView) -> None:
         from echo_personal_tool.application.localization import tr
@@ -1475,14 +1403,12 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
         self._search.selectAll()
 
     def sizeHint(self):  # noqa: N802
-        from PySide6.QtCore import QSize
 
         preferred, _minimum, _maximum = panel_widths(self.font().pixelSize())
         hint = super().sizeHint()
         return hint.expandedTo(self.minimumSizeHint()).expandedTo(QSize(preferred, 640))
 
     def minimumSizeHint(self):  # noqa: N802
-        from PySide6.QtCore import QSize
 
         _preferred, minimum, _maximum = panel_widths(self.font().pixelSize())
         return super().minimumSizeHint().expandedTo(QSize(minimum, 320))
