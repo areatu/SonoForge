@@ -3,8 +3,6 @@
   "origin_issue": 476,
   "python_version": "3.11",
   "total_files": 69,
-  "total_errors": 703,
-  "total_files": 68,
   "total_errors": 701,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
