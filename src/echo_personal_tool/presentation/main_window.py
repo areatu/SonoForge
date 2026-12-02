@@ -594,14 +594,9 @@ class MainWindow(QMainWindow):
         self._viewer.installEventFilter(self)
         for _ef in (self._viewer._graphics, self._viewer._view):
             _ef.installEventFilter(self)
-        from echo_personal_tool.presentation.radial_menu import RadialMenuController
+        from echo_personal_tool.presentation.radial_menu_settings_dialog import build_window_radial_controller
 
-        self._radial = RadialMenuController(
-            sectors=self._radial_sector_labels,
-            on_tool=self._on_radial_tool,
-            on_more=self._on_radial_more,
-            parent=self,
-        )
+        self._radial = build_window_radial_controller(self)
         self._viewer.radial_controller = self._radial
 
         status = QStatusBar()
@@ -3987,12 +3982,10 @@ class MainWindow(QMainWindow):
     # ── Radial menu (TP-6, spec §4.4) ──────────────────────────────
 
     def _radial_context(self) -> str:
-        """The explicit vessel override, otherwise the acquisition context."""
-        if self._tool_panel.is_v2 and self._tool_panel.measure.context() == "vessels":
-            return "vessels"
-        if self._mmode_active:
-            return "m"
-        return "doppler" if self._viewer.doppler.is_context() else "2d"
+        """Resolve the radial-menu mode (``2d``, ``m``, ``doppler``, ``us``, or ``vessels``)."""
+        from echo_personal_tool.presentation.radial_menu_settings_dialog import resolve_window_radial_context
+
+        return resolve_window_radial_context(self)
 
     def _radial_sector_labels(self) -> tuple[tuple[str, str], ...]:
         """``(tool_id, caption)`` for the wheel, in profile/fallback order."""
@@ -4016,7 +4009,7 @@ class MainWindow(QMainWindow):
             measure.highlight_tool(tool_id)
 
     def _on_radial_more(self) -> None:
-        """«Ещё…», a jerk to a free sector, or a quick click: the legacy menu."""
+        """Quick right-click or unconfigured sector: open the legacy frame menu."""
         self._viewer._show_save_context_menu(None)
 
     @_prof
@@ -4073,7 +4066,10 @@ class MainWindow(QMainWindow):
         on_measure_action(self, action, view, phase, extra)
 
     def _on_spline_area_requested(self) -> None:
+        from echo_personal_tool.presentation.window.teichholz_es import cancel_conflicting_planar_tool
+
         self._tool_panel.measure.clear_action_highlight()
+        cancel_conflicting_planar_tool(self)
         if self._viewer.start_generic_area_contour():
             self._viewer.clear_frame_overlay()
             self._show_status(tr("status.area_tool"))
@@ -4081,7 +4077,10 @@ class MainWindow(QMainWindow):
             self._show_status("Load a frame first (or finish the active tool)")
 
     def _on_spline_volume_requested(self) -> None:
+        from echo_personal_tool.presentation.window.teichholz_es import cancel_conflicting_planar_tool
+
         self._tool_panel.measure.clear_action_highlight()
+        cancel_conflicting_planar_tool(self)
         if self._viewer.start_generic_volume_contour():
             self._viewer.clear_frame_overlay()
             self._show_status(tr("status.volume_tool"))
@@ -4183,7 +4182,8 @@ class MainWindow(QMainWindow):
 
     def _on_mmode_time_hr_from_menu(self) -> None:
         """Start horizontal time/HR caliper in the current viewer window (no anatomical M-mode panel)."""
-        self._viewer.mmode.try_apply_from_dicom_or_heuristic()
+        if not self._viewer.mmode.is_calibrated():
+            self._viewer.mmode.try_apply_from_dicom_or_heuristic()
 
         if not self._viewer.mmode.is_calibrated():
             self._viewer.mmode.start_panel_calibration()
@@ -4197,7 +4197,8 @@ class MainWindow(QMainWindow):
 
     def _start_mmode_frame_sequence_or_calibrate(self, labels: tuple[str, ...], *, ed: bool) -> None:
         """Apply Teichholz labels to the current M-mode frame instead of launching anatomic M-mode."""
-        self._viewer.mmode.try_apply_from_dicom_or_heuristic()
+        if not self._viewer.mmode.is_calibrated():
+            self._viewer.mmode.try_apply_from_dicom_or_heuristic()
         if not self._viewer.mmode.is_calibrated():
             if self._viewer.mmode.start_panel_calibration():
                 self._show_status(tr("status.mmode_calibration_start"))
@@ -4213,6 +4214,8 @@ class MainWindow(QMainWindow):
             self._viewer.append_frame_overlay(tr("status.lv_diastole_overlay"))
             self._show_status(tr("status.lv_diastole_sequence"))
         else:
+            self._viewer.clear_frame_overlay()
+            self._viewer.append_frame_overlay(tr("status.lv_systole_place"))
             self._show_status(tr("status.lv_systole_place"))
 
     def _on_teichholz_ed_from_menu(self) -> None:
@@ -4485,8 +4488,12 @@ class MainWindow(QMainWindow):
             self._show_status(tr("status.load_frame"))
 
     def _on_linear_caliper_sequence_completed(self) -> None:
+        from echo_personal_tool.presentation.window.teichholz_es import handle_mmode_lv_sequence_completed
+
         if self._viewer.last_caliper_sequence()[:1] == ("ORGAN-VOL-1",):
             self._show_status(tr("status.organ_volume_done"))
+            return
+        if handle_mmode_lv_sequence_completed(self, MeasurementAction.TEICHHOLZ_ES):
             return
         self._tool_panel.measure.highlight_action(MeasurementAction.LV2D_ES)
         # The diastole sequence is the first half of one measurement pair: the

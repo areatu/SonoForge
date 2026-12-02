@@ -84,9 +84,17 @@ def test_search_reaches_rvsp_synonym() -> None:
     assert match.matched_measurement == "rv.rvsp"
 
 
-def test_search_respects_the_context() -> None:
-    assert _search("сдла", "2d") == ()
-    assert all(match.tool.id != "tr.vmax" for match in _search("vmax", "2d"))
+def test_search_is_cross_mode_and_case_insensitive() -> None:
+    # Doppler tools can be found from 2D, and 2D Area can be found from Doppler/M/Vessels.
+    assert _search("сдла", "2d")[0].tool.id == "tr.vmax"
+    assert _search("СДЛА", "2d")[0].tool.id == "tr.vmax"
+    for q in ("площадь", "Площадь", "ПЛОЩАДЬ", "area", "AREA", "Area", "Gkjoflm", "gkjoflm"):
+        assert any(m.tool.id == "tool.area" for m in _search(q, "doppler")), q
+    # Same-label tools rank the active context's tool first.
+    assert _search("ЛЖ-диастола", "2d")[0].tool.id == "lv.linear_ed"
+    assert _search("ЛЖ-диастола", "m")[0].tool.id == "lv.linear_ed.m"
+    # Shifted EN-layout Russian keys («K:» -> «ЛЖ») work case-insensitively.
+    assert any(m.tool.id == "lv.linear_ed" for m in _search("K:", "2d"))
 
 
 def test_search_is_case_and_punctuation_insensitive() -> None:
@@ -262,8 +270,8 @@ def test_vessels_context_is_independent_of_spectral_mode(mode) -> None:
     assert _ids(view.quick) == ["tool.caliper", "tool.area", "vessel.stenosis_d", "vessel.stenosis_area"]
     assert all(tool_id in CATALOG for tool_id in default_favorites("vessels"))
     assert _search("Stenosis", "vessels")
-    assert {item.tool.id for item in _search("Stenosis", "vessels")} == {"vessel.stenosis_d", "vessel.stenosis_area"}
-    assert _search("lvedd", "vessels") == ()
+    assert {item.tool.id for item in _search("Stenosis", "vessels")} >= {"vessel.stenosis_d", "vessel.stenosis_area"}
+    assert _search("lvedd", "vessels")[0].tool.id == "lv.linear_ed"
     spectral = panel_view(default_layout(), "doppler", doppler_mode=mode)
     spectral_ids = {tool.id for section in spectral.sections for tool in section.items}
     assert {"tool.caliper", "tool.area", "vessel.stenosis_d", "vessel.stenosis_area"}.isdisjoint(spectral_ids)
