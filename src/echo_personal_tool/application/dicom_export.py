@@ -50,6 +50,10 @@ class DeidentificationOptions:
     clean_private_tags: bool = False
     pseudonym: str = "ANON"
     verify_pixels: bool = False
+    #: DICOM PS3.15 "dataset transfer" profile (forces both cleanups above).
+    dataset_transfer: bool = False
+    #: Per-export secret for regenerated UIDs; the export worker fills it in.
+    uid_salt: str = ""
 
 
 def clear_phi_mask_context_cache() -> None:
