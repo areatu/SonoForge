@@ -28,6 +28,8 @@
 
 ## Unreleased
 
+- `feat(ml)`: #418 — вариант B «модель едет к данным»: headless-прогон авто-ФВ и авто-вида по папке DICOM, отчёты только из агрегатов, `ef_validation` считает отказы и пишет копию без путей. ([полностью](changelog.d/013-feat-ml-model-to-data-418.md))
+- `feat(security)`: профиль экспорта DICOM «для передачи в датасет» по PS3.15 (Basic Profile + Retain Patient Characteristics, новые UID на экспорт, `PatientIdentityRemoved = YES`). ([полностью](changelog.d/012-feat-security-ps315-dataset-profile.md))
 - `feat(ml)`: `SAX` слит с `PSAX`, `TEE` выведен из Auto-view (словари, диалоги, адаптер опубликованной модели, пресеты обучения). ([полностью](changelog.d/011-feat-ml-retire-sax-tee.md))
 - `feat(ml)`: контракт и целостность ONNX (граф + `.onnx.data`), ошибка границы в мм рядом с Dice, контрольная ФВ по контурам эксперта, явные ограничения в отчётах. ([полностью](changelog.d/010-feat-ml-quality-contracts.md))
 - `feat(ml)`: одна точка подтверждения контура — три раздельных стока: Training archive, Auto-view, Gold. ([полностью](changelog.d/009-feat-ml-confirmed-fanout.md))
