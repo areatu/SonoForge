@@ -39,6 +39,7 @@ from echo_personal_tool.application.controller.contours_changed import on_contou
 from echo_personal_tool.application.controller.gold_annotation import save_gold_annotation
 from echo_personal_tool.application.controller.measurement_snapshot import build_measurement_snapshot
 from echo_personal_tool.application.controller.overlay_snapshot import compute_overlay_snapshot
+from echo_personal_tool.application.controller.recompute_measurements import recompute_measurements
 from echo_personal_tool.application.decode_gate import DecodeGate, DecodePriority, cancel_request
 from echo_personal_tool.application.frame_access import FrameAccess
 from echo_personal_tool.application.fusion_delivery import (
@@ -1744,45 +1745,7 @@ class AppController(QObject):
         return self._projection_timer.isActive()
 
     def _recompute_measurements(self) -> None:
-        state = self._state_manager.snapshot
-        study_uid = self._resolve_study_uid()
-        session = self._measurement_session.get(study_uid)
-        display_doppler_dto = self._current_doppler_dto(session)
-        study_dto = session.all_doppler_dto
-        # Filter linear measurements to current instance only
-        instance_uid = state.instance.sop_instance_uid if state.instance else ""
-        from echo_personal_tool.application.study_measurement_session import (
-            linear_measurements_for_instance,
-            vessel_measurements_for_instance,
-        )
-
-        instance_linear = linear_measurements_for_instance(
-            session.linear_measurements,
-            instance_uid,
-        )
-        instance_vessel = vessel_measurements_for_instance(
-            session.vessel_measurements,
-            instance_uid,
-        )
-        logger.debug(
-            "_recompute: uid=%s session_total=%d filtered=%d",
-            instance_uid,
-            len(session.linear_measurements),
-            len(instance_linear),
-        )
-        snapshot = self._build_measurement_snapshot(
-            contours=session.contours,
-            linear_measurements=instance_linear,
-            doppler_dto=study_dto,
-            display_doppler_dto=display_doppler_dto,
-            state=state,
-            session=session,
-            vessel_measurements=instance_vessel,
-        )
-        self._state_manager.set_measurement_snapshot(snapshot, emit=False)
-        self._state_manager.set_linear_measurements(instance_linear, emit=False)
-        self._state_manager.emit_state()
-        self._schedule_study_projection_changed()
+        return recompute_measurements(self)
 
     def _build_measurement_snapshot(
         self,
