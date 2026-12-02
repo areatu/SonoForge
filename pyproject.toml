@@ -256,6 +256,7 @@ files = [
     "src/echo_personal_tool/presentation/orthanc_dialog/enrichment_filter.py",
     "src/echo_personal_tool/presentation/orthanc_dialog/export_plan.py",
     "src/echo_personal_tool/presentation/orthanc_dialog/filter_row.py",
+    "src/echo_personal_tool/presentation/orthanc_dialog/patient_history.py",
     "src/echo_personal_tool/presentation/orthanc_dialog/studies_loaded.py",
     "src/echo_personal_tool/presentation/orthanc_preview_loader.py",
     "src/echo_personal_tool/presentation/pacs_title_bar.py",

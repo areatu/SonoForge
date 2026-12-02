@@ -154,6 +154,15 @@ from echo_personal_tool.presentation.orthanc_dialog.enrichment_filter import (
 )
 from echo_personal_tool.presentation.orthanc_dialog.export_plan import plan_session_export
 from echo_personal_tool.presentation.orthanc_dialog.filter_row import build_filter_row
+from echo_personal_tool.presentation.orthanc_dialog.patient_history import (
+    clear_history_chips,
+    find_study_item,
+    make_history_chip,
+    on_history_chip_clicked,
+    on_patient_history_loaded,
+    render_patient_history,
+    request_patient_history,
+)
 from echo_personal_tool.presentation.orthanc_dialog.studies_loaded import on_studies_loaded
 from echo_personal_tool.presentation.orthanc_preview_loader import OrthancPreviewLoader
 from echo_personal_tool.presentation.orthanc_study_delegate import (
@@ -180,10 +189,6 @@ _CANCEL_FORCE_CLOSE_MS = 30_000
 # log in full, while the label and the error box get a bounded slice.
 _STATUS_TEXT_LIMIT = 240
 _DIALOG_TEXT_LIMIT = 400
-#: How many prior studies of the same patient the strip shows at most.
-_HISTORY_LIMIT = 6
-#: Per-patient cache of prior studies fetched in this dialog session.
-_HISTORY_CACHE_LIMIT = 12
 _STATUS_LABEL_MAX_WIDTH = 720
 _SEARCH_DEBOUNCE_MS = 400
 _PREVIEW_TARGET = QSize(160, 120)
@@ -1720,110 +1725,31 @@ class OrthancStudyDialog(QDialog):
 
     # ── patient history (prior studies of the same patient) ─────────
     def _request_patient_history(self, study: StudyInfo) -> None:
-        """Fetch the other studies of this patient (one query per patient)."""
-        patient_id = (study.patient_id or "").strip()
-        self._history_patient = patient_id
-        if not patient_id:
-            self._render_patient_history("", [])
-            return
-        cached = self._history_cache.get(patient_id)
-        if cached is not None:
-            self._render_patient_history(patient_id, cached)
-            return
-        if patient_id in self._history_in_flight:
-            return
-        self._history_in_flight.add(patient_id)
-
-        def _query() -> list:
-            if self._query_service is not None:
-                return self._query_service.query_studies(patient_id=patient_id)
-            return self._client.query_studies(patient_id=patient_id)
-
-        signals = _StudyQuerySignals()
-        signals.finished.connect(
-            lambda studies, error, pid=patient_id: self._on_patient_history_loaded(pid, studies, error)
+        request_patient_history(
+            self,
+            study,
+            signals_cls=_StudyQuerySignals,
+            worker_cls=_StudyQueryWorker,
+            thread_pool_cls=QThreadPool,
         )
-        worker = _StudyQueryWorker(_query, signals)
-        self._active_workers.append((worker, signals))
-        QThreadPool.globalInstance().start(worker)
 
     def _on_patient_history_loaded(self, patient_id: str, studies: object, error: str | None) -> None:
-        self._history_in_flight.discard(patient_id)
-        if not self._is_alive():
-            return
-        if error:
-            log.debug("[DLG] patient history query failed: %s", error)
-        # A server that ignores the PatientID filter must not leak other
-        # patients into the strip.
-        others = [
-            study
-            for study in (studies or [])
-            if isinstance(study, StudyInfo) and study.study_uid and (study.patient_id or "") == patient_id
-        ]
-        others.sort(key=lambda s: (s.study_date or "", s.study_time or ""), reverse=True)
-        self._history_cache[patient_id] = others[:_HISTORY_CACHE_LIMIT]
-        if patient_id == self._history_patient:
-            self._render_patient_history(patient_id, self._history_cache[patient_id])
+        on_patient_history_loaded(self, patient_id, studies, error)
 
     def _render_patient_history(self, patient_id: str, studies: list[StudyInfo]) -> None:
-        self._clear_history_chips()
-        if not patient_id:
-            self._history_panel.hide()
-            return
-        others = [s for s in studies if s.study_uid != self._current_study_uid]
-        if not others:
-            self._history_panel.hide()
-            return
-        self._history_label.setText(tr("orthanc.history_label", count=str(len(others))))
-        for study in others[:_HISTORY_LIMIT]:
-            self._history_chips_layout.addWidget(self._make_history_chip(study))
-        self._history_panel.show()
+        render_patient_history(self, patient_id, studies)
 
     def _make_history_chip(self, study: StudyInfo) -> QPushButton:
-        from echo_personal_tool.domain.services.patient_display import format_dicom_date
-
-        date_text = format_dicom_date(study.study_date) or study.study_date or "—"
-        description = (study.study_description or "").strip()
-        label = f"{date_text} · {description[:18]}" if description else date_text
-        chip = QPushButton(label)
-        chip.setObjectName("historyChip")
-        chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        chip.setToolTip(tr("orthanc.history_chip_tooltip"))
-        chip.clicked.connect(lambda _checked=False, uid=study.study_uid: self._on_history_chip_clicked(uid))
-        return chip
+        return make_history_chip(self, study)
 
     def _clear_history_chips(self) -> None:
-        while self._history_chips_layout.count():
-            item = self._history_chips_layout.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
+        clear_history_chips(self)
 
     def _on_history_chip_clicked(self, study_uid: str) -> None:
-        """Tick a prior study for download and reveal it when it is listed."""
-        study = next(
-            (s for s in self._history_cache.get(self._history_patient, []) if s.study_uid == study_uid),
-            None,
-        )
-        item = self._find_study_item(study_uid)
-        if study is None and item is None:
-            return  # never invent a selection out of a stale chip
-        if item is not None:
-            self._studies_list.setCurrentItem(item)
-            self._studies_list.scrollToItem(item)
-        self._set_study_selected(study_uid, True)
-        if study is not None:
-            from echo_personal_tool.domain.services.patient_display import format_dicom_date
-
-            date_text = format_dicom_date(study.study_date) or study.study_date or "—"
-            self._set_status(tr("orthanc.history_marked", date=date_text))
+        on_history_chip_clicked(self, study_uid)
 
     def _find_study_item(self, study_uid: str) -> QTreeWidgetItem | None:
-        for index in range(self._studies_list.topLevelItemCount()):
-            item = self._studies_list.topLevelItem(index)
-            if item.data(0, ROLE_UID) == study_uid:
-                return item
-        return None
+        return find_study_item(self, study_uid, role_uid=ROLE_UID)
 
     # ── download orchestration (unchanged semantics) ────────────────
     def _ensure_selection_ready(self, action: str) -> bool:
