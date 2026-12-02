@@ -28,8 +28,8 @@
 
 ## Unreleased
 
-- `feat(ml)`: #418 — вариант B «модель едет к данным»: headless-прогон авто-ФВ и авто-вида по папке DICOM, отчёты только из агрегатов, `ef_validation` считает отказы и пишет копию без путей. ([полностью](changelog.d/013-feat-ml-model-to-data-418.md))
-- `feat(security)`: профиль экспорта DICOM «для передачи в датасет» по PS3.15 (Basic Profile + Retain Patient Characteristics, новые UID на экспорт, `PatientIdentityRemoved = YES`). ([полностью](changelog.d/012-feat-security-ps315-dataset-profile.md))
+- `feat(ml)`: #418 — вариант B «модель едет к данным»: headless-прогон авто-ФВ и авто-вида по папке DICOM, отчёты только из агрегатов, `ef_validation` считает отказы и пишет копию без путей. ([полностью](changelog.d/015-feat-ml-model-to-data-418.md))
+- `feat(security)`: профиль экспорта DICOM «для передачи в датасет» по PS3.15 (Basic Profile + Retain Patient Characteristics, новые UID на экспорт, `PatientIdentityRemoved = YES`). ([полностью](changelog.d/014-feat-security-ps315-dataset-profile.md))
 - `fix(ui)`: исправлены двойной клик и сглаживание контуров в «Демонстрационной анатомии», сквозной регистронезависимый поиск инструментов, радиальное меню с настройкой «Ещё…» (`2D`, `M`, `Doppler`, `УЗИ`) и автопереход «ЛЖ-диастола» → «КСР ЛЖ» в М-режиме. ([полностью](changelog.d/013-fix-ui-workflow-radial-mmode.md))
 - `fix(ui)`: исправлены 10 замечаний по калиперу, калибровке Samsung RS85 и `.mp4`, блоку «Рост · Вес · ППТ», счётчику недавних исследований, PACS, диалогу папок, Win10-рамке и учебному режиму анатомии. ([полностью](changelog.d/012-fix-ui-clinical-qa.md))
 - `feat(ml)`: `SAX` слит с `PSAX`, `TEE` выведен из Auto-view (словари, диалоги, адаптер опубликованной модели, пресеты обучения). ([полностью](changelog.d/011-feat-ml-retire-sax-tee.md))
