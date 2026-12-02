@@ -169,6 +169,7 @@ from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
 from echo_personal_tool.presentation.window.loaded_studies import on_loaded_studies
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
+from echo_personal_tool.presentation.window.mmode_line import on_mmode_line_completed
 from echo_personal_tool.presentation.window.persistence_sync import sync_measurement_persistence
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
@@ -2937,36 +2938,7 @@ class MainWindow(QMainWindow):
                 self._mmode_widget.on_new_column(column)
 
     def _on_mmode_line_completed(self, start: object, end: object) -> None:
-        if self._mmode_widget is not None and isinstance(start, tuple) and isinstance(end, tuple):
-            cached_frames = self._controller.frame_access.frames()
-            if cached_frames:
-                self._mmode_widget.recalculate_from_frames(cached_frames, start, end, mask=self._viewer.mask_phi)
-            # Apply calibration to M-mode depth axis
-            # Priority: M-mode specific calibration > B-mode pixel spacing > fallback
-            depth_mm = 0.0
-            mmode_cal = self._viewer.mmode.calibration_state if hasattr(self._viewer, "mmode") else None
-            if mmode_cal is not None and mmode_cal.is_complete():
-                depth_mm = self._mmode_widget._num_samples * mmode_cal.vertical_mm_per_pixel
-            else:
-                state = self._controller.state_manager.snapshot
-                spacing = state.effective_pixel_spacing
-                if spacing is None:
-                    spacing = (0.1, 0.1)
-                row_spacing_mm, col_spacing_mm = spacing[0], spacing[1]
-                # Use Euclidean distance along scan line with proper pixel spacing
-                dx = abs(float(end[0]) - float(start[0]))
-                dy = abs(float(end[1]) - float(start[1]))
-                depth_mm = ((dx * col_spacing_mm) ** 2 + (dy * row_spacing_mm) ** 2) ** 0.5
-            if depth_mm > 0:
-                self._mmode_widget.set_depth_range_mm(depth_mm)
-            state = self._controller.state_manager.snapshot
-            if (
-                state.instance is not None
-                and state.instance.frame_time_ms is not None
-                and state.instance.frame_time_ms > 0
-            ):
-                self._mmode_widget.set_time_calibration_ms_per_pixel(state.instance.frame_time_ms)
-            self._show_status(tr("status.mmode_line_placed"))
+        on_mmode_line_completed(self, start, end)
 
     def _on_teichholz_ed_complete(self, measurements) -> None:
         on_teichholz_ed_complete(self, measurements)
