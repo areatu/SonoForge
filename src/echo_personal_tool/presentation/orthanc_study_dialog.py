@@ -85,7 +85,6 @@ from echo_personal_tool.domain.models.orthanc import (
 )
 from echo_personal_tool.domain.ports import DicomWebClient, QuerySource
 from echo_personal_tool.domain.services.patient_display import (
-    format_patient_age,
     format_person_name,
     format_relative_day,
     format_size_mb,
@@ -95,13 +94,24 @@ from echo_personal_tool.keyboard_shortcuts import (
     event_matches_shortcut,
     install_qshortcuts,
 )
-from echo_personal_tool.presentation.display_formats import format_patient_height_cm
 from echo_personal_tool.presentation.orthanc_date_filter import (
     OrthancPeriodFilter,
     build_date_picker_qss,
     build_period_block,
 )
 from echo_personal_tool.presentation.orthanc_dialog.build_ui import build_ui
+from echo_personal_tool.presentation.orthanc_dialog.demographics import (
+    format_age_as as _format_age_as,
+)
+from echo_personal_tool.presentation.orthanc_dialog.demographics import (
+    format_size_cm as _format_size_cm,
+)
+from echo_personal_tool.presentation.orthanc_dialog.demographics import (
+    format_study_demographics,
+)
+from echo_personal_tool.presentation.orthanc_dialog.demographics import (
+    format_weight_kg as _format_weight_kg,
+)
 from echo_personal_tool.presentation.orthanc_dialog.filter_row import build_filter_row
 from echo_personal_tool.presentation.orthanc_dialog.studies_loaded import on_studies_loaded
 from echo_personal_tool.presentation.orthanc_preview_loader import OrthancPreviewLoader
@@ -145,39 +155,6 @@ _TODAY_KEY = "orthanc.date_today"
 _YESTERDAY_KEY = "orthanc.date_yesterday"
 
 log = logging.getLogger(__name__)
-
-
-def _format_age_as(raw: str) -> str:
-    """Format a DICOM AS value like ``063Y`` as ``63y`` ('' when unusable)."""
-    text = (raw or "").strip()
-    if len(text) < 2:
-        return ""
-    number, unit = text[:-1], text[-1]
-    try:
-        value = int(number)
-    except ValueError:
-        return text
-    return f"{value}{unit.lower()}"
-
-
-def _format_size_cm(raw: str) -> str:
-    """Format DICOM PatientSize (meters) as ``175 cm`` ('' when unusable)."""
-    try:
-        meters = float((raw or "").strip().replace(",", "."))
-    except ValueError:
-        return ""
-    if meters <= 0:
-        return ""
-    return f"{format_patient_height_cm(meters * 100 if meters < 3 else meters)} cm"
-
-
-def _format_weight_kg(raw: str) -> str:
-    """Format DICOM PatientWeight (kg) as ``82 kg`` ('' when unusable)."""
-    try:
-        kg = float((raw or "").strip().replace(",", "."))
-    except ValueError:
-        return ""
-    return f"{format_patient_height_cm(kg)} kg" if kg > 0 else ""
 
 
 def build_loader_dialog_stylesheet(p: dict[str, str] | None = None) -> str:
@@ -1155,40 +1132,7 @@ class OrthancStudyDialog(QDialog):
         )
 
     def _demographics(self, study: StudyInfo) -> str:
-        parts: list[str] = []
-        sex = {"M": tr("orthanc.sex_male"), "F": tr("orthanc.sex_female"), "O": tr("orthanc.sex_other")}.get(
-            (study.patient_sex or "").strip().upper()[:1],
-            "",
-        )
-        if sex:
-            parts.append(sex)
-        age = format_patient_age(
-            study.patient_birth_date or "",
-            study.study_date or "",
-            year_forms=(
-                tr("orthanc.age_year_one"),
-                tr("orthanc.age_year_few"),
-                tr("orthanc.age_year_many"),
-            ),
-        )
-        if not age:
-            enrich = self._enrichments.get(study.study_uid)
-            if enrich is not None:
-                age = _format_age_as(enrich.patient_age)
-        if age:
-            parts.append(age)
-        enrich = self._enrichments.get(study.study_uid)
-        if enrich is not None:
-            size = _format_size_cm(enrich.patient_size)
-            if size:
-                parts.append(size)
-            weight = _format_weight_kg(enrich.patient_weight)
-            if weight:
-                parts.append(weight)
-        patient_id = (study.patient_id or "").strip()
-        if patient_id:
-            parts.append(f"ID {patient_id}")
-        return " · ".join(parts)
+        return format_study_demographics(self, study)
 
     def _format_study_date_label(self, study: StudyInfo) -> str:
         return format_relative_day(
