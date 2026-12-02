@@ -91,7 +91,6 @@ from echo_personal_tool.domain.services.patient_display import (
     format_size_mb,
 )
 from echo_personal_tool.domain.services.study_enrichment import merge_enrichment_map
-from echo_personal_tool.domain.services.study_mode_classifier import MODE_ORDER
 from echo_personal_tool.keyboard_shortcuts import (
     event_matches_shortcut,
     install_qshortcuts,
@@ -103,6 +102,7 @@ from echo_personal_tool.presentation.orthanc_date_filter import (
     build_period_block,
 )
 from echo_personal_tool.presentation.orthanc_dialog.build_ui import build_ui
+from echo_personal_tool.presentation.orthanc_dialog.filter_row import build_filter_row
 from echo_personal_tool.presentation.orthanc_preview_loader import OrthancPreviewLoader
 from echo_personal_tool.presentation.orthanc_study_delegate import (
     ROLE_CHECKED,
@@ -530,6 +530,13 @@ class OrthancStudyDialog(QDialog):
     _status_label: QLabel
     _progress: QProgressBar
 
+    #: Enrichment-filter slots assembled in ``orthanc_dialog.filter_row.build_filter_row``.
+    _mode_group: QButtonGroup
+    _stress_chip: QPushButton
+    _ste_chip: QPushButton
+    _device_combo: QComboBox
+    _modality_combo: QComboBox
+
     def __init__(
         self,
         client: DicomWebClient,
@@ -715,51 +722,7 @@ class OrthancStudyDialog(QDialog):
 
     def _build_filter_row(self) -> QHBoxLayout:
         """Filter chips/combos for the instance-level enrichment metadata."""
-        filter_row = QHBoxLayout()
-        filter_row.setContentsMargins(10, 6, 10, 0)
-        filter_row.setSpacing(6)
-        filter_row.addWidget(QLabel(tr("orthanc.filter_modes_label")))
-        self._mode_group = QButtonGroup(self)
-        self._mode_group.setExclusive(False)
-        for mode in MODE_ORDER:
-            button = QPushButton(mode)
-            button.setCheckable(True)
-            button.setObjectName("periodChip")
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.toggled.connect(self._on_enrichment_filter_changed)
-            self._mode_group.addButton(button)
-            self._mode_buttons[mode] = button
-            filter_row.addWidget(button)
-        self._stress_chip, self._ste_chip = (
-            QPushButton(tr("orthanc.filter_stress")),
-            QPushButton(tr("orthanc.filter_ste")),
-        )
-        for chip, tip in (
-            (self._stress_chip, "orthanc.filter_stress_tooltip"),
-            (self._ste_chip, "orthanc.filter_ste_tooltip"),
-        ):
-            chip.setCheckable(True)
-            chip.setObjectName("periodChip")
-            chip.setCursor(Qt.CursorShape.PointingHandCursor)
-            chip.toggled.connect(self._on_enrichment_filter_changed)
-            chip.setToolTip(tr(tip))
-            filter_row.addWidget(chip)
-        filter_row.addSpacing(10)
-        filter_row.addWidget(QLabel(tr("orthanc.filter_device_label")))
-        self._device_combo = QComboBox()
-        self._device_combo.addItem(tr("orthanc.filter_all"), "")
-        self._device_combo.currentIndexChanged.connect(self._on_enrichment_filter_changed)
-        self._device_combo.setToolTip(tr("orthanc.filter_device_tooltip"))
-        filter_row.addWidget(self._device_combo)
-        filter_row.addWidget(QLabel(tr("orthanc.filter_modality_label")))
-        self._modality_combo = QComboBox()
-        self._modality_combo.addItem(tr("orthanc.filter_all"), "")
-        for modality in ("US", "XA", "SR", "DX", "OT", "RF"):
-            self._modality_combo.addItem(modality, modality)
-        self._modality_combo.currentIndexChanged.connect(self._on_enrichment_filter_changed)
-        filter_row.addWidget(self._modality_combo)
-        filter_row.addStretch(1)
-        return filter_row
+        return build_filter_row(self)
 
     def _apply_local_style(self, p: dict[str, str]) -> None:
         """Dialog-scoped QSS (see :func:`build_loader_dialog_stylesheet`)."""
