@@ -71,10 +71,6 @@ from echo_personal_tool.application.server_io import (
 )
 from echo_personal_tool.application.study_selection import StudySelection
 from echo_personal_tool.application.workers.orthanc_download_worker import OrthancDownloadWorker
-from echo_personal_tool.application.workers.orthanc_enrichment_worker import (
-    EnrichmentSignals,
-    OrthancEnrichmentWorker,
-)
 from echo_personal_tool.domain.models import StudyMetadata
 from echo_personal_tool.domain.models.orthanc import (
     SeriesInfo,
@@ -88,7 +84,6 @@ from echo_personal_tool.domain.services.patient_display import (
     format_relative_day,
     format_size_mb,
 )
-from echo_personal_tool.domain.services.study_enrichment import merge_enrichment_map
 from echo_personal_tool.keyboard_shortcuts import (
     event_matches_shortcut,
     install_qshortcuts,
@@ -142,6 +137,20 @@ from echo_personal_tool.presentation.orthanc_dialog.download_queue import (
     reset_after_download,
     start_next_download,
     start_next_download_to_disk,
+)
+from echo_personal_tool.presentation.orthanc_dialog.enrichment_filter import (
+    apply_client_filters,
+    apply_enrichment_filters,
+    on_enrichment_batch,
+    on_enrichment_finished,
+    on_sort_changed,
+    refresh_study_rows,
+    select_study_row,
+    start_enrichment,
+    study_matches,
+    study_tooltip,
+    update_device_combo_options,
+    update_enrichment_controls,
 )
 from echo_personal_tool.presentation.orthanc_dialog.export_plan import plan_session_export
 from echo_personal_tool.presentation.orthanc_dialog.filter_row import build_filter_row
@@ -1658,127 +1667,32 @@ class OrthancStudyDialog(QDialog):
     # --- enrichment (modes / stress / STE / device) --------------------------
 
     def _start_enrichment(self) -> None:
-        """Kick off the instance-tag scan once per dialog session."""
-        if self._enrichment_started or not self._is_alive():
-            return
-        self._enrichment_started = True
-        query_service = self._query_service
-        client = self._client
-
-        def _fetch(
-            *,
-            on_batch: Callable[[dict[str, StudyEnrichment]], None] | None = None,
-        ) -> dict[str, StudyEnrichment]:
-            if query_service is not None:
-                result = query_service.query_study_enrichments(on_batch=on_batch)
-                return result if isinstance(result, dict) else {}
-            fetch = getattr(client, "query_study_enrichments", None)
-            if not callable(fetch):
-                return {}
-            result = fetch(on_batch=on_batch)
-            return result if isinstance(result, dict) else {}
-
-        self._enrichment_generation += 1
-        generation = self._enrichment_generation
-        signals = EnrichmentSignals()
-        signals.batch.connect(lambda partial, gen=generation: self._on_enrichment_batch(gen, partial))
-        signals.finished.connect(lambda result, error, gen=generation: self._on_enrichment_finished(gen, result, error))
-        worker = OrthancEnrichmentWorker(_fetch, signals)
-        self._active_workers.append((worker, signals))
-        QThreadPool.globalInstance().start(worker)
+        start_enrichment(self, thread_pool_cls=QThreadPool)
 
     def _on_enrichment_batch(self, generation: int, partial: object) -> None:
-        if generation != self._enrichment_generation or not self._is_alive():
-            return
-        if not isinstance(partial, dict):
-            return
-        merge_enrichment_map(self._enrichments, partial)
-        # Several QIDO pages often arrive together; update the list once.
-        self._enrichment_refresh_timer.start()
+        on_enrichment_batch(self, generation, partial)
 
     def _on_enrichment_finished(self, generation: int, result: object, error: str | None) -> None:
-        if generation != self._enrichment_generation or not self._is_alive():
-            return
-        if isinstance(result, dict):
-            merge_enrichment_map(self._enrichments, result)
-            self._enrichment_refresh_timer.start()
-        if error:
-            # Enrichment is best effort: keep the loaded list, just log it.
-            log.info("[DLG] study enrichment failed: %s", error)
+        on_enrichment_finished(self, generation, result, error)
 
     def _refresh_study_rows(self) -> None:
-        """Re-render study rows with the enrichment received so far."""
-        for index in range(self._studies_list.topLevelItemCount()):
-            item = self._studies_list.topLevelItem(index)
-            if item is None:
-                continue
-            study_uid = str(item.data(0, ROLE_UID) or "")
-            study = self._study_by_uid(study_uid)
-            if study is None:
-                continue
-            item.setData(0, ROLE_ROW, self._make_study_row(study))
-            tooltip = self._study_tooltip(study)
-            if tooltip:
-                item.setData(0, Qt.ItemDataRole.ToolTipRole, tooltip)
-        if self._current_study_uid and (cur_study := self._study_by_uid(self._current_study_uid)) is not None:
-            self._patient_label.setText(self._format_patient_header(cur_study))
-        self._update_device_combo_options()
-        self._apply_client_filters()
+        refresh_study_rows(self, role_uid=ROLE_UID, role_row=ROLE_ROW)
 
     def _update_device_combo_options(self) -> None:
-        """Fill the device combo from the scanners actually seen on the server.
-
-        No hardcoded models: every distinct ``device_kind`` in the enrichment
-        map becomes a filter entry, so any PACS (new server, new scanner)
-        shows its own device list.  The current selection survives the
-        rebuild; a device that disappeared from the results resets to "All".
-        """
-        kinds = sorted({e.device_kind for e in self._enrichments.values() if e.device_kind})
-        current = str(self._device_combo.currentData() or "")
-        existing = [str(self._device_combo.itemData(i) or "") for i in range(self._device_combo.count())]
-        if existing == ["", *kinds]:
-            return
-        self._device_combo.blockSignals(True)
-        self._device_combo.clear()
-        self._device_combo.addItem(tr("orthanc.filter_all"), "")
-        for kind in kinds:
-            self._device_combo.addItem(kind, kind)
-        index = self._device_combo.findData(current)
-        self._device_combo.setCurrentIndex(index if index >= 0 else 0)
-        self._device_combo.blockSignals(False)
+        update_device_combo_options(self)
 
     def _on_enrichment_filter_changed(self, *_args: object) -> None:
         self._apply_client_filters()
 
     def _apply_client_filters(self) -> None:
-        """Date + enrichment filters: hide rows, update header/selection."""
-        self._apply_period_to_rows()
-        self._apply_enrichment_filters()
-        self._update_studies_header()
-        self._update_load_button()
-        self._update_selection_summary()
+        apply_client_filters(self)
 
     def _on_period_changed(self) -> None:
-        """Chip click / picker spin: recompute the visible set and the previews."""
         self._apply_client_filters()
         self._prefetch_visible_studies()
 
     def _apply_enrichment_filters(self) -> None:
-        modes = {mode for mode, button in self._mode_buttons.items() if button.isChecked()}
-        want_stress = self._stress_chip.isChecked()
-        want_ste = self._ste_chip.isChecked()
-        device = str(self._device_combo.currentData() or "")
-        modality = str(self._modality_combo.currentData() or "")
-        if not (modes or want_stress or want_ste or device or modality):
-            return
-        for index in range(self._studies_list.topLevelItemCount()):
-            item = self._studies_list.topLevelItem(index)
-            if item is None or item.isHidden():
-                continue
-            study_uid = str(item.data(0, ROLE_UID) or "")
-            study = self._study_by_uid(study_uid)
-            if not self._study_matches(study_uid, study, modes, want_stress, want_ste, device, modality):
-                item.setHidden(True)
+        apply_enrichment_filters(self, role_uid=ROLE_UID)
 
     def _study_matches(
         self,
@@ -1790,79 +1704,19 @@ class OrthancStudyDialog(QDialog):
         device: str,
         modality: str,
     ) -> bool:
-        """Strict matching: rows without enrichment data never match filters."""
-        enrich = self._enrichments.get(study_uid)
-        if modes:
-            if enrich is None or not (set(enrich.modes) & modes):
-                return False
-        if want_stress:
-            if enrich is None or not enrich.is_stress:
-                return False
-        if want_ste:
-            if enrich is None or not enrich.ste_candidate:
-                return False
-        if device:
-            if enrich is None or enrich.device_kind != device:
-                return False
-        if modality:
-            known = {part.strip() for part in ((study.modalities_in_study if study else "") or "").split(",")}
-            if modality not in known:
-                return False
-        return True
+        return study_matches(self, study_uid, study, modes, want_stress, want_ste, device, modality)
 
     def _study_tooltip(self, study: StudyInfo) -> str:
-        enrich = self._enrichments.get(study.study_uid)
-        if enrich is None:
-            return ""
-        lines: list[str] = []
-        if enrich.is_stress:
-            lines.append(
-                tr(
-                    "orthanc.tooltip_stress",
-                    stages=" / ".join(enrich.stress_stages) or "—",
-                    views=" / ".join(enrich.stress_views) or "—",
-                )
-            )
-        if enrich.ste_candidate:
-            lines.append(tr("orthanc.tooltip_ste"))
-        device_line = " · ".join(part for part in (enrich.device_model, enrich.software_version) if part)
-        if device_line:
-            lines.append(device_line)
-        return "\n".join(lines)
+        return study_tooltip(self, study)
 
     def _update_enrichment_controls(self) -> None:
-        """DIMSE cannot carry instance-level tags: disable the mode filters."""
-        enabled = True
-        if self._query_service is not None:
-            enabled = self._query_service.source != QuerySource.DIMSE
-        elif self._server_settings is not None:
-            enabled = (self._server_settings.query_source or "dicomweb") != "dimse"
-        for button in self._mode_buttons.values():
-            button.setEnabled(enabled)
-        self._stress_chip.setEnabled(enabled)
-        self._ste_chip.setEnabled(enabled)
-        self._device_combo.setEnabled(enabled)
+        update_enrichment_controls(self)
 
     def _on_sort_changed(self) -> None:
-        mode = self._sort_combo.currentData()
-        if not mode:
-            return
-        self._sort_mode = str(mode)
-        if not self._studies:
-            return
-        current = self._current_study_uid
-        self._build_study_rows(self._studies)
-        self._apply_client_filters()
-        if current:
-            self._select_study_row(current)
-        self._request_visible_previews()
+        on_sort_changed(self)
 
     def _select_study_row(self, study_uid: str) -> None:
-        for index in range(self._studies_list.topLevelItemCount()):
-            item = self._studies_list.topLevelItem(index)
-            if item.data(0, ROLE_UID) == study_uid:
-                self._studies_list.setCurrentItem(item)
-                return
+        select_study_row(self, study_uid, role_uid=ROLE_UID)
 
     # ── patient history (prior studies of the same patient) ─────────
     def _request_patient_history(self, study: StudyInfo) -> None:
