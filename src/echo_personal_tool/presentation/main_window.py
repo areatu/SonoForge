@@ -44,9 +44,7 @@ from echo_personal_tool.application.localization import get_language, tr
 from echo_personal_tool.application.prepared_anatomy import (
     AnnotationError,
     Shape,
-    bind_to_source,
     create_annotation,
-    load_annotation,
     replace_shape,
     update_shape_label,
 )
@@ -174,7 +172,10 @@ from echo_personal_tool.presentation.window.measure_action import on_measure_act
 from echo_personal_tool.presentation.window.persistence_sync import sync_measurement_persistence
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
-from echo_personal_tool.presentation.window.prepared_anatomy_io import save_prepared_anatomy
+from echo_personal_tool.presentation.window.prepared_anatomy_io import (
+    load_prepared_anatomy,
+    save_prepared_anatomy,
+)
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
 from echo_personal_tool.presentation.window.rebuild_layout import rebuild_layout
 from echo_personal_tool.presentation.window.reset_measurements import on_reset_measurements_requested
@@ -1102,42 +1103,7 @@ class MainWindow(QMainWindow):
         save_prepared_anatomy(self)
 
     def _load_prepared_anatomy(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        if not self._confirm_prepared_discard():
-            return
-        state = self._controller.state_manager.snapshot
-        instance = state.instance
-        if instance is None or not instance.path or self._viewer.frame_shape is None:
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        if (
-            self._displayed_frame_source != Path(instance.path).resolve()
-            or self._displayed_frame_index != state.current_frame_index
-        ):
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        path, _ = QFileDialog.getOpenFileName(self, tr("teaching_anatomy.load"), "", "JSON (*.json)")
-        if not path:
-            return
-        try:
-            source = Path(instance.path).resolve()
-            annotation = load_annotation(Path(path))
-            identity = bind_to_source(annotation, source, self._viewer.frame_shape)
-        except (AnnotationError, OSError, ValueError) as exc:
-            logger.warning("Teaching annotation rejected: %s", type(exc).__name__)
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        self._prepared_draw.cancel()
-        self._prepared_source = source
-        self._prepared_stat = identity
-        self._prepared_anatomy.annotation = annotation
-        self._prepared_display_index = state.current_frame_index
-        self._prepared_dirty = False
-        self._tool_panel.controls.prepared_anatomy.save_button.setText(tr("teaching_anatomy.save"))
-        self._tool_panel.controls.prepared_anatomy.set_annotation(annotation)
-        self._update_prepared_anatomy_style()
-        self._show_status(tr("teaching_anatomy.loaded"))
+        load_prepared_anatomy(self)
 
     def _clear_prepared_anatomy(self) -> None:
         self._prepared_draw.cancel()
