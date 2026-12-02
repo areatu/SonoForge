@@ -5,7 +5,7 @@
   "module_limit": 2000,
   "classes": {
     "application/app_controller.py::AppController": {
-      "lines": 4210,
+      "lines": 3846,
       "methods": 163
     },
     "presentation/doppler_overlay.py::DopplerOverlayTools": {
@@ -13,32 +13,27 @@
       "methods": 121
     },
     "presentation/main_window.py::MainWindow": {
-      "lines": 6399,
+      "lines": 4251,
       "methods": 417
     },
     "presentation/orthanc_study_dialog.py::OrthancStudyDialog": {
-      "lines": 2524,
+      "lines": 2207,
       "methods": 153
     },
-    "presentation/tool_panel_v2/panel.py::ToolPanelV2": {
-      "lines": 1861,
-      "methods": 117
-    },
     "presentation/viewer_widget.py::ViewerWidget": {
-      "lines": 7139,
-      "methods": 397
+      "lines": 2783,
+      "methods": 389
     }
   },
   "modules": {
-    "application/app_controller.py": 4408,
-    "presentation/main_window.py": 6659,
-    "presentation/orthanc_study_dialog.py": 3020,
-    "presentation/tool_panel_v2/panel.py": 2080,
-    "presentation/viewer_widget.py": 8003
+    "application/app_controller.py": 4042,
+    "presentation/main_window.py": 4528,
+    "presentation/orthanc_study_dialog.py": 2670,
+    "presentation/viewer_widget.py": 3182
   },
   "fields": {
     "application/app_controller.py::AppController": 80,
-    "presentation/main_window.py::MainWindow": 106,
-    "presentation/viewer_widget.py::ViewerWidget": 142
+    "presentation/main_window.py::MainWindow": 79,
+    "presentation/viewer_widget.py::ViewerWidget": 117
   }
 }

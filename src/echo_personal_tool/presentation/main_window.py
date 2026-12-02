@@ -13,19 +13,18 @@ from time import perf_counter
 from typing import Any, Literal
 
 import numpy as np
-from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QSignalBlocker, Qt, QThreadPool, QTimer
-from PySide6.QtGui import QActionGroup, QCloseEvent, QCursor, QKeyEvent
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QSignalBlocker, Qt, QTimer
+from PySide6.QtGui import QCloseEvent, QCursor, QKeyEvent
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QHBoxLayout,
+    QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
-    QSizePolicy,
     QSplitter,
     QStackedWidget,
-    QStatusBar,
     QVBoxLayout,
     QWidget,
 )
@@ -44,11 +43,9 @@ from echo_personal_tool.application.localization import get_language, tr
 from echo_personal_tool.application.prepared_anatomy import (
     AnnotationError,
     Shape,
-    bind_to_source,
     create_annotation,
-    load_annotation,
     replace_shape,
-    save_annotation,
+    update_shape_label,
 )
 from echo_personal_tool.application.protocol_session import ProtocolSession
 from echo_personal_tool.application.server_io import OrthancCache
@@ -74,15 +71,11 @@ from echo_personal_tool.domain.models.viewer_state import ViewerState
 from echo_personal_tool.domain.protocol_definitions import PROTOCOLS
 from echo_personal_tool.domain.services.measurement_results_formatter import (
     format_results_overlay,
-    format_results_overlay_html,
 )
 from echo_personal_tool.keyboard_shortcuts import (
     event_matches_shortcut,
-    install_qshortcuts,
-    main_window_shortcuts,
     shortcut_label,
 )
-from echo_personal_tool.presentation.anonymization_filter import frame_masker
 from echo_personal_tool.presentation.command_catalog import (
     command_label,
     commands_for_profile,
@@ -100,12 +93,8 @@ from echo_personal_tool.presentation.coordinators.report_coordinator import (
     instance_label as _loaded_file_label,
 )
 from echo_personal_tool.presentation.coordinators.user_session_coordinator import (
-    bind_main_window_user_session,
     check_window_permission,
-    lock_window_session,
-    open_window_users,
     populate_window_user_menu,
-    switch_window_user,
     sync_window_user_session_ui,
 )
 from echo_personal_tool.presentation.ctmr_surface_controller import CtMrSurfaceController
@@ -115,7 +104,6 @@ from echo_personal_tool.presentation.doppler_repeats import show_doppler_repeats
 from echo_personal_tool.presentation.download_coordinator import DownloadCoordinator
 from echo_personal_tool.presentation.focus_mode import (
     FocusHeaderInfo,
-    focus_plan,
     measurement_lines,
     should_enter_focus,
 )
@@ -125,9 +113,7 @@ from echo_personal_tool.presentation.key_images import show_key_images
 from echo_personal_tool.presentation.layout.presets import (
     PRESETS,
     SLOT_GALLERY,
-    SLOT_PANES,
     SLOT_RAIL,
-    SLOT_SPLIT,
     SLOT_TOOL_PANEL,
     SLOT_TOOL_ROW,
     TOOL_BUTTONS_PANEL,
@@ -140,7 +126,6 @@ from echo_personal_tool.presentation.layout.presets import (
     resolve_document,
     slot_plan,
 )
-from echo_personal_tool.presentation.loop_coordinator import LoopCoordinator
 from echo_personal_tool.presentation.measurement_action import MeasurementAction
 from echo_personal_tool.presentation.mmode_widget import MModeWidget
 from echo_personal_tool.presentation.multiview_controller import MultiViewController
@@ -168,19 +153,40 @@ from echo_personal_tool.presentation.viewer.compare_tools import start_hint
 from echo_personal_tool.presentation.viewer_column import ViewerColumn
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 from echo_personal_tool.presentation.window.close_event import on_close_event
+from echo_personal_tool.presentation.window.command_handlers import command_handlers
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
+from echo_personal_tool.presentation.window.export_mp4 import on_export_mp4_requested
 from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
+from echo_personal_tool.presentation.window.heart_rate import on_heart_rate_requested
+from echo_personal_tool.presentation.window.init_chrome import build_window_chrome
+from echo_personal_tool.presentation.window.init_finish import finish_window_init
+from echo_personal_tool.presentation.window.init_viewer_stack import build_viewer_stack
+from echo_personal_tool.presentation.window.install_shortcuts import install_shortcuts
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
+from echo_personal_tool.presentation.window.layout_menu import build_layout_menu
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
 from echo_personal_tool.presentation.window.loaded_studies import on_loaded_studies
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
+from echo_personal_tool.presentation.window.mmode_line import on_mmode_line_completed
+from echo_personal_tool.presentation.window.persistence_sync import sync_measurement_persistence
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
+from echo_personal_tool.presentation.window.prepared_anatomy_io import (
+    load_prepared_anatomy,
+    save_prepared_anatomy,
+)
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
+from echo_personal_tool.presentation.window.rebuild_layout import rebuild_layout
+from echo_personal_tool.presentation.window.reset_measurements import on_reset_measurements_requested
+from echo_personal_tool.presentation.window.results_overlay_sync import sync_results_overlay
 from echo_personal_tool.presentation.window.speckle import on_speckle_result_ready, on_speckle_tracking_requested
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window.state_changed import on_state_changed
+from echo_personal_tool.presentation.window.teichholz_ed import on_teichholz_ed_complete
+from echo_personal_tool.presentation.window.teichholz_es import on_teichholz_es_complete
+from echo_personal_tool.presentation.window.tool_button import on_tool_button_requested
+from echo_personal_tool.presentation.window.wire_ui import wire_ui
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
     RESIZE_ZONES,
@@ -280,6 +286,39 @@ class MainWindow(QMainWindow):
     _phase_timelines: dict[tuple[object, ...], object]
     _phase_workers: dict[int, object]
     _phase_markers_forced_uids: set[str]
+
+    #: Chrome slots assembled in ``window.init_chrome.build_window_chrome``.
+    _root_layout: QVBoxLayout
+    _system_bar: SystemBar
+    _title_bar: WindowTitleBar
+    _tab_strip: TabStrip
+    _content_widget: QWidget
+    _empty_tab_page: EmptyTabPlaceholder
+    _main_stack: QStackedWidget
+    _content_layout: QHBoxLayout
+    _gallery: ThumbnailGalleryWidget
+    _content_splitter: QSplitter
+    _panel_width_timer: QTimer
+
+    #: Viewer-stack slots assembled in ``window.init_viewer_stack.build_viewer_stack``.
+    _viewer: ViewerWidget
+    _view_recognition_ui: ViewRecognitionUi | None
+    _start_page: StartPage
+    _viewer_stack: QStackedWidget
+    _study_loading_overlay: StudyLoadingOverlay
+    _saved_records_listing: object | None
+    _saved_records_pending: bool
+    _doppler_frame_context: tuple[str | None, int | None]
+    _strain_window: StrainWindow | None
+
+    #: Post-assembly slots wired in ``window.init_finish.finish_window_init``.
+    _radial: Any
+    _persistence_label: QLabel
+    _research_warning: QLabel
+    _version_label: QLabel
+
+    #: Shortcut dispatch table populated in ``window.install_shortcuts.install_shortcuts``.
+    _shortcut_handlers: dict[str, Any]
 
     @property
     def _browser(self):
@@ -419,217 +458,10 @@ class MainWindow(QMainWindow):
         # live in the coordinator; the window lends it a narrow port.
         self.report_coordinator = self._build_report_coordinator()
 
-        central = QWidget()
-        self.setCentralWidget(central)
-        self._root_layout = QVBoxLayout(central)
-        self._root_layout.setContentsMargins(0, 0, 0, 0)
-        self._root_layout.setSpacing(0)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        build_window_chrome(self)
+        build_viewer_stack(self, view_coordinator)
 
-        self._system_bar = SystemBar(profile_capabilities=self._profile_capabilities)
-        self._system_bar.set_references_visible(self._profile_capabilities.reference_ui)
-        # Top bar shows only the study/file name; statuses go to the bottom bar.
-        self._system_bar.set_status_visible(False)
-        self._system_bar.multiview_toggle_requested.connect(self._on_multiview_button)
-        self._system_bar.set_multiview_checked(self._multiview_mode)
-        self._controller.decode_progress.connect(self._system_bar.show_decode_progress)
-        self._controller.decode_finished.connect(self._system_bar.hide_decode_progress)
-        self._title_bar = WindowTitleBar()
-        self._title_bar.set_app_menu(self._build_app_menu())
-        self._title_bar.set_window_controls_visible(not self.is_native_window_frame())
-        self._title_bar.minimize_requested.connect(self.showMinimized)
-        self._title_bar.maximize_requested.connect(self._toggle_maximize)
-        self._title_bar.close_requested.connect(self.close)
-        self._title_bar.command_text_changed.connect(self._on_command_text_changed)
-        self._title_bar.command_submitted.connect(self._on_command_submitted)
-        self._tab_strip = TabStrip()
-        self._title_bar.adopt_tab_strip(self._tab_strip)
-        self._tab_strip.tab_selected.connect(self._on_tab_selected)
-        self._tab_strip.tab_close_requested.connect(self._on_tab_close_requested)
-        self._tab_strip.tab_close_others_requested.connect(self._on_tab_close_others_requested)
-        self._tab_strip.tab_moved.connect(self._on_tab_moved)
-        self._sync_command_choices()
-        self._root_layout.addWidget(self._title_bar)
-        self._root_layout.addWidget(self._system_bar)
-
-        self._content_widget = QWidget()
-        self._empty_tab_page = EmptyTabPlaceholder()
-        self._main_stack = QStackedWidget()
-        self._main_stack.addWidget(self._content_widget)
-        self._main_stack.addWidget(self._empty_tab_page)
-        self._root_layout.addWidget(self._main_stack, stretch=1)
-        self._content_layout = QHBoxLayout(self._content_widget)
-        self._content_layout.setContentsMargins(0, 0, 0, 0)
-        self._content_layout.setSpacing(0)
-
-        self._gallery = ThumbnailGalleryWidget()
-        self._gallery.set_thumbnail_loader(self._controller.load_thumbnail)
-        self._controller.set_thumbnail_preview_size_provider(self._gallery.thumbnail_preview_size)
-        self._controller.thumbnail_loaded.connect(self._gallery.set_thumbnail)
-        self._wire_gallery_signals()
-
-        self._content_splitter = QSplitter(Qt.Orientation.Horizontal)
-        self._content_splitter.setHandleWidth(2)
-        self._content_splitter.splitterMoved.connect(self._on_content_splitter_moved)
-        self._panel_width_timer = QTimer(self)
-        self._panel_width_timer.setSingleShot(True)
-        self._panel_width_timer.setInterval(400)
-        self._panel_width_timer.timeout.connect(self._save_tool_panel_width)
-        self._viewer = self._create_viewer_with_prepared_anatomy()
-        # Keep a strong reference: the UI owns the coordinator connections, and an
-        # unreferenced QObject is garbage-collected, leaving an empty badge.
-        self._view_recognition_ui = (
-            ViewRecognitionUi(view_coordinator, self._viewer, self._show_status) if view_coordinator else None
-        )
-        self._wire_viewer_controller_providers()
-        self._viewer.set_protocol_active_provider(self.protocol.is_active)
-        self._viewer.set_label_picker_enabled(self._user_preferences.label_picker_enabled)
-        self._viewer.set_scroll_debounce_ms(self._controller.playback_config.scroll_debounce_ms)
-        self._viewer.play_pause_requested.connect(self._on_main_play_pause_requested)
-        self._viewer.frame_selected.connect(self._on_slider_frame_selected)
-        self._viewer.scroll_frame_selected.connect(
-            lambda index: self._controller.state_manager.set_frame(index, scroll=True)
-        )
-        LoopCoordinator(self._viewer, self._controller, self._show_status, parent=self)
-        self._viewer.contour_completed.connect(self._on_contour_completed)
-        self._viewer.contour_landmark_rejected.connect(self._on_contour_landmark_rejected)
-        self._viewer.contours_changed.connect(self._controller.on_contours_changed)
-        self._viewer.linear_measurements_changed.connect(self._controller.on_linear_measurements_changed)
-        # Edits stored with emit=False still need an explicit presenter forward.
-        self._viewer.contours_changed.connect(self._presenter.forward_contours)
-        self._viewer.linear_measurements_changed.connect(self._presenter.forward_linear_measurements)
-        # Doppler markers/VTI traces/calibration/vessel live viewer-locally
-        # and never reach state_changed — forward them explicitly.
-        self._viewer.doppler_markers_changed.connect(self._presenter.forward_doppler)
-        # Results-overlay drags reposition the audience label live.
-        self._viewer.results_overlay_position_changed.connect(self._presenter.forward_results_overlay_position)
-        self._viewer.doppler_calibration_changed.connect(self._presenter.forward_doppler)
-        self._viewer.spectral_calibration_completed.connect(self._presenter.forward_doppler)
-        self._viewer.doppler.vessel_changed.connect(self._presenter.forward_doppler)
-        self._viewer.linear_caliper_sequence_completed.connect(self._on_linear_caliper_sequence_completed)
-        self._viewer.calibration_completed.connect(self._controller.on_manual_calibration)
-        self._viewer.doppler_markers_changed.connect(self._controller.on_doppler_markers_changed)
-        self._viewer.doppler_calibration_changed.connect(self._controller.on_doppler_calibration_changed)
-        self._viewer.doppler_frame_changing.connect(self._on_doppler_frame_changing)
-        self._viewer.doppler_frame_changed.connect(self._on_doppler_frame_changed)
-        self._viewer.mmode_time_calibration_completed.connect(self._controller.on_mmode_time_calibration)
-        self._viewer.mmode_calibration_changed.connect(self._controller.on_mmode_calibration_changed)
-        self._viewer.results_overlay_position_changed.connect(self._on_results_overlay_position_changed)
-        self._viewer.results_overlay_parameter_clicked.connect(self._on_results_overlay_parameter_clicked)
-        self._viewer.gold_export_requested.connect(self._on_gold_export_requested)
-        self._viewer.mmode_column_ready.connect(self._on_mmode_column_ready)
-        self._viewer.mmode_line_completed.connect(self._on_mmode_line_completed)
-        self._viewer.vessel_accept_requested.connect(self._on_vessel_accept_requested)
-        self._viewer.context_calibration_bmode_requested.connect(self._on_calibration_requested)
-        self._viewer.context_doppler_calibration_requested.connect(self._on_doppler_calibration_requested)
-        self._viewer.context_properties_requested.connect(self._show_properties_tab)
-        self._viewer.context_reset_requested.connect(self._on_reset_measurements_requested)
-        self._start_page = StartPage(
-            recent_store=self._recent_store,
-            version=__version__,
-            profile_name=self._profile_name,
-            profile_capabilities=self._profile_capabilities,
-            measurement_persistence_enabled=self._user_preferences.measurement_persistence_enabled,
-            ui_font_size=self._user_preferences.ui_font_size,
-        )
-        self._start_page.set_continue_target(
-            self._user_preferences.last_session_source,
-            self._user_preferences.last_opened_folder,
-            date=self._user_preferences.last_session_date,
-            clip_count=self._user_preferences.last_session_clip_count,
-        )
-        self._viewer_stack = QStackedWidget(self._content_widget)
-        self._viewer_stack.setObjectName("viewerStack")
-        self._viewer_stack.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self._viewer_stack.addWidget(self._viewer)
-        self._ctmr.create_viewer()
-        self._viewer_stack.addWidget(self._start_page)
-        self._viewer_stack.setCurrentWidget(self._start_page)
-        self._study_loading_overlay = StudyLoadingOverlay(self._viewer_stack)
-        self._start_page.open_folder_requested.connect(self._open_folder)
-        self._start_page.load_from_server_requested.connect(self._open_orthanc_dialog)
-        self._start_page.continue_requested.connect(self._continue_last_session)
-        self._start_page.recent_folder_requested.connect(self._open_recent_folder)
-        self._start_page.references_requested.connect(self._show_references)
-        self._start_page.documents_requested.connect(self._open_user_reference_document)
-        self._start_page.feedback_requested.connect(self._show_support_feedback)
-        self._start_page.settings_requested.connect(self._show_user_preferences)
-        self._start_page.help_requested.connect(self._show_help)
-        self._start_page.theme_changed.connect(self._on_welcome_theme_changed)
-        self._start_page.language_changed.connect(self._on_welcome_language_changed)
-        self._start_page.recent_study_requested.connect(self._on_start_page_recent_study)
-        # Cached summaries of the stored records; filled by the persistence
-        # worker (QH-1a). None means "not read yet", never "nothing stored".
-        self._saved_records_listing: object | None = None
-        self._saved_records_pending = False
-        self._refresh_start_page_recents()
-        self._controller.state_manager.state_changed.connect(self._viewer.set_state)
-        self._doppler_frame_context: tuple[str | None, int | None] = (None, None)
-        self._strain_window: StrainWindow | None = None
-
-        self._build_tool_panel_with_prepared_controls()
-        if self._tool_panel.is_v2:
-            self._tool_panel.set_splitter_resizable(True)
-        else:
-            self._tool_panel.setFixedWidth(_TOOL_PANEL_WIDTH)
-
-        self._viewer.set_state(self._controller.state_manager.snapshot)
-        self._sync_results_overlay(self._controller.state_manager.snapshot)
-        self._viewer.bind_display_controls(
-            self._tool_panel.controls.window_slider,
-            self._tool_panel.controls.level_slider,
-            self._tool_panel.controls.dr_slider,
-        )
-        self._wire_wl_persistence()
-        self._apply_user_preferences(self._user_preferences)
-        self._controller.state_manager.state_changed.connect(self._on_state_changed)
-        self._wire_ui()
-        self._viewer.installEventFilter(self)
-        for _ef in (self._viewer._graphics, self._viewer._view):
-            _ef.installEventFilter(self)
-        from echo_personal_tool.presentation.radial_menu import RadialMenuController
-
-        self._radial = RadialMenuController(
-            sectors=self._radial_sector_labels,
-            on_tool=self._on_radial_tool,
-            on_more=self._on_radial_more,
-            parent=self,
-        )
-        self._viewer.radial_controller = self._radial
-
-        status = QStatusBar()
-        self.setStatusBar(status)
-        self._show_status(tr("status.startup"))
-
-        # Permanent "Research use only" warning in status bar
-        from PySide6.QtWidgets import QLabel
-
-        self._persistence_label = QLabel(
-            tr("persistence.ready")
-            if self._user_preferences.measurement_persistence_enabled
-            else tr("persistence.disabled")
-        )
-        status.addPermanentWidget(self._persistence_label)
-        if hasattr(self._controller, "persistence_status"):
-            self._controller.persistence_status.connect(self._on_persistence_status)
-        if hasattr(self._controller, "persistence_blocked"):
-            self._controller.persistence_blocked.connect(self._on_persistence_blocked)
-        if hasattr(self._controller, "persistence_conflict"):
-            self._controller.persistence_conflict.connect(self._on_persistence_conflict)
-        self._research_warning = QLabel(tr("layout.research_use_only"))
-        status.addPermanentWidget(self._research_warning)
-
-        # Permanent release version label, shown left of the research warning
-        self._version_label = QLabel(f"SonoForge {__version__}")
-        status.addPermanentWidget(self._version_label)
-        self.apply_status_bar_tokens()
-
-        self._install_shortcuts()
-        self._rebuild_layout()
-        bind_main_window_user_session(self, self)
-        self._tab_coordinator.open_empty_tab()
-        self._refresh_tab_strip()
-        self._update_main_stack()
+        finish_window_init(self)
 
     def _build_protocol_port(self) -> ProtocolWindowPort:
         from echo_personal_tool.presentation.viewer_clip_context import clip_modes, clip_view
@@ -663,43 +495,7 @@ class MainWindow(QMainWindow):
 
     def _install_shortcuts(self) -> None:
         """Install the registry's window-level shortcuts for the active build."""
-        handlers = {
-            "open_folder": self._open_folder,
-            "load_server": self._open_orthanc_dialog,
-            "caliper": self._viewer.toggle_linear_caliper,
-            "manual_contour": self._start_manual_contour_shortcut,
-            "model_contour": self._start_model_contour_shortcut,
-            "auto_segment": self._request_auto_segment_shortcut,
-            "finish_tool": self._finish_active_tool_shortcut,
-            "cancel_tool": self._cancel_active_tool,
-            "skip_step": self.protocol.skip,
-            "delete_selection": self._delete_current_contour,
-            "measurement_undo": self._undo_measurement,
-            "measurement_redo": self._redo_measurement,
-            "toggle_gallery": self._toggle_gallery_shortcut,
-            "toggle_fullscreen": self._toggle_fullscreen_shortcut,
-            "gallery_previous": self._gallery.select_previous_instance,
-            "gallery_next": self._gallery.select_next_instance,
-            "new_tab": self._open_empty_tab_shortcut,
-            "command_field": self._open_command_palette,
-            "next_tab": lambda: self._cycle_tab(1),
-            "previous_tab": lambda: self._cycle_tab(-1),
-            "close_tab": self._close_active_tab_shortcut,
-            "presenter_toggle": self._presenter.toggle,
-            "toggle_report_mode": self.report_coordinator.toggle_mode,
-            "toggle_focus_mode": self.toggle_focus_mode,
-            "lock_session": lambda: lock_window_session(self),
-            "start_page_search": self._focus_start_page_search,
-        }
-        # the row and the rail dispatch mode buttons through the same
-        # table, so a button and its key can never call different code.
-        self._shortcut_handlers = handlers
-        app = QApplication.instance()
-        if app is not None:
-            app.focusChanged.connect(self._on_application_focus_changed)
-            self._on_application_focus_changed(None, app.focusWidget())
-        for shortcut in main_window_shortcuts(self._profile_name):
-            install_qshortcuts(self, shortcut.id, handlers[shortcut.id])
+        install_shortcuts(self)
 
     @_prof
     def _toggle_playback_shortcut(self) -> None:
@@ -946,6 +742,7 @@ class MainWindow(QMainWindow):
     def _create_viewer_with_prepared_anatomy(self) -> ViewerWidget:
         viewer = ViewerWidget()
         self._prepared_anatomy = PreparedAnatomyLayer(viewer)
+        self._prepared_anatomy.on_label_edited = self._apply_prepared_label_edit
         self._prepared_draw = PreparedDrawTool(viewer, self._on_prepared_shape)
         viewer._view._prepared_draw_tool = self._prepared_draw
         self._prepared_dirty = False
@@ -956,6 +753,21 @@ class MainWindow(QMainWindow):
         self._displayed_frame_source: Path | None = None
         self._displayed_frame_index: int | None = None
         return viewer
+
+    def _apply_prepared_label_edit(self, frame_index: int, structure: str, label: str | None) -> None:
+        state = self._controller.state_manager.snapshot
+        annotation = self._prepared_anatomy.annotation
+        if annotation is None or not self._prepared_source_matches(state) or state.is_playing:
+            return
+        try:
+            updated = update_shape_label(annotation, frame_index, structure, label)
+        except AnnotationError:
+            self._show_status(tr("teaching_anatomy.error"))
+            return
+        self._prepared_anatomy.annotation = updated
+        self._tool_panel.controls.prepared_anatomy.set_annotation(updated)
+        self._mark_prepared_dirty()
+        self._update_prepared_anatomy_style()
 
     def _build_tool_panel_with_prepared_controls(self) -> None:
         self._build_tool_panel()
@@ -1007,7 +819,7 @@ class MainWindow(QMainWindow):
                 source,
                 self._viewer.frame_shape,
                 controls.view_combo.currentData(),
-                controls.position_combo.currentData(),
+                "other",
             )
         except (AnnotationError, OSError, ValueError):
             QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
@@ -1079,78 +891,10 @@ class MainWindow(QMainWindow):
         self._tool_panel.controls.prepared_anatomy.save_button.setText(tr("teaching_anatomy.save_dirty"))
 
     def _save_prepared_anatomy(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        annotation = self._prepared_anatomy.annotation
-        if annotation is None or not self._prepared_source_matches(self._controller.state_manager.snapshot):
-            return
-        path, _ = QFileDialog.getSaveFileName(self, tr("teaching_anatomy.save"), "", "JSON (*.json)")
-        if not path:
-            return
-        target = Path(path)
-        if target.suffix.lower() != ".json":
-            target = target.with_name(target.name + ".json")
-        if target.resolve() == self._prepared_source:
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        if (
-            target.exists()
-            and QMessageBox.question(
-                self,
-                tr("teaching_anatomy.save"),
-                tr("teaching_anatomy.overwrite"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            != QMessageBox.StandardButton.Yes
-        ):
-            return
-        try:
-            save_annotation(annotation, target)
-        except AnnotationError:
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.save_error"))
-            return
-        self._prepared_dirty = False
-        self._tool_panel.controls.prepared_anatomy.save_button.setText(tr("teaching_anatomy.save"))
-        self._show_status(tr("teaching_anatomy.saved"))
+        save_prepared_anatomy(self)
 
     def _load_prepared_anatomy(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        if not self._confirm_prepared_discard():
-            return
-        state = self._controller.state_manager.snapshot
-        instance = state.instance
-        if instance is None or not instance.path or self._viewer.frame_shape is None:
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        if (
-            self._displayed_frame_source != Path(instance.path).resolve()
-            or self._displayed_frame_index != state.current_frame_index
-        ):
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        path, _ = QFileDialog.getOpenFileName(self, tr("teaching_anatomy.load"), "", "JSON (*.json)")
-        if not path:
-            return
-        try:
-            source = Path(instance.path).resolve()
-            annotation = load_annotation(Path(path))
-            identity = bind_to_source(annotation, source, self._viewer.frame_shape)
-        except (AnnotationError, OSError, ValueError) as exc:
-            logger.warning("Teaching annotation rejected: %s", type(exc).__name__)
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        self._prepared_draw.cancel()
-        self._prepared_source = source
-        self._prepared_stat = identity
-        self._prepared_anatomy.annotation = annotation
-        self._prepared_display_index = state.current_frame_index
-        self._prepared_dirty = False
-        self._tool_panel.controls.prepared_anatomy.save_button.setText(tr("teaching_anatomy.save"))
-        self._tool_panel.controls.prepared_anatomy.set_annotation(annotation)
-        self._update_prepared_anatomy_style()
-        self._show_status(tr("teaching_anatomy.loaded"))
+        load_prepared_anatomy(self)
 
     def _clear_prepared_anatomy(self) -> None:
         self._prepared_draw.cancel()
@@ -1186,6 +930,7 @@ class MainWindow(QMainWindow):
         layer.labels = controls.labels_checkbox.isChecked()
         layer.line_width = int(controls.width_combo.currentData())
         layer.fill_alpha = int(controls.fill_combo.currentData())
+        layer.smoothing_level = int(controls.smoothing_slider.value())
         layer.visible = {key for key, (_row, check, _button) in controls.structure_rows.items() if check.isChecked()}
         layer.colors = dict(controls.colors)
         state = self._controller.state_manager.snapshot
@@ -1576,45 +1321,8 @@ class MainWindow(QMainWindow):
         save_user_preferences(self._user_preferences)
 
     def _build_layout_menu(self, parent: QWidget | None = None) -> QMenu:
-        """The «Компоновка» submenu (spec §4.1): preset radios, tool buttons, «Настроить…».
-
-        Shared by the logo menu and the ``layout`` command; both build a fresh
-        menu from the current document, so no stale checks survive a rebuild.
-        The status bar and the single-file focus live in the settings section
-        (UI-2 PR-2); Multiview is toggled by the «Сравнить» button.
-        """
-        from echo_personal_tool.presentation.layout.layout_settings import LayoutSettingsWidget
-
-        menu = QMenu(parent)
-        menu.setObjectName("layoutMenu")
-        preset_group = QActionGroup(menu)
-        preset_group.setExclusive(True)
-        for preset in PRESETS:
-            action = menu.addAction(tr(f"layout.preset_{preset}"))
-            action.setCheckable(True)
-            action.setData(("preset", preset))
-            action.setChecked(self._layout_document.preset == preset)
-            action.triggered.connect(lambda checked, p=preset: self._on_layout_preset_selected(p) if checked else None)
-            preset_group.addAction(action)
-        menu.addSeparator()
-        tools_menu = menu.addMenu(tr("layout.tool_buttons"))
-        tools_menu.setObjectName("layoutToolButtonsMenu")
-        tools_group = QActionGroup(tools_menu)
-        tools_group.setExclusive(True)
-        for mode in LayoutSettingsWidget.TOOL_BUTTON_MODES:
-            action = tools_menu.addAction(tr(f"layout.tool_buttons_{mode}"))
-            action.setCheckable(True)
-            action.setData(("tool_buttons", mode))
-            action.setChecked(self._layout_document.tool_buttons == mode)
-            action.triggered.connect(
-                lambda checked, m=mode: self._on_layout_tool_buttons_selected(m) if checked else None
-            )
-            tools_group.addAction(action)
-        menu.addSeparator()
-        configure = menu.addAction(tr("layout.configure"))
-        configure.setData(("configure", ""))
-        configure.triggered.connect(self._open_layout_settings)
-        return menu
+        """The «Компоновка» submenu (spec §4.1): preset radios, tool buttons, «Настроить…»."""
+        return build_layout_menu(self, parent)
 
     def _show_layout_menu(self) -> None:
         """The «Компоновка» command: the same menu as the logo menu, opened at the logo."""
@@ -1721,47 +1429,7 @@ class MainWindow(QMainWindow):
         self._title_bar.set_command_text("")
 
     def _command_handlers(self) -> dict[str, object]:
-        """Action id of the catalogue -> handler of this window (spec §4.1).
-
-        Every :data:`~echo_personal_tool.presentation.command_catalog.COMMANDS`
-        action must have an entry here; ``test_command_handlers_cover_the_whole_catalogue``
-        keeps the field from offering a command that does nothing.
-        """
-        handlers: dict[str, object] = {
-            "open_folder": self._open_folder,
-            "load_server": self._open_orthanc_dialog,
-            "new_tab": self._open_empty_tab_shortcut,
-            "settings": self._show_user_preferences,
-            "layout": self._show_layout_menu,
-            "open_calculators": self._open_calculators,
-            "references": self._show_references,
-            "key_images": lambda: show_key_images(self),
-            "compare_previous": lambda: open_previous_study_comparison(self),
-            "doppler_repeats": lambda: show_doppler_repeats(self),
-            "help": self._show_help,
-            "guide": self._open_user_guide,
-            "about": self._show_about,
-            "caliper": lambda: self._on_caliper_requested(),
-            "tool_spline_area": lambda: self._on_tool_button_requested("tool.area"),
-            "tool_spline_volume": lambda: self._on_tool_button_requested("tool.volume"),
-            "tool_manual_contour": lambda: self._on_tool_button_requested("manual_contour"),
-            "tool_model_contour": lambda: self._on_tool_button_requested("model_contour"),
-            "tool_vti_trace": lambda: self._on_tool_button_requested("vti_trace"),
-            "tool_doppler_interval": lambda: self._on_tool_button_requested("doppler_interval"),
-            "tool_auto_segment": lambda: self._on_tool_button_requested("auto_segment"),
-            "heart_rate": self._on_heart_rate_requested,
-            "calibration_bmode": self._on_calibration_requested,
-            "calibration_doppler": self._on_doppler_calibration_requested,
-            "reset": self._on_reset_measurements_requested,
-            "multiview": self._on_multiview_button,
-            "focus": self.toggle_focus_mode,
-            "users": lambda: open_window_users(self),
-            "switch_user": lambda: switch_window_user(self),
-            "lock_session": lambda: lock_window_session(self),
-            "presenter": self._presenter.toggle,
-            "quit": self.close,
-        }
-        return handlers
+        return command_handlers(self)
 
     def _run_command(self, action: str) -> None:
         """Dispatch a command-catalogue action to the handler it names."""
@@ -1996,141 +1664,7 @@ class MainWindow(QMainWindow):
             gallery.set_horizontal_mode(horizontal, compact_side_panel=compact_side_panel)
 
     def _rebuild_layout(self) -> None:
-        """Assemble the content row from the slot table (spec §8.1: no flag branches)."""
-        document = self._layout_document
-        multiview = self._multiview_mode
-        # the focus view is a tab-scoped overlay over the chosen preset,
-        # not a preset of its own, so it contributes a plan and nothing else.
-        # Leaving it reassembles the same document untouched.
-        if self._focus_layout_active and not multiview:
-            plan = focus_plan()
-        else:
-            plan = slot_plan(document, multiview=multiview)
-        # The «В правой панели» mount must be released before the plan re-claims
-        # the row (row mode) or before it is re-mounted in _apply_layout_visibility.
-        self._tool_panel.set_tools_header(None)
-        self._gallery.set_multiview_enabled(multiview)
-        self._comparison.set_start_hint(None)
-        self._content_widget.setUpdatesEnabled(False)
-        try:
-            self._teardown_multiview()
-            self._release_content_layout()
-            self._teardown_bottom_gallery()
-            self._clear_splitter(self._content_splitter)
-            self._sync_gallery_mode(plan)
-
-            if SLOT_RAIL in (plan.left, plan.right):
-                self._ensure_tool_rail()
-
-            use_splitter = plan.center == SLOT_SPLIT
-            column = self._ensure_viewer_column()
-            core = self._viewer_stack
-
-            if multiview and not self._has_loaded_study:
-                # A persisted Multiview preference must not hide the empty-tab
-                # welcome page on startup. Panes are created when data arrive.
-                self._viewer_stack.setCurrentWidget(self._start_page)
-                column.set_center(core)
-                column.set_top(self._column_top_widget(plan))
-                column.set_bottom(self.protocol.ensure_step_bar())
-                self.protocol.sync_step_bar()
-                center: QWidget = column
-            elif plan.center == SLOT_PANES:
-                self._ensure_multiview_panes()
-                assert self._pane_left is not None and self._pane_right is not None
-                self._content_splitter.addWidget(self._pane_left)
-                self._content_splitter.addWidget(self._pane_right)
-                self._content_splitter.setHandleWidth(2)
-                self._content_splitter.setChildrenCollapsible(False)
-                self._content_splitter.setStretchFactor(0, 1)
-                self._content_splitter.setStretchFactor(1, 1)
-                self._content_splitter.blockSignals(True)
-                self._content_splitter.setSizes([800, 800])
-                self._content_splitter.blockSignals(False)
-                self._ensure_multiview_transport()
-                # The two panes are the column's payload already split, and the
-                # row is never assembled in Multiview (§10.2 of the comparison
-                # spec: the tools are refused there), so the splitter goes into
-                # the content row on its own.
-                column.set_center(None)
-                column.set_top(None)
-                center = self._content_splitter
-            else:
-                if self._mmode_active:
-                    # M-mode: viewer + trace in a vertical splitter, the tool row
-                    # above both of them (§4.1 — one strip per snapshot column).
-                    # This applies to every single-view preset, not only the
-                    # classic centre splitter, so a rebuild cannot drop the trace.
-                    core = self._prepare_mmode_splitter()
-                column.set_center(core)
-                column.set_top(self._column_top_widget(plan))
-                # the step bar lives in the column's bottom slot, between
-                # the image and (later) the cine loop; it hides itself when no
-                # protocol runs.
-                column.set_bottom(self.protocol.ensure_step_bar())
-                self.protocol.sync_step_bar()
-                if use_splitter:
-                    self._content_splitter.setChildrenCollapsible(True)
-                    self._content_splitter.blockSignals(True)
-                    self._content_splitter.addWidget(column)
-                    self._content_splitter.addWidget(self._tool_panel)
-                    self._content_splitter.setStretchFactor(0, 1)
-                    self._content_splitter.setStretchFactor(1, 0)
-                    self._content_splitter.setSizes([800, self._tool_panel_preferred_width()])
-                    self._content_splitter.blockSignals(False)
-                    # QSplitter can retain a minimum computed while the tool
-                    # row was still wide; let its children reflow on shrink.
-                    self._content_splitter.setMinimumWidth(0)
-                    center = self._content_splitter
-                else:
-                    center = column
-
-            if not multiview:
-                self._detach_viewer2()
-
-            left = self._slot_widget(plan.left)
-            right = self._slot_widget(plan.right)
-
-            if left is not None:
-                left.show()
-                self._content_layout.addWidget(left)
-            if center is not None:
-                center.show()
-                self._content_layout.addWidget(center, stretch=1)
-            if right is not None:
-                right.show()
-                self._content_layout.addWidget(right)
-
-            if plan.bottom is not None:
-                self._bottom_container = QWidget()
-                bottom_layout = QHBoxLayout(self._bottom_container)
-                bottom_layout.setContentsMargins(0, 0, 0, 0)
-                bottom_layout.addWidget(self._gallery)
-                if self.statusBar() is not None:
-                    status_index = self._root_layout.indexOf(self.statusBar())
-                    self._root_layout.insertWidget(status_index, self._bottom_container)
-                else:
-                    self._root_layout.addWidget(self._bottom_container)
-
-            self.statusBar().setVisible(document.status_bar_visible)
-            self._apply_layout_visibility(
-                document, multiview=multiview, plan=plan, use_splitter=use_splitter, left=left, right=right
-            )
-            if SLOT_RAIL in (plan.left, plan.right):
-                self._attach_pinned_tool_panel()
-            self._apply_tool_panel_frame(self._user_preferences)
-            self._save_layout_state()
-        finally:
-            self._content_widget.setUpdatesEnabled(True)
-        if self._mmode_active and not multiview:
-            self._sync_mmode_surface_visibility()
-        elif self._mmode_vertical_splitter is not None:
-            self._mmode_vertical_splitter.hide()
-        if multiview:
-            # Rebalance only after the splitter has a real on-screen width.
-            # Calling setSizes while it is still hidden can preserve the old
-            # viewer/tool-panel ratio on Windows (especially at high DPI).
-            QTimer.singleShot(0, self._balance_multiview_splitter)
+        rebuild_layout(self)
 
     def _balance_multiview_splitter(self) -> None:
         if not self._multiview_enabled() or self._content_splitter.count() != 2:
@@ -2511,39 +2045,7 @@ class MainWindow(QMainWindow):
         self._refresh_tool_buttons()
 
     def _on_tool_button_requested(self, button_id: str) -> None:
-        """The one entry of both views (D-09 TP).
-
-        A measurement button carries the payload of its catalog entry and ends in
-        :meth:`_on_measure_action` — the same sink the Measures menu and the panel
-        use; a mode button calls the handler its own shortcut is bound to, so a
-        click and the key cannot drift apart.
-        """
-        spec = tool_buttons.tool_button_spec(button_id)
-        if spec is None:
-            logger.warning("unknown tool button: %s", button_id)
-            return
-        payload = tool_buttons.payload(spec)
-        if payload is not None:
-            if spec.id in {"freehand_area", "freehand_volume"}:
-                # The freehand pair arms the General tool in stroke mode for
-                # this drawing; the preference itself stays untouched.
-                self._viewer.set_area_tool_mode("freehand")
-            elif spec.id in {"tool.area", "tool.volume"}:
-                # Plain pair: back to the stored preference after a freehand use.
-                self._viewer.set_area_tool_mode(getattr(self._user_preferences, "area_tool_mode", "click"))
-            self._last_contour_button = (
-                spec.id if spec.id in {"tool.area", "tool.volume", "freehand_area", "freehand_volume"} else None
-            )
-            self._on_measure_action(payload.action, payload.view, payload.phase, payload.extra)
-            self._sync_tool_button_active()
-            return
-        handler = self._tool_button_handlers().get(spec.ref)
-        if handler is None:
-            logger.warning("tool button %s has no handler", button_id)
-            return
-        self._prepared_draw.cancel()
-        handler()
-        self._sync_tool_button_active()
+        on_tool_button_requested(self, button_id)
 
     def _tool_button_handlers(self) -> dict[str, Callable[[], None]]:
         """Handlers of the mode buttons of the row and the rail.
@@ -2952,6 +2454,8 @@ class MainWindow(QMainWindow):
         if code in {"saved", "saved_drafts", "restored", "partial", "disabled"}:
             # The stored records changed: the next render reads them again.
             self._invalidate_saved_records()
+            if getattr(self, "_start_page", None) is not None and self._start_page.isVisible():
+                self._refresh_start_page_recents()
         if code not in states:
             self._show_status(text)
 
@@ -2974,46 +2478,7 @@ class MainWindow(QMainWindow):
         self._controller.resolve_persistence_conflict(box.clickedButton() is load_button)
 
     def _sync_measurement_persistence(self, stored: UserPreferences, effective: UserPreferences) -> None:
-        """Apply the autosave toggle immediately (no restart).
-
-        Enabling starts saving in this session (records of already open studies
-        are adopted first, with a RAM-vs-disk resolution when they have one).
-        Disabling settles unsaved edits first: save / discard / cancel.
-        ``stored`` is the object the dialog persisted; ``effective`` is the
-        presenter-intercepted copy the window runs with.
-        """
-        persistence = self._controller.measurement_persistence
-        enabled = effective.measurement_persistence_enabled
-        if persistence.enabled == enabled:
-            return
-        self._invalidate_saved_records()
-        if enabled:
-            self._controller.set_measurement_persistence_enabled(True)
-            return
-        if not persistence.has_pending_edits:
-            self._controller.set_measurement_persistence_enabled(False)
-            return
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(tr("persistence.disable_title"))
-        box.setText(tr("persistence.disable_dirty_text"))
-        save_button = box.addButton(tr("persistence.disable_save"), QMessageBox.ButtonRole.AcceptRole)
-        discard_button = box.addButton(tr("persistence.disable_discard"), QMessageBox.ButtonRole.DestructiveRole)
-        cancel_button = box.addButton(tr("button.cancel"), QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is discard_button:
-            if persistence.discard_pending():
-                return
-        elif clicked is save_button:
-            if persistence.flush():
-                self._controller.set_measurement_persistence_enabled(False)
-                return
-        # Cancel, or a write/discard that could not be confirmed: keep autosave
-        # on and put the stored preference back so the next launch agrees with it.
-        if clicked is not None and clicked is not cancel_button:
-            self._show_status(tr("persistence.disable_blocked"))
-        self._revert_measurement_persistence_preference(stored, effective)
+        sync_measurement_persistence(self, stored, effective)
 
     def _revert_measurement_persistence_preference(self, stored: UserPreferences, effective: UserPreferences) -> None:
         from echo_personal_tool.application.user_preferences import save_user_preferences
@@ -3225,118 +2690,13 @@ class MainWindow(QMainWindow):
                 self._mmode_widget.on_new_column(column)
 
     def _on_mmode_line_completed(self, start: object, end: object) -> None:
-        if self._mmode_widget is not None and isinstance(start, tuple) and isinstance(end, tuple):
-            cached_frames = self._controller.frame_access.frames()
-            if cached_frames:
-                self._mmode_widget.recalculate_from_frames(cached_frames, start, end, mask=self._viewer.mask_phi)
-            # Apply calibration to M-mode depth axis
-            # Priority: M-mode specific calibration > B-mode pixel spacing > fallback
-            depth_mm = 0.0
-            mmode_cal = self._viewer.mmode.calibration_state if hasattr(self._viewer, "mmode") else None
-            if mmode_cal is not None and mmode_cal.is_complete():
-                depth_mm = self._mmode_widget._num_samples * mmode_cal.vertical_mm_per_pixel
-            else:
-                state = self._controller.state_manager.snapshot
-                spacing = state.effective_pixel_spacing
-                if spacing is None:
-                    spacing = (0.1, 0.1)
-                row_spacing_mm, col_spacing_mm = spacing[0], spacing[1]
-                # Use Euclidean distance along scan line with proper pixel spacing
-                dx = abs(float(end[0]) - float(start[0]))
-                dy = abs(float(end[1]) - float(start[1]))
-                depth_mm = ((dx * col_spacing_mm) ** 2 + (dy * row_spacing_mm) ** 2) ** 0.5
-            if depth_mm > 0:
-                self._mmode_widget.set_depth_range_mm(depth_mm)
-            state = self._controller.state_manager.snapshot
-            if (
-                state.instance is not None
-                and state.instance.frame_time_ms is not None
-                and state.instance.frame_time_ms > 0
-            ):
-                self._mmode_widget.set_time_calibration_ms_per_pixel(state.instance.frame_time_ms)
-            self._show_status(tr("status.mmode_line_placed"))
+        on_mmode_line_completed(self, start, end)
 
     def _on_teichholz_ed_complete(self, measurements) -> None:
-        """Handle completion of 3 Teichholz ED calipers (МЖП, КДР, ЗСЛЖ)."""
-        if len(measurements) < 3:
-            return
-        ivsd = measurements[0].value_mm
-        lvidd = measurements[1].value_mm
-        lvpwd = measurements[2].value_mm
-        if ivsd is None or lvidd is None or lvpwd is None:
-            return
-        from echo_personal_tool.domain.calculations.teichholz_mmode import compute_teichholz_from_mmode
-
-        study_uid = self._controller._current_study_uid
-        session = self._controller._measurement_session.get(study_uid) if study_uid else None
-        height_cm = session.height_cm if session else None
-        weight_kg = session.weight_kg if session else None
-        result = compute_teichholz_from_mmode(
-            ivsd_mm=ivsd,
-            lvidd_mm=lvidd,
-            lvpwd_mm=lvpwd,
-            height_cm=height_cm,
-            weight_kg=weight_kg,
-        )
-        self._show_status(
-            f"{tr('mmode.teich_ed_labels.0')}={_fmt('lv.ivsd', ivsd, 'mm')} "
-            f"{tr('mmode.teich_ed_labels.1')}={_fmt('lv.lvedd', lvidd, 'mm')} "
-            f"{tr('mmode.teich_ed_labels.2')}={_fmt('lv.lvpwd', lvpwd, 'mm')} "
-            f"{tr('domain.report.kdo')}={_fmt('lv.edv_teich', result.edv_ml, 'mL')} {tr('strain.unit_ml')}  "
-            f"{tr('domain.report.rwt')}={_fmt('lv.rwt', result.rwt or 0.0, '')}  {tr('domain.report.lvm')}={_fmt('lv.mass', result.lvm_g or 0.0, 'g')} g"
-        )
+        on_teichholz_ed_complete(self, measurements)
 
     def _on_teichholz_es_complete(self, measurement) -> None:
-        """Handle completion of Teichholz ESV caliper (КСР)."""
-        if measurement.value_mm is None:
-            return
-        from echo_personal_tool.domain.calculations.teichholz_mmode import compute_teichholz_from_mmode
-        from echo_personal_tool.domain.models.linear_measurement import LinearMeasurement
-
-        if self._mmode_widget is None:
-            return
-        ed_values = self._mmode_widget._measurement_tool.get_teichholz_ed_values()
-        if ed_values is None:
-            return
-        ivsd, lvidd, lvpwd = ed_values
-        lvesd = measurement.value_mm
-        study_uid = self._controller._current_study_uid
-        session = self._controller._measurement_session.get(study_uid) if study_uid else None
-        height_cm = session.height_cm if session else None
-        weight_kg = session.weight_kg if session else None
-        result = compute_teichholz_from_mmode(
-            ivsd_mm=ivsd,
-            lvidd_mm=lvidd,
-            lvpwd_mm=lvpwd,
-            lvesd_mm=lvesd,
-            height_cm=height_cm,
-            weight_kg=weight_kg,
-        )
-        # Store as linear measurements for overlay integration
-        instance = self._controller.state_manager.snapshot.instance
-        instance_uid = instance.sop_instance_uid if instance else ""
-        linear = (
-            LinearMeasurement(label="IVSd", pixel_length=0, millimeter_length=ivsd, sop_instance_uid=instance_uid),
-            LinearMeasurement(label="LVEDD", pixel_length=0, millimeter_length=lvidd, sop_instance_uid=instance_uid),
-            LinearMeasurement(label="LVPWd", pixel_length=0, millimeter_length=lvpwd, sop_instance_uid=instance_uid),
-            LinearMeasurement(label="LVESD", pixel_length=0, millimeter_length=lvesd, sop_instance_uid=instance_uid),
-        )
-        # Enter through the viewer: it owns the clip's caliper list, and its
-        # report is what the study session treats as authoritative.
-        self._viewer.add_linear_measurements(linear)
-        self._sync_results_overlay(self._controller.state_manager.snapshot)
-        lvmi_str = (
-            f"  {tr('domain.report.lvmi')}={_fmt('lv.mass_i', result.lvmi_g_m2, 'g/m²')} g/m²"
-            if result.lvmi_g_m2
-            else ""
-        )
-        self._show_status(
-            f"{tr('mmode.teichholz')}: {tr('mmode.teich_ed_labels.0')}={_fmt('lv.ivsd', result.ivsd_mm, 'mm')} {tr('mmode.teich_ed_labels.2')}={_fmt('lv.lvpwd', result.lvpwd_mm, 'mm')} "
-            f"{tr('mmode.teich_ed_labels.1')}={_fmt('lv.lvedd', result.lvidd_mm, 'mm')} {tr('mmode.label_es')}={_fmt('lv.lvesd', lvesd, 'mm')} "
-            f"{tr('domain.report.kdo')}={_fmt('lv.edv_teich', result.edv_ml, 'mL')} {tr('domain.report.kso')}={_fmt('lv.esv_teich', result.esv_ml or 0.0, 'mL')} "
-            f"{tr('domain.report.fv')}={_fmt('lv.ef_teich', result.lvef_percent or 0.0, '%')}%  "
-            f"{tr('domain.report.rwt')}={_fmt('lv.rwt', result.rwt or 0.0, '')}  {tr('domain.report.lvm')}={_fmt('lv.mass', result.lvm_g or 0.0, 'g')} g{lvmi_str}"
-        )
+        on_teichholz_es_complete(self, measurement)
 
     def _wire_wl_persistence(self) -> None:
         for slider_widget in (
@@ -3354,7 +2714,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_dicom_inspector(self) -> None:
         instance = self._controller.state_manager.snapshot.instance
-        path = instance.path if instance is not None else None
+        path = instance.path if instance is not None and getattr(instance, "media_format", "dicom") == "dicom" else None
         self._tool_panel.load_dicom_inspector(path)
 
     def _save_diagnostics(self) -> None:
@@ -3614,54 +2974,7 @@ class MainWindow(QMainWindow):
         return dialog.frame_range()
 
     def _on_export_mp4_requested(self, instance: object) -> None:
-        if not check_window_permission(self, Permission.EXPORT_DATA):
-            return
-        if not isinstance(instance, InstanceMetadata) or instance.path is None:
-            return
-        frame_range = self._ask_frame_range(instance)
-        if frame_range is False:
-            return
-        from echo_personal_tool.presentation.styled_dialogs import styled_save_file
-
-        dest, _ = styled_save_file(
-            self,
-            tr("dialog.export_mp4.title"),
-            "",
-            "MP4 (*.mp4)",
-        )
-        if not dest:
-            return
-        # The mask resolves the profile from the exported file's own header, not
-        # from whatever the viewer happens to show, so exporting a clip from the
-        # gallery anonymizes it like the preview of that clip does.
-        mask = frame_masker(instance.path, enabled=self._viewer.phi_masking_enabled)
-        if instance.media_format == "mp4" and mask is None and frame_range is None:
-            import shutil as _shutil
-
-            _shutil.copy2(str(instance.path), dest)
-            self._show_status(tr("status.mp4_copied", dest=dest))
-            return
-        from echo_personal_tool.application.workers.mp4_export_worker import (
-            Mp4ExportWorker,
-        )
-
-        self._show_status(tr("status.mp4_exporting"))
-        worker = Mp4ExportWorker(
-            source_path=Path(instance.path),
-            dest_path=dest,
-            media_format=instance.media_format,
-            frame_time_ms=instance.frame_time_ms,
-            mask=mask,
-            frame_range=frame_range,
-            parent=self,
-        )
-        worker.signals.progress.connect(self._on_mp4_export_progress, Qt.ConnectionType.QueuedConnection)
-
-        worker.signals.finished.connect(self._on_mp4_export_finished, Qt.ConnectionType.QueuedConnection)
-
-        worker.signals.failed.connect(self._on_mp4_export_failed, Qt.ConnectionType.QueuedConnection)
-
-        QThreadPool.globalInstance().start(worker)
+        on_export_mp4_requested(self, instance)
 
     def _on_mp4_export_progress(self, current: int, total: int) -> None:
         self._show_status(tr("status.mp4_export_progress", current=current, total=total))
@@ -3741,6 +3054,8 @@ class MainWindow(QMainWindow):
             # A CT/MR stack is a real content surface, never the welcome page.
             self._ctmr.show_stack_viewer()
             return
+        if visible:
+            self._refresh_start_page_recents()
         target = self._start_page if visible else self._viewer
         self._viewer_stack.setCurrentWidget(target)
 
@@ -4253,50 +3568,9 @@ class MainWindow(QMainWindow):
         return False
 
     @_prof
-    def _sync_results_overlay(self, state: ViewerState) -> None:
-        time_calibrated = self._viewer.doppler.is_time_calibrated()
-        instance = state.instance
-        instance_uid = instance.sop_instance_uid if instance is not None else None
-
-        overlay_snapshot = self._controller.compute_overlay_snapshot(state)
-        fresh_html = format_results_overlay_html(
-            overlay_snapshot,
-            time_calibrated=time_calibrated,
-            length_display_unit=self._user_preferences.length_display_unit,
-        )
-        logger.debug(
-            "_sync_overlay: uid=%s html_len=%d linear=%d",
-            instance_uid,
-            len(fresh_html),
-            len(overlay_snapshot.linear_measurements) if overlay_snapshot else 0,
-        )
-
-        if instance_uid is not None:
-            if fresh_html.strip():
-                self._instance_overlay_cache[instance_uid] = fresh_html
-                # Cap cache size to prevent unbounded growth
-                if len(self._instance_overlay_cache) > 500:
-                    oldest = next(iter(self._instance_overlay_cache))
-                    del self._instance_overlay_cache[oldest]
-                display_text = fresh_html
-            else:
-                self._instance_overlay_cache.pop(instance_uid, None)
-                display_text = ""
-        else:
-            display_text = fresh_html
-
-        self._viewer.set_results_overlay(display_text)
-        self._presenter.forward_results_overlay(display_text)
-
-        snapshot = state.measurement_snapshot
-        if snapshot is not None:
-            indexed = snapshot.indexed
-            self._tool_panel.set_patient_metrics(
-                snapshot.height_cm,
-                snapshot.weight_kg,
-                indexed.bsa_basis if indexed is not None else None,
-            )
-        self._sync_doppler_tool_availability()
+    @_prof
+    def _sync_results_overlay(self, state: object) -> None:
+        sync_results_overlay(self, state)
 
     def _build_report_coordinator(self) -> ReportCoordinator:
         return build_window_report_coordinator(self)
@@ -4465,12 +3739,10 @@ class MainWindow(QMainWindow):
     # ── Radial menu (TP-6, spec §4.4) ──────────────────────────────
 
     def _radial_context(self) -> str:
-        """The explicit vessel override, otherwise the acquisition context."""
-        if self._tool_panel.is_v2 and self._tool_panel.measure.context() == "vessels":
-            return "vessels"
-        if self._mmode_active:
-            return "m"
-        return "doppler" if self._viewer.doppler.is_context() else "2d"
+        """Resolve the radial-menu mode (``2d``, ``m``, ``doppler``, ``us``, or ``vessels``)."""
+        from echo_personal_tool.presentation.radial_menu_settings_dialog import resolve_window_radial_context
+
+        return resolve_window_radial_context(self)
 
     def _radial_sector_labels(self) -> tuple[tuple[str, str], ...]:
         """``(tool_id, caption)`` for the wheel, in profile/fallback order."""
@@ -4494,7 +3766,7 @@ class MainWindow(QMainWindow):
             measure.highlight_tool(tool_id)
 
     def _on_radial_more(self) -> None:
-        """«Ещё…», a jerk to a free sector, or a quick click: the legacy menu."""
+        """Quick right-click or unconfigured sector: open the legacy frame menu."""
         self._viewer._show_save_context_menu(None)
 
     @_prof
@@ -4523,55 +3795,7 @@ class MainWindow(QMainWindow):
         return True
 
     def _wire_ui(self) -> None:
-        from echo_personal_tool.presentation.study_header_controls import install_study_header_controls
-
-        install_study_header_controls(self)
-        self._viewer.fps_override_requested.connect(self._on_fps_override_requested)
-        self._system_bar.open_folder_requested.connect(self._open_folder)
-        self._system_bar.load_from_server_requested.connect(self._open_orthanc_dialog)
-        self._system_bar.send_to_server_requested.connect(self._send_to_server)
-        self._system_bar.reset_session_requested.connect(self._on_reset_measurements_requested)
-        self._system_bar.calibration_requested.connect(self._on_calibration_requested)
-        self._system_bar.doppler_calibration_requested.connect(self._on_doppler_calibration_requested)
-        self._system_bar.heart_rate_requested.connect(self._on_heart_rate_requested)
-        self._system_bar.references_requested.connect(self._show_references)
-        self._system_bar.report_mode_changed.connect(self.report_coordinator.set_mode)
-        self._system_bar.study_profile_changed.connect(self._on_study_profile_changed)
-        self._system_bar.viewing_mode_changed.connect(self._set_viewing_mode)
-        if self._system_bar._btn_presenter is not None:
-            self._system_bar.presenter_toggle_requested.connect(self._presenter.toggle)
-            self._install_presenter_menu()
-        self._tool_panel.action_requested.connect(self._on_measure_action)
-        self._tool_panel.measurement_context_changed.connect(self._on_tool_measurement_context_changed)
-        self._tool_panel.doppler_mode_changed.connect(self._viewer.doppler.set_mode_override)
-        # the S2 card of the rows (hover 400 ms / the registry key)
-        # and the «Нормы» dots switch (UD-14/UQ-03 — the position is remembered).
-        self._tool_panel.open_reference_requested.connect(self._open_reference_dialog)
-        self._tool_panel.norms_toggled.connect(self._on_norms_toggled)
-        self._tool_panel.set_reference_sex_provider(self._row_reference_sex)
-        self._tool_panel.set_norms_visible(bool(getattr(self._user_preferences, "reference_norm_dots", False)))
-        # the same chip tells the row and the rail which context to
-        # dim against (D-03 TP); the window keeps no second copy of the mode.
-        self._tool_panel.doppler_mode_changed.connect(self._on_tool_doppler_mode_changed)
-        self._tool_panel.patient_metrics_changed.connect(self._controller.on_patient_metrics_changed)
-        self._tool_panel.calculator_input_changed.connect(self._controller.set_calculator_input)
-        self._tool_panel.results_requested.connect(self.report_coordinator.show_results)
-        self._tool_panel.magnetic_snap_changed.connect(self._on_magnetic_snap_changed)
-        self._tool_panel.despeckle_changed.connect(self._on_despeckle_changed)
-        self._tool_panel.auto_play_changed.connect(self._on_auto_play_changed)
-        # the protocol card of the 2.0 panel drives one session per
-        # tab; the legacy Measures tab simply has no card.
-        if self._tool_panel.is_v2:
-            self._tool_panel.protocol_selected.connect(self.protocol.select)
-            self._tool_panel.protocol_step_activated.connect(self.protocol.activate_step)
-            self._tool_panel.protocol_stop_requested.connect(self.protocol.stop_requested)
-            self._tool_panel.protocol_skip_requested.connect(self.protocol.skip)
-            self._tool_panel.protocol_auto_advance_toggled.connect(self.protocol.auto_advance_toggled)
-            self._tool_panel.set_protocols(self._available_protocols())
-        self._controller.study_projection_changed.connect(self.protocol.study_projection_changed)
-        self._controller.speckle_result_ready.connect(self._on_speckle_result_ready)
-        self._apply_magnetic_snap_from_preferences()
-        self._apply_despeckle_from_preferences()
+        wire_ui(self)
 
     def _apply_magnetic_snap_from_preferences(self) -> None:
         enabled = self._user_preferences.magnetic_snap_enabled
@@ -4599,7 +3823,10 @@ class MainWindow(QMainWindow):
         on_measure_action(self, action, view, phase, extra)
 
     def _on_spline_area_requested(self) -> None:
+        from echo_personal_tool.presentation.window.teichholz_es import cancel_conflicting_planar_tool
+
         self._tool_panel.measure.clear_action_highlight()
+        cancel_conflicting_planar_tool(self)
         if self._viewer.start_generic_area_contour():
             self._viewer.clear_frame_overlay()
             self._show_status(tr("status.area_tool"))
@@ -4607,7 +3834,10 @@ class MainWindow(QMainWindow):
             self._show_status("Load a frame first (or finish the active tool)")
 
     def _on_spline_volume_requested(self) -> None:
+        from echo_personal_tool.presentation.window.teichholz_es import cancel_conflicting_planar_tool
+
         self._tool_panel.measure.clear_action_highlight()
+        cancel_conflicting_planar_tool(self)
         if self._viewer.start_generic_volume_contour():
             self._viewer.clear_frame_overlay()
             self._show_status(tr("status.volume_tool"))
@@ -4709,7 +3939,8 @@ class MainWindow(QMainWindow):
 
     def _on_mmode_time_hr_from_menu(self) -> None:
         """Start horizontal time/HR caliper in the current viewer window (no anatomical M-mode panel)."""
-        self._viewer.mmode.try_apply_from_dicom_or_heuristic()
+        if not self._viewer.mmode.is_calibrated():
+            self._viewer.mmode.try_apply_from_dicom_or_heuristic()
 
         if not self._viewer.mmode.is_calibrated():
             self._viewer.mmode.start_panel_calibration()
@@ -4723,7 +3954,8 @@ class MainWindow(QMainWindow):
 
     def _start_mmode_frame_sequence_or_calibrate(self, labels: tuple[str, ...], *, ed: bool) -> None:
         """Apply Teichholz labels to the current M-mode frame instead of launching anatomic M-mode."""
-        self._viewer.mmode.try_apply_from_dicom_or_heuristic()
+        if not self._viewer.mmode.is_calibrated():
+            self._viewer.mmode.try_apply_from_dicom_or_heuristic()
         if not self._viewer.mmode.is_calibrated():
             if self._viewer.mmode.start_panel_calibration():
                 self._show_status(tr("status.mmode_calibration_start"))
@@ -4739,6 +3971,8 @@ class MainWindow(QMainWindow):
             self._viewer.append_frame_overlay(tr("status.lv_diastole_overlay"))
             self._show_status(tr("status.lv_diastole_sequence"))
         else:
+            self._viewer.clear_frame_overlay()
+            self._viewer.append_frame_overlay(tr("status.lv_systole_place"))
             self._show_status(tr("status.lv_systole_place"))
 
     def _on_teichholz_ed_from_menu(self) -> None:
@@ -4759,52 +3993,9 @@ class MainWindow(QMainWindow):
         self._viewer.start_area_compare(kind=kind)
 
     @_prof
+    @_prof
     def _on_reset_measurements_requested(self) -> None:
-        if not check_window_permission(self, Permission.EDIT_MEASUREMENTS):
-            return
-        if self._user_preferences.confirm_reset:
-            answer = QMessageBox.question(
-                self,
-                tr("status.reset_session_title"),
-                tr("status.reset_session_body"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                return
-        self._lav_bi_active = False
-        self._rv_fac_awaiting_es = False
-        # a reset is a new study for the protocol (S-02).
-        self.protocol.study_changed()
-        self._instance_overlay_cache.clear()
-        self._viewer.cancel_active_tool()
-        self._viewer.set_results_overlay("")
-        self._viewer.doppler.clear_calibration_display(keep_time_scale=True)
-        self._viewer.doppler.clear_measurements()
-        self._viewer.clear_speckle_overlay()
-        if self._strain_window is not None:
-            self._strain_window.close()
-            self._strain_window = None
-        self._viewer.reset_dist_caliper_serial()
-        self._controller.reset_measurements_and_calibration()
-        self._viewer.set_results_overlay("")
-        self._last_overlay_state = None
-        if self._viewer._current_frame is None:
-            self._show_status(tr("status.measurements_reset"))
-            return
-        if self._controller.needs_manual_calibration():
-            self._viewer._auto_calibration_succeeded = False
-            if self._controller.try_auto_depth_calibration(self._viewer._current_frame):
-                self._viewer.show_calibration_ok_overlay()
-            else:
-                self._viewer.start_calibration_caliper()
-        elif self._viewer.doppler.is_context():
-            if self._viewer.doppler.start_scale_calibration():
-                self._show_status(self._viewer.doppler.calibration_prompt())
-            else:
-                self._show_status(tr("status.load_first_frame_doppler"))
-        self._sync_doppler_tool_availability()
-        self._show_status(tr("status.measurements_reset"))
+        on_reset_measurements_requested(self)
 
     def _on_calibration_requested(self) -> None:
         if not check_window_permission(self, Permission.EDIT_MEASUREMENTS):
@@ -4821,48 +4012,7 @@ class MainWindow(QMainWindow):
             self._show_status(tr("status.calibration_cancelled"))
 
     def _on_heart_rate_requested(self) -> None:
-        if self._multiview_tool_blocked("heart_rate"):
-            return
-        snapshot = self._controller.state_manager.snapshot
-        if snapshot.instance is None:
-            self._show_status("Load a cine first")
-            return
-        from PySide6.QtCore import QThreadPool
-
-        from echo_personal_tool.application.workers.heart_rate_worker import HeartRateWorker
-
-        # Collect contour areas for area-time method
-        contour_areas: list[float] | None = None
-        contour_frame_indices: list[int] | None = None
-        contours = self._viewer.contours()
-        if contours:
-            from echo_personal_tool.domain.services.contour_geometry import (
-                polygon_area_mm2,
-            )
-
-            pixel_spacing = snapshot.instance.pixel_spacing or (1.0, 1.0)
-            areas: list[float] = []
-            indices: list[int] = []
-            for c in contours:
-                if c.chamber == "LV" and len(c.points) >= 3:
-                    area = polygon_area_mm2(c.points, pixel_spacing)
-                    areas.append(area)
-                    indices.append(c.frame_index)
-            if len(areas) >= 4:
-                contour_areas = areas
-                contour_frame_indices = indices
-
-        worker = HeartRateWorker(
-            source_path=snapshot.instance.path,
-            media_format=snapshot.instance.media_format,
-            frame_time_ms=snapshot.instance.frame_time_ms,
-            contour_areas=contour_areas,
-            contour_frame_indices=contour_frame_indices,
-        )
-        worker.signals.finished.connect(self._on_heart_rate_result, Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(self._on_heart_rate_failed, Qt.ConnectionType.QueuedConnection)
-        self._show_status("Estimating heart rate…")
-        QThreadPool.globalInstance().start(worker)
+        on_heart_rate_requested(self)
 
     def _on_heart_rate_result(self, bpm: float, confidence: float, method: str) -> None:
         method_label = {
@@ -5095,8 +4245,12 @@ class MainWindow(QMainWindow):
             self._show_status(tr("status.load_frame"))
 
     def _on_linear_caliper_sequence_completed(self) -> None:
+        from echo_personal_tool.presentation.window.teichholz_es import handle_mmode_lv_sequence_completed
+
         if self._viewer.last_caliper_sequence()[:1] == ("ORGAN-VOL-1",):
             self._show_status(tr("status.organ_volume_done"))
+            return
+        if handle_mmode_lv_sequence_completed(self, MeasurementAction.TEICHHOLZ_ES):
             return
         self._tool_panel.measure.highlight_action(MeasurementAction.LV2D_ES)
         # The diastole sequence is the first half of one measurement pair: the

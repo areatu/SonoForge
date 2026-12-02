@@ -49,7 +49,6 @@ from echo_personal_tool.domain.measurement_catalog import (
     MEASUREMENTS,
     SECTIONS,
     ToolSpec,
-    tools_for_context,
 )
 from echo_personal_tool.domain.tool_layout_v3 import (
     CONTEXT_COMMON,
@@ -65,6 +64,15 @@ PANEL_CONTEXT_2D = "2d"
 PANEL_CONTEXT_M = "m"
 PANEL_CONTEXT_DOPPLER = "doppler"
 PANEL_CONTEXT_VESSELS = "vessels"
+#: 2D ultrasound mode outside echocardiography (radial menu mode «US»).
+PANEL_CONTEXT_US = "us"
+#: Modes configurable in the radial-menu settings dialog.
+RADIAL_MODES: tuple[str, ...] = (
+    PANEL_CONTEXT_2D,
+    PANEL_CONTEXT_M,
+    PANEL_CONTEXT_DOPPLER,
+    PANEL_CONTEXT_US,
+)
 #: Item 10 of the 2026-11-06 list: the label picker of a traced contour.  It is
 #: not a panel context (no tool row uses it) — it exists so a planimeter
 #: polygon can be named from the same catalog the calipers use.
@@ -161,8 +169,25 @@ DEFAULT_RADIAL: Mapping[str, tuple[str, ...]] = {
         "lv.esv_a4c",
         "av.d",
     ),
-    PANEL_CONTEXT_M: ("lv.linear_ed.m", "lv.lvesd.m", "mmode.caliper"),
+    PANEL_CONTEXT_M: (
+        "lv.linear_ed.m",
+        "lv.lvesd.m",
+        "mmode.caliper",
+        "mmode.time_hr",
+        "rv.tapse",
+        "ivc.d_exp",
+        "ivc.d_insp",
+    ),
     PANEL_CONTEXT_DOPPLER: ("mv.e", "mv.a", "av.vmax", "av.vti", "tr.vmax", "lvot.vti", "tdi.e_sept"),
+    PANEL_CONTEXT_US: (
+        "tool.caliper",
+        "tool.area",
+        "tool.organ_volume",
+        "vessel.stenosis_d",
+        "vessel.stenosis_area",
+        "liver.rlt",
+        "kidney.right_length",
+    ),
     PANEL_CONTEXT_VESSELS: (
         "tool.caliper",
         "tool.area",
@@ -560,9 +585,45 @@ def default_favorites(context: str, doppler_mode: str | None = None) -> tuple[st
     return DEFAULT_FAVORITES[normalize_panel_context(context)]
 
 
+def normalize_radial_context(context: str | None) -> str:
+    """Normalize a radial-menu mode key (``2d``, ``m``, ``doppler``, ``us``, ``vessels``)."""
+    value = (context or "").strip().lower()
+    if value == PANEL_CONTEXT_US:
+        return PANEL_CONTEXT_US
+    return normalize_panel_context(value)
+
+
 def default_radial(context: str) -> tuple[str, ...]:
     """Radial-menu sectors of a context when the profile does not override them."""
-    return DEFAULT_RADIAL[normalize_panel_context(context)]
+    return DEFAULT_RADIAL[normalize_radial_context(context)]
+
+
+def resolve_radial_sectors(layout: Layout | None, context: str, study_profile_id: str = "") -> tuple[str, ...]:
+    """Resolve up to 7 radial-menu tool ids for ``context`` from ``layout`` or defaults."""
+    from echo_personal_tool.domain.release_visibility import HIDDEN_TOOL_IDS
+    from echo_personal_tool.domain.study_profiles import normalize_profile_id, study_profile
+
+    normalized = normalize_radial_context(context)
+    layout_profile = layout.profile() if layout is not None else None
+    configured: tuple[str, ...] | None = None
+    if layout_profile is not None:
+        if normalized in layout_profile.radial:
+            configured = tuple(layout_profile.radial[normalized])
+        elif normalized == PANEL_CONTEXT_VESSELS and PANEL_CONTEXT_US in layout_profile.radial:
+            configured = tuple(layout_profile.radial[PANEL_CONTEXT_US])
+    if configured is not None:
+        return tuple(tid for tid in configured if tid in CATALOG and tid not in HIDDEN_TOOL_IDS)[:7]
+
+    sectors = default_radial(normalized)
+    if normalized in (PANEL_CONTEXT_US, PANEL_CONTEXT_VESSELS):
+        return tuple(tid for tid in sectors if tid in CATALOG and tid not in HIDDEN_TOOL_IDS)[:7]
+    if not study_profile_id:
+        return sectors
+    return filter_tool_ids_for_profile(
+        sectors,
+        study_profile(normalize_profile_id(study_profile_id)),
+        applies=True,
+    )
 
 
 def favorite_key(index: int) -> str:
@@ -666,7 +727,8 @@ def all_context_tools(
 
 # ── Search ──────────────────────────────────────────────────────────
 
-#: A physical QWERTY key typed while the RU layout is on: ``rlh`` → ``кдр``.
+#: A physical QWERTY key typed while the RU layout is on: ``rlh`` → ``кдр``
+#: (includes shifted punctuation keys ``{ } : " < > ~`` for ``Х Ъ Ж Э Б Ю Ё``).
 _EN_TO_RU = str.maketrans(
     {
         "q": "й",
@@ -680,7 +742,9 @@ _EN_TO_RU = str.maketrans(
         "o": "щ",
         "p": "з",
         "[": "х",
+        "{": "х",
         "]": "ъ",
+        "}": "ъ",
         "a": "ф",
         "s": "ы",
         "d": "в",
@@ -691,7 +755,9 @@ _EN_TO_RU = str.maketrans(
         "k": "л",
         "l": "д",
         ";": "ж",
+        ":": "ж",
         "'": "э",
+        '"': "э",
         "z": "я",
         "x": "ч",
         "c": "с",
@@ -700,14 +766,53 @@ _EN_TO_RU = str.maketrans(
         "n": "т",
         "m": "ь",
         ",": "б",
+        "<": "б",
         ".": "ю",
+        ">": "ю",
         "/": ".",
         "`": "ё",
+        "~": "ё",
     }
 )
-_RU_TO_EN = str.maketrans({value: key for key, value in _EN_TO_RU.items() if len(value) == 1})
+_RU_TO_EN = str.maketrans(
+    {
+        "й": "q",
+        "ц": "w",
+        "у": "e",
+        "к": "r",
+        "е": "t",
+        "н": "y",
+        "г": "u",
+        "ш": "i",
+        "щ": "o",
+        "з": "p",
+        "х": "[",
+        "ъ": "]",
+        "ф": "a",
+        "ы": "s",
+        "в": "d",
+        "а": "f",
+        "п": "g",
+        "р": "h",
+        "о": "j",
+        "л": "k",
+        "д": "l",
+        "ж": ";",
+        "э": "'",
+        "я": "z",
+        "ч": "x",
+        "с": "c",
+        "м": "v",
+        "и": "b",
+        "т": "n",
+        "ь": "m",
+        "б": ",",
+        "ю": ".",
+        "ё": "`",
+    }
+)
 _CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
-_LATIN_RE = re.compile(r"[A-Za-z]")
+_EN_LAYOUT_RU_RE = re.compile(r"""[A-Za-z\[\]\{\};:'",.<>`~]""")
 _PUNCT_RE = re.compile(r"[^\w\s′]+", re.UNICODE)
 
 
@@ -718,17 +823,18 @@ def _normalize_text(text: str) -> str:
 
 
 def query_variants(query: str) -> tuple[str, ...]:
-    """The query itself plus its RU↔EN mis-layout twins (A-02)."""
-    base = _normalize_text(query)
-    if not base:
-        return ()
-    variants = [base]
-    if _LATIN_RE.search(base):
-        transliterated = _normalize_text(base.translate(_EN_TO_RU))
+    """The case-folded query plus its RU↔EN mis-layout twins (A-02)."""
+    folded = (query or "").casefold()
+    base = _normalize_text(folded)
+    variants: list[str] = []
+    if base:
+        variants.append(base)
+    if _EN_LAYOUT_RU_RE.search(folded):
+        transliterated = _normalize_text(folded.translate(_EN_TO_RU))
         if transliterated and transliterated not in variants:
             variants.append(transliterated)
-    if _CYRILLIC_RE.search(base):
-        transliterated = _normalize_text(base.translate(_RU_TO_EN))
+    if _CYRILLIC_RE.search(folded):
+        transliterated = _normalize_text(folded.translate(_RU_TO_EN))
         if transliterated and transliterated not in variants:
             variants.append(transliterated)
     return tuple(variants)
@@ -826,15 +932,15 @@ def search_tools(
     study_profile_id: str = "",
     limit: int = SEARCH_LIMIT,
 ) -> tuple[ToolMatch, ...]:
-    """Ranked tools of the current context for a search query.
+    """Ranked tools across all modes/contexts for a case-insensitive search query.
 
-    Searches RU and EN labels, synonyms, measurement labels and the old
-    labels kept as synonyms.  A query typed in the wrong layout is matched
-    through its transliteration (A-02).  Only tools the current context can
-    run are returned; the panel does not offer a CW trace on a PW clip.  A
-    chosen study profile narrows the same way it narrows the panel: searching
-    «КДР» in a renal study must not offer an echocardiography sequence.
+    Searches RU and EN labels, synonyms, measurement labels and legacy labels
+    across every release-visible tool regardless of the currently active mode
+    (e.g. finding «Площадь» while viewing Doppler, or «Сист. ДЛА» while in 2D).
+    When two tools share the same label across modes (such as 2D vs M-mode
+    «ЛЖ-диастола»), tools belonging to the active context/profile rank first.
     """
+    del layout
     variants = query_variants(query)
     if not variants:
         return ()
@@ -844,28 +950,19 @@ def search_tools(
     catalog_contexts = context_catalog_contexts(context, doppler_mode)
     candidates = [
         tool
-        for tool in tools_for_context(next(iter(sorted(catalog_contexts))))
-        if tool.contexts & catalog_contexts
-        and _flags_ok(tool.flags, preferences, ai_available=ai_available)
-        and tool_visible_for_profile(tool, profile)
+        for tool in CATALOG.values()
+        if _flags_ok(tool.flags, preferences, ai_available=ai_available) and tool_visible_for_profile(tool, None)
     ]
-    # Vessel tools are not reachable from every catalog context: take the
-    # union explicitly instead of relying on one representative.
-    if len(catalog_contexts) > 1:
-        candidates = [
-            tool
-            for tool in CATALOG.values()
-            if tool.contexts & catalog_contexts
-            and _flags_ok(tool.flags, preferences, ai_available=ai_available)
-            and tool_visible_for_profile(tool, profile)
-        ]
-    matches: list[ToolMatch] = []
+    ranked: list[tuple[int, int, int, str, ToolMatch]] = []
     for tool in candidates:
         match = _best_match(tool, variants, language)
-        if match is not None:
-            matches.append(match)
-    matches.sort(key=lambda item: (item.score, item.tool.id))
-    return tuple(matches[:limit])
+        if match is None:
+            continue
+        in_context_penalty = 0 if (tool.contexts & catalog_contexts) else 1
+        in_profile_penalty = 0 if (profile is None or tool_visible_for_profile(tool, profile)) else 1
+        ranked.append((match.score, in_context_penalty, in_profile_penalty, match.tool.id, match))
+    ranked.sort(key=lambda item: item[:4])
+    return tuple(item[4] for item in ranked[:limit])
 
 
 # ── Section progress (TP-2 PR-2 wires the status provider) ──────────

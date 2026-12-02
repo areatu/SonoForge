@@ -23,7 +23,7 @@
         "win",
         "window"
       ],
-      "total": 2030,
+      "total": 2026,
       "files": {
         "tests/unit/test_caliper_doppler_and_repeat.py": 6,
         "tests/unit/test_cine_phase_routing.py": 22,
@@ -35,7 +35,7 @@
         "tests/unit/test_linear_caliper_click_click.py": 9,
         "tests/unit/test_main_window_doppler.py": 38,
         "tests/unit/test_main_window_extended.py": 49,
-        "tests/unit/test_main_window_layout.py": 266,
+        "tests/unit/test_main_window_layout.py": 262,
         "tests/unit/test_main_window_measurement_actions.py": 51,
         "tests/unit/test_main_window_tabs.py": 335,
         "tests/unit/test_main_window_vessel.py": 18,

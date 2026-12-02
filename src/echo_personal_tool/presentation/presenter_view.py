@@ -842,6 +842,7 @@ class PresenterMode(QObject):
             layer.labels = speaker.labels
             layer.line_width = speaker.line_width
             layer.fill_alpha = speaker.fill_alpha
+            layer.smoothing_level = speaker.smoothing_level
             layer.visible = set(speaker.visible)
             layer.colors = dict(speaker.colors)
         state = self._host._controller.state_manager.snapshot

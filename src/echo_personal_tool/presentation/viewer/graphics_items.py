@@ -9,13 +9,14 @@ these names (private ones included).  No behaviour changed in the move.
 
 from __future__ import annotations
 
+import time
 import weakref
 from dataclasses import dataclass
 from typing import Any, cast
 
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QMouseEvent, QPainterPath
 from PySide6.QtWidgets import QLabel, QWidget
 from shiboken6 import isValid
 
@@ -32,9 +33,45 @@ class ContourViewBox(pg.ViewBox):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._viewer_widget: Any = None
-        self._prepared_draw_tool = None  # speaker-only visual teaching tool
+        self._prepared_draw_tool: Any = None  # speaker-only visual teaching tool
+        self._prepared_anatomy_layer: Any = None
+        self._last_teaching_dblclick_ts: float = 0.0
         self.setMenuEnabled(False)
         self.setMouseEnabled(x=False, y=False)
+
+    def _can_edit_prepared_anatomy_label(self) -> bool:
+        if self._prepared_anatomy_layer is None:
+            return False
+        if self._prepared_draw_tool is not None and self._prepared_draw_tool.structure is not None:
+            return False
+        v = self._viewer_widget
+        if v is None:
+            return True
+        doppler = getattr(v, "doppler", None)
+        mmode = getattr(v, "mmode", None)
+        doppler_active = (
+            bool(doppler.has_active_tool()) if doppler is not None and hasattr(doppler, "has_active_tool") else False
+        )
+        mmode_active = (
+            bool(mmode.has_active_tool()) if mmode is not None and hasattr(mmode, "has_active_tool") else False
+        )
+        if (
+            bool(getattr(v, "_linear_caliper_active", False))
+            or bool(getattr(v, "_calibration_active", False))
+            or bool(getattr(v, "_contour_mode_active", False))
+            or doppler_active
+            or mmode_active
+        ):
+            return False
+        return True
+
+    def mouseDoubleClickEvent(self, ev: Any) -> None:
+        if ev.button() == Qt.MouseButton.LeftButton and self._can_edit_prepared_anatomy_label():
+            if self._prepared_anatomy_layer.handle_double_click(ev.scenePos()):
+                self._last_teaching_dblclick_ts = time.perf_counter()
+                ev.accept()
+                return
+        super().mouseDoubleClickEvent(ev)
 
     def set_viewer_widget(self, viewer_widget: Any) -> None:
         self._viewer_widget = viewer_widget
@@ -52,6 +89,18 @@ class ContourViewBox(pg.ViewBox):
         if self._prepared_draw_tool is not None and self._prepared_draw_tool.structure is not None:
             if ev.button() == Qt.MouseButton.RightButton:
                 self._prepared_draw_tool.cancel()
+            ev.accept()
+            return
+        double_fn = getattr(ev, "double", None)
+        if (
+            ev.button() == Qt.MouseButton.LeftButton
+            and callable(double_fn)
+            and double_fn() is True
+            and (time.perf_counter() - self._last_teaching_dblclick_ts) > 0.15
+            and self._can_edit_prepared_anatomy_label()
+            and self._prepared_anatomy_layer.handle_double_click(ev.scenePos())
+        ):
+            self._last_teaching_dblclick_ts = time.perf_counter()
             ev.accept()
             return
         if ev.button() == Qt.MouseButton.RightButton:
@@ -308,30 +357,72 @@ class _CaliperNodeItem(pg.ScatterPlotItem):
         self._endpoint_index = endpoint_index
         self._base_pen = pen
         self._base_size = 12
+        self._node_pos = (float(position[0]), float(position[1]))
         self.setZValue(30)
         self.setAcceptedMouseButtons(Qt.MouseButton.LeftButton)
         self.setAcceptHoverEvents(True)
         self.setData([position[0]], [position[1]])
 
+    def _can_edit(self) -> bool:
+        can_edit = getattr(self._viewer_widget, "_caliper_node_edit_allowed", None)
+        return bool(can_edit()) if callable(can_edit) else True
+
+    def setData(self, *args: Any, **kwargs: Any) -> None:
+        if len(args) >= 2 and len(args[0]) > 0 and len(args[1]) > 0:
+            self._node_pos = (float(args[0][0]), float(args[1][0]))
+        super().setData(*args, **kwargs)
+
+    def shape(self) -> QPainterPath:
+        px_vecs = self.pixelVectors()
+        rx = 10.0
+        ry = 10.0
+        if px_vecs is not None and px_vecs[0] is not None and px_vecs[1] is not None:
+            vx = px_vecs[0].length()
+            vy = px_vecs[1].length()
+            if vx > 0.0:
+                rx = max(3.0, 10.0 * vx)
+            if vy > 0.0:
+                ry = max(3.0, 10.0 * vy)
+        path = QPainterPath()
+        cx, cy = self._node_pos
+        path.addEllipse(cx - rx, cy - ry, rx * 2.0, ry * 2.0)
+        return path
+
     def hoverEvent(self, ev: Any) -> None:
-        if ev.isEnter():
+        sync_cursor = getattr(self._viewer_widget, "_apply_viewport_cursor", None)
+        if not self._can_edit():
+            self.unsetCursor()
+            if callable(sync_cursor):
+                sync_cursor()
+            return
+        if ev.isEnter() is True:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
             self.setSymbol(self._SYMBOL_HOVER)
             self.setSize(14)
             self.setPen(pg.mkPen(dark_theme.get_theme_tokens()["overlay.caliper"], width=2))
             self.setBrush(pg.mkBrush(dark_theme.get_theme_tokens()["overlay.caliper"]))
-        elif ev.isExit():
+        elif ev.isExit() is True:
+            self.unsetCursor()
             if self._viewer_widget._selected_caliper_key != self._caliper_key:
                 self.setSymbol(self._SYMBOL_DEFAULT)
                 self.setSize(self._base_size)
                 self.setPen(self._base_pen)
                 self.setBrush(pg.mkBrush(self._base_pen.color()))
+            if callable(sync_cursor):
+                sync_cursor()
+
+    def mouseClickEvent(self, ev: Any) -> None:
+        if not self._can_edit():
+            ev.ignore()
+            return
+        super().mouseClickEvent(ev)
 
     @_prof
     def mousePressEvent(self, ev: Any) -> None:
         if ev.button() != Qt.MouseButton.LeftButton:
             super().mousePressEvent(ev)
             return
-        if not self._viewer_widget._caliper_node_edit_allowed():
+        if not self._can_edit():
             ev.ignore()
             return
         ev.accept()
@@ -345,13 +436,35 @@ class _CaliperNodeItem(pg.ScatterPlotItem):
             float(point.y()),
         )
 
-    def mouseDragEvent(self, ev: Any) -> None:
-        if ev.button() != Qt.MouseButton.LeftButton:
+    def mouseMoveEvent(self, ev: Any) -> None:
+        if not getattr(self._viewer_widget, "_caliper_drag_active", False):
+            super().mouseMoveEvent(ev)
             return
         ev.accept()
         view_box = self.getViewBox() or self._viewer_widget._view
         point = view_box.mapSceneToView(ev.scenePos())
         self._viewer_widget._apply_caliper_node_drag(float(point.x()), float(point.y()))
+
+    def mouseDragEvent(self, ev: Any) -> None:
+        if ev.button() != Qt.MouseButton.LeftButton:
+            return
+        if not self._viewer_widget._caliper_node_edit_allowed():
+            ev.ignore()
+            return
+        ev.accept()
+        view_box = self.getViewBox() or self._viewer_widget._view
+        point = view_box.mapSceneToView(ev.scenePos())
+        if ev.isStart() is True and not getattr(self._viewer_widget, "_caliper_drag_active", False):
+            self._viewer_widget._select_caliper(self._caliper_key)
+            self._viewer_widget._begin_caliper_node_drag(
+                self._caliper_key,
+                self._endpoint_index,
+                float(point.x()),
+                float(point.y()),
+            )
+        self._viewer_widget._apply_caliper_node_drag(float(point.x()), float(point.y()))
+        if ev.isFinish() is True:
+            self._viewer_widget._finish_caliper_node_drag()
 
     def mouseReleaseEvent(self, ev: Any) -> None:
         if ev.button() != Qt.MouseButton.LeftButton:
@@ -362,11 +475,13 @@ class _CaliperNodeItem(pg.ScatterPlotItem):
 
     def set_selected(self, selected: bool) -> None:
         if selected:
+            self.setZValue(33)
             self.setSymbol(self._SYMBOL_HOVER)
             self.setSize(14)
             self.setPen(pg.mkPen(dark_theme.get_theme_tokens()["overlay.caliper"], width=2))
             self.setBrush(pg.mkBrush(dark_theme.get_theme_tokens()["overlay.caliper"]))
         else:
+            self.setZValue(30)
             self.setSymbol(self._SYMBOL_DEFAULT)
             self.setSize(self._base_size)
             self.setPen(self._base_pen)

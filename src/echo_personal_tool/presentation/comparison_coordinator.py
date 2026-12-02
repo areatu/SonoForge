@@ -65,7 +65,10 @@ class ComparisonWindow(Protocol):
     _viewer: ViewerWidget
     _viewer2: ViewerWidget | None
     _viewer_stack: QStackedWidget
-    _start_page: QWidget
+
+    @property
+    def _start_page(self) -> QWidget: ...
+
     _content_widget: QWidget
     _content_splitter: QSplitter
     _has_loaded_study: bool

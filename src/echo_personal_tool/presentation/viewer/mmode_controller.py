@@ -185,9 +185,9 @@ class MModeController(QObject):
         if calibration is not None:
             self.apply_calibration_state(calibration)
         elif self._port.frame() is not None:
-            self.try_apply_from_dicom_or_heuristic()
+            self.try_apply_from_dicom_or_heuristic(arm_if_incomplete=False)
 
-    def try_apply_from_dicom_or_heuristic(self) -> bool:
+    def try_apply_from_dicom_or_heuristic(self, *, arm_if_incomplete: bool = True) -> bool:
         panels = self._port.resolve_panels()
         if panels is None:
             return False
@@ -232,7 +232,7 @@ class MModeController(QObject):
             )
 
         self.apply_calibration_state(state)
-        if not state.is_complete():
+        if not state.is_complete() and arm_if_incomplete:
             if state.vertical_mm_per_pixel is None:
                 self._start_depth_only()
             elif state.horizontal_ms_per_pixel is None:
@@ -412,10 +412,12 @@ class MModeController(QObject):
         """Caliper sequence on the current M-mode frame (vertical, M-mode depth scale)."""
         if not labels or not self.is_calibrated():
             return False
+        preserved = set(self._session_vertical_labels)
         if not self._port.start_linear_caliper_sequence(labels):
             return False
-        self._port.add_vertical_labels(set(labels))
-        self._session_vertical_labels.update(labels)
+        merged = preserved | set(labels)
+        self._port.add_vertical_labels(merged)
+        self._session_vertical_labels.update(merged)
         return True
 
     def reset_session_vertical_labels(self) -> None:

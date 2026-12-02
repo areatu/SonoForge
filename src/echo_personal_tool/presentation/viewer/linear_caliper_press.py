@@ -27,6 +27,12 @@ from echo_personal_tool.application.localization import tr
 def begin_linear_caliper(v: Any, label: str) -> bool:
     if v._comparison_state.kind:
         v._comparison_state.reset()
+    clear_armed = getattr(v, "clear_armed_next", None)
+    if callable(clear_armed):
+        clear_armed()
+    set_hint = getattr(v, "set_hint", None)
+    if callable(set_hint):
+        set_hint("")
     v._clear_linear_caliper_graphics()
     v._clear_calibration_caliper()
     if v._current_frame is None:
@@ -36,6 +42,9 @@ def begin_linear_caliper(v: Any, label: str) -> bool:
     v._linear_caliper_start = None
     v._measurement_label.setText(tr("viewer.linear_caliper_click_start", label=label))
     v._sync_persistent_loupe()
+    refresh_cursor = getattr(v, "_apply_viewport_cursor", None)
+    if refresh_cursor is not None:
+        refresh_cursor()
     return True
 
 
@@ -63,6 +72,9 @@ def clear_linear_caliper(v: Any) -> None:
     v.mmode.reset_session_vertical_labels()
     v._measurement_label.setText(f"{v._current_caliper_label()}: —")
     v._sync_persistent_loupe()
+    refresh_cursor = getattr(v, "_apply_viewport_cursor", None)
+    if refresh_cursor is not None:
+        refresh_cursor()
     if not v._syncing_state:
         v._emit_stored_linear_measurements()
 

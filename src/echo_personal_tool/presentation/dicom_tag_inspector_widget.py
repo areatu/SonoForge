@@ -31,6 +31,8 @@ class DicomTagInspectorWidget(QWidget):
         self._table.setRowCount(0)
         if path is None or not path.is_file():
             return
+        if path.suffix.lower() in {".mp4", ".avi", ".mov", ".mkv", ".webm", ".jpg", ".jpeg", ".png", ".bmp"}:
+            return
         try:
             rows = read_all_dicom_tag_rows(path)
         except Exception as exc:  # noqa: BLE001 — show empty table on parse errors

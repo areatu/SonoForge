@@ -185,6 +185,20 @@ def extract_properties_snapshot(
     doppler_partial: bool = False,
 ) -> PropertiesSnapshot:
     """Extract clinical summary from DICOM header."""
+    if Path(path).suffix.lower() in {".mp4", ".avi", ".mov", ".mkv", ".webm", ".jpg", ".jpeg", ".png", ".bmp"}:
+        return _empty_snapshot(
+            depth_ok=depth_ok,
+            mmode_calibrated=mmode_calibrated,
+            mmode_has_time_scale=mmode_has_time_scale,
+            mmode_vertical_mm_per_pixel=mmode_vertical_mm_per_pixel,
+            mmode_horizontal_ms_per_pixel=mmode_horizontal_ms_per_pixel,
+            mmode_has_depth_from_dicom=mmode_has_depth_from_dicom,
+            mmode_has_time_from_dicom=mmode_has_time_from_dicom,
+            doppler_calibrated=doppler_calibrated,
+            doppler_has_time_from_dicom=doppler_has_time_from_dicom,
+            doppler_has_velocity_from_dicom=doppler_has_velocity_from_dicom,
+            doppler_partial=doppler_partial,
+        )
     try:
         dataset = pydicom.dcmread(path, stop_before_pixels=True, force=True)
     except (OSError, EOFError, pydicom.errors.InvalidDicomError):

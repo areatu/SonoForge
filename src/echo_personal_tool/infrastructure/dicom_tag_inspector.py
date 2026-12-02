@@ -76,7 +76,12 @@ def _is_phi_tag(tag_int: int) -> bool:
     return False
 
 
+_NON_DICOM_SUFFIXES = frozenset({".mp4", ".avi", ".mov", ".mkv", ".webm", ".jpg", ".jpeg", ".png", ".bmp"})
+
+
 def read_all_dicom_tag_rows(path: Path, *, filter_phi: bool = False) -> list[DicomTagRow]:
+    if Path(path).suffix.lower() in _NON_DICOM_SUFFIXES:
+        return []
     dataset = pydicom.dcmread(path, stop_before_pixels=True, force=True)
     rows: list[DicomTagRow] = []
     for element in dataset.iterall():
@@ -98,7 +103,7 @@ def read_all_dicom_tag_rows(path: Path, *, filter_phi: bool = False) -> list[Dic
 
 @lru_cache(maxsize=32)
 def read_interesting_dicom_tag_rows(path: Path, tag_specs: tuple[str, ...]) -> list[DicomTagRow]:
-    if not tag_specs:
+    if not tag_specs or Path(path).suffix.lower() in _NON_DICOM_SUFFIXES:
         return []
     dataset = pydicom.dcmread(path, stop_before_pixels=True, force=True)
     rows: list[DicomTagRow] = []

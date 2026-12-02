@@ -11,13 +11,20 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSlider,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from echo_personal_tool.application.localization import tr
-from echo_personal_tool.application.prepared_anatomy import POSITIONS, STRUCTURES, VIEWS, Annotation
+from echo_personal_tool.application.prepared_anatomy import (
+    MAX_SMOOTHING_LEVEL,
+    POSITIONS,
+    STRUCTURES,
+    VIEWS,
+    Annotation,
+)
 from echo_personal_tool.presentation.prepared_anatomy_layer import DEFAULT_COLORS
 
 
@@ -34,6 +41,7 @@ class PreparedAnatomyControls(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._active_annotation: Annotation | None = None
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 8, 0, 0)
         self.disclosure = QToolButton(self)
@@ -66,12 +74,16 @@ class PreparedAnatomyControls(QWidget):
         for view in VIEWS:
             self.view_combo.addItem(tr(f"teaching_anatomy.view.{view.lower()}"), view)
         column.addWidget(self.view_combo)
-        self.position_label = QLabel(tr("teaching_anatomy.position_label"))
-        column.addWidget(self.position_label)
-        self.position_combo = QComboBox()
+        # Patient body position is deliberately hidden in teaching/demo mode.
+        self.position_label = QLabel(tr("teaching_anatomy.position_label"), self.body)
+        self.position_label.hide()
+        self.position_combo = QComboBox(self.body)
         for position in POSITIONS:
             self.position_combo.addItem(tr(f"teaching_anatomy.position.{position}"), position)
-        column.addWidget(self.position_combo)
+        other_idx = self.position_combo.findData("other")
+        if other_idx >= 0:
+            self.position_combo.setCurrentIndex(other_idx)
+        self.position_combo.hide()
         self.create_button = QPushButton(tr("teaching_anatomy.create"))
         self.create_button.clicked.connect(self.create_requested.emit)
         column.addWidget(self.create_button)
@@ -115,25 +127,61 @@ class PreparedAnatomyControls(QWidget):
         self.labels_checkbox.setChecked(True)
         self.labels_checkbox.toggled.connect(lambda _checked: self.changed.emit())
         column.addWidget(self.labels_checkbox)
-        column.addWidget(QLabel(tr("teaching_anatomy.width")))
+        self._double_click_hint = QLabel(tr("teaching_anatomy.double_click_hint"))
+        self._double_click_hint.setWordWrap(True)
+        column.addWidget(self._double_click_hint)
+        self.width_label = QLabel(tr("teaching_anatomy.width"))
+        column.addWidget(self.width_label)
         self.width_combo = QComboBox()
         for width in (2, 3, 5, 8):
             self.width_combo.addItem(f"{width} px", width)
         self.width_combo.setCurrentIndex(1)
         self.width_combo.currentIndexChanged.connect(lambda _index: self.changed.emit())
         column.addWidget(self.width_combo)
-        column.addWidget(QLabel(tr("teaching_anatomy.fill")))
+        self.fill_label = QLabel(tr("teaching_anatomy.fill"))
+        column.addWidget(self.fill_label)
         self.fill_combo = QComboBox()
         for alpha, label in ((0, "0%"), (35, "14%"), (65, "25%"), (105, "41%")):
             self.fill_combo.addItem(label, alpha)
         self.fill_combo.setCurrentIndex(2)
         self.fill_combo.currentIndexChanged.connect(lambda _index: self.changed.emit())
         column.addWidget(self.fill_combo)
+
+        smoothing_header = QHBoxLayout()
+        smoothing_header.setContentsMargins(0, 2, 0, 0)
+        self.smoothing_label = QLabel(tr("teaching_anatomy.smoothing"))
+        self.smoothing_value_label = QLabel()
+        smoothing_header.addWidget(self.smoothing_label, 1)
+        smoothing_header.addWidget(self.smoothing_value_label)
+        column.addLayout(smoothing_header)
+
+        self.smoothing_slider = QSlider(Qt.Orientation.Horizontal)
+        self.smoothing_slider.setObjectName("teachingSmoothingSlider")
+        self.smoothing_slider.setRange(0, MAX_SMOOTHING_LEVEL)
+        self.smoothing_slider.setSingleStep(1)
+        self.smoothing_slider.setPageStep(1)
+        self.smoothing_slider.setTickInterval(1)
+        self.smoothing_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.smoothing_slider.setValue(2)
+        self._update_smoothing_value_text(self.smoothing_slider.value())
+        self.smoothing_slider.valueChanged.connect(self._on_smoothing_changed)
+        column.addWidget(self.smoothing_slider)
+
         root.addWidget(self.body)
         self.body.hide()
         self.disclosure.toggled.connect(self._toggle_body)
         self.set_annotation(None)
         self.colors = dict(DEFAULT_COLORS)
+
+    def _on_smoothing_changed(self, value: int) -> None:
+        self._update_smoothing_value_text(value)
+        self.changed.emit()
+
+    def _update_smoothing_value_text(self, value: int) -> None:
+        if value <= 0:
+            self.smoothing_value_label.setText(tr("teaching_anatomy.smoothing_off"))
+        else:
+            self.smoothing_value_label.setText(f"{value} / {MAX_SMOOTHING_LEVEL}")
 
     def _toggle_body(self, expanded: bool) -> None:
         self.body.setVisible(expanded)
@@ -146,15 +194,18 @@ class PreparedAnatomyControls(QWidget):
             self.changed.emit()
 
     def set_annotation(self, annotation: Annotation | None) -> None:
+        self._active_annotation = annotation
         self.source_label.setText(
-            f"{annotation.view} / {tr(f'teaching_anatomy.position.{annotation.position}')}"
+            tr(f"teaching_anatomy.view.{annotation.view.lower()}")
             if annotation is not None
             else tr("teaching_anatomy.empty")
         )
         enabled = annotation is not None
         self.clear_button.setEnabled(enabled)
         self.view_combo.setEnabled(not enabled)
-        self.position_combo.setEnabled(not enabled)
+        self.position_combo.setEnabled(False)
+        self.position_label.hide()
+        self.position_combo.hide()
         self.draw_button.setEnabled(enabled)
         self.erase_button.setEnabled(enabled)
         self.save_button.setEnabled(enabled)
@@ -165,6 +216,7 @@ class PreparedAnatomyControls(QWidget):
         self.labels_checkbox.setEnabled(enabled)
         self.width_combo.setEnabled(enabled)
         self.fill_combo.setEnabled(enabled)
+        self.smoothing_slider.setEnabled(enabled)
         found = {shape.structure for frame in annotation.frames.values() for shape in frame} if annotation else set()
         for key, (holder, _check, _color) in self.structure_rows.items():
             holder.setVisible(key in found)
@@ -181,6 +233,11 @@ class PreparedAnatomyControls(QWidget):
         self.view_label.setText(tr("teaching_anatomy.view_label"))
         self.position_label.setText(tr("teaching_anatomy.position_label"))
         self.structure_label.setText(tr("teaching_anatomy.structure_label"))
+        self._double_click_hint.setText(tr("teaching_anatomy.double_click_hint"))
+        self.width_label.setText(tr("teaching_anatomy.width"))
+        self.fill_label.setText(tr("teaching_anatomy.fill"))
+        self.smoothing_label.setText(tr("teaching_anatomy.smoothing"))
+        self._update_smoothing_value_text(self.smoothing_slider.value())
         for index in range(self.view_combo.count()):
             self.view_combo.setItemText(index, tr(f"teaching_anatomy.view.{self.view_combo.itemData(index).lower()}"))
         for index in range(self.position_combo.count()):
@@ -197,5 +254,7 @@ class PreparedAnatomyControls(QWidget):
             check.setText(tr(f"teaching_anatomy.structure.{key}"))
             button.setText(tr("teaching_anatomy.color"))
             button.setToolTip(tr("teaching_anatomy.color_tip", structure=check.text()))
-        if not self.clear_button.isEnabled():
+        if self._active_annotation is not None:
+            self.source_label.setText(tr(f"teaching_anatomy.view.{self._active_annotation.view.lower()}"))
+        else:
             self.source_label.setText(tr("teaching_anatomy.empty"))

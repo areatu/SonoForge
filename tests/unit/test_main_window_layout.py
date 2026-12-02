@@ -580,13 +580,18 @@ def test_main_window_chrome_hit_test_and_native_event(qtbot) -> None:
     assert window.chrome_hit_test(open_probe) is Zone.CLIENT
 
     # UI-1 PR-2: the caption row mixes draggable space with interactive controls —
-    # the free space before the command field still moves the window (UA-02), while
-    # a study tab takes the click (UA-19).
-    title_mid = window._title_bar.height() // 2
-    strip_right = window._title_bar.tab_strip.mapTo(window, window._title_bar.tab_strip.rect().topRight()).x()
-    field_left = window._title_bar.command_field.mapTo(window, QPoint(0, 0)).x()
-    assert field_left > strip_right, "the mockup keeps a free caption gap between them"
-    gap_probe = QPoint((strip_right + field_left) // 2, title_mid)
+    # the free space between the study tabs and the window controls moves the
+    # window (UA-02), while a study tab takes the click (UA-19).
+    from echo_personal_tool.presentation.window_chrome.title_bar import WindowTitleBar
+
+    title_bar = window.findChild(WindowTitleBar)
+    assert title_bar is not None
+    title_mid = title_bar.height() // 2
+    strip_right = title_bar.tab_strip.mapTo(window, title_bar.tab_strip.rect().topRight()).x()
+    controls_left = title_bar.caption_buttons()[Zone.MIN].mapTo(window, QPoint(0, 0)).x()
+    assert title_bar.command_field.isHidden()
+    assert controls_left > strip_right, "the caption keeps a free draggable gap after the tabs"
+    gap_probe = QPoint((strip_right + controls_left) // 2, title_mid)
     assert window.chrome_hit_test(gap_probe) is Zone.CAPTION
 
     tab = window._title_bar.tab_strip._bar
@@ -788,8 +793,12 @@ def test_ctrl_k_opens_the_command_palette(qtbot, monkeypatch) -> None:
 def test_command_submitted_runs_the_command_and_clears_the_field(qtbot, monkeypatch) -> None:
     """Enter in the caption field resolves the query and reports the outcome."""
     from echo_personal_tool.presentation.command_catalog import command_label, resolve_command
+    from echo_personal_tool.presentation.window_chrome.title_bar import WindowTitleBar
 
     window = _make_window(qtbot)
+    title_bar = window.findChild(WindowTitleBar)
+    assert title_bar is not None
+    title_bar.command_field.show()
     window._title_bar.focus_command_field()
     window._title_bar.set_command_text("  caliper  ")
 

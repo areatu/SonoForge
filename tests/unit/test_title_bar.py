@@ -325,11 +325,19 @@ def test_command_field_reports_the_submitted_text(qtbot) -> None:
     assert submitted == ["caliper"]
 
 
+def test_command_field_is_hidden_in_title_bar(qtbot) -> None:
+    bar = _bar(qtbot)
+    bar.show()
+    qtbot.waitExposed(bar)
+    assert bar.command_field.isHidden(), "top-bar inline search is removed in favour of panel search + Ctrl+K palette"
+
+
 def test_command_field_escape_clears_and_leaves_the_field(qtbot) -> None:
     from PySide6.QtCore import QEvent, Qt
     from PySide6.QtGui import QKeyEvent
 
     bar = _bar(qtbot)
+    bar.command_field.show()
     bar.show()
     qtbot.waitExposed(bar)
     bar.set_command_text("КДР")
@@ -475,9 +483,11 @@ def test_the_command_field_magnifier_is_not_clipped(qtbot) -> None:
     apply_clinical_theme(theme="graphite", font_size=13, animate=False)
     try:
         bar = _bar(qtbot)
+        field = bar._command_edit
+        field.show()
+        field.resize(260, field.height())
         bar.show()
         qtbot.waitExposed(bar)
-        field = bar._command_edit
         field.setText("кдр")  # the clear button exists only while there is text
 
         buttons = list(field.findChildren(QToolButton))

@@ -2,8 +2,8 @@
   "comment": "Ratcheted ceiling of mypy --strict errors in presentation modules not yet in [tool.mypy].files (#476). Counts may only decrease; modules reaching 0 errors (with clean presentation imports) graduate to [tool.mypy].files via --fix.",
   "origin_issue": 476,
   "python_version": "3.11",
-  "total_files": 66,
-  "total_errors": 706,
+  "total_files": 69,
+  "total_errors": 694,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
       "no-untyped-def": 7,
@@ -42,14 +42,12 @@
       "arg-type": 3
     },
     "src/echo_personal_tool/presentation/main_window.py": {
-      "arg-type": 18,
-      "assignment": 3,
-      "attr-defined": 13,
+      "arg-type": 13,
+      "attr-defined": 10,
       "call-overload": 1,
       "misc": 1,
       "no-untyped-call": 12,
       "no-untyped-def": 21,
-      "operator": 1,
       "type-var": 2,
       "union-attr": 6
     },
@@ -236,11 +234,10 @@
       "attr-defined": 2
     },
     "src/echo_personal_tool/presentation/tool_panel_v2/panel.py": {
-      "arg-type": 4,
+      "arg-type": 2,
       "call-overload": 1,
-      "has-type": 1,
       "no-untyped-call": 1,
-      "no-untyped-def": 8,
+      "no-untyped-def": 7,
       "truthy-function": 1,
       "union-attr": 3
     },
@@ -292,6 +289,15 @@
     },
     "src/echo_personal_tool/presentation/window/loaded_studies.py": {
       "call-overload": 1
+    },
+    "src/echo_personal_tool/presentation/window/results_overlay_sync.py": {
+      "attr-defined": 2
+    },
+    "src/echo_personal_tool/presentation/window/teichholz_ed.py": {
+      "no-untyped-def": 1
+    },
+    "src/echo_personal_tool/presentation/window/teichholz_es.py": {
+      "no-untyped-def": 1
     },
     "src/echo_personal_tool/presentation/window_chrome/caption_drag.py": {
       "attr-defined": 5,
