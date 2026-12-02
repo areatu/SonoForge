@@ -59,7 +59,6 @@ from echo_personal_tool.domain.tool_panel_view import (
     PANEL_CONTEXT_2D,
     PANEL_CONTEXT_DOPPLER,
     PANEL_CONTEXT_VESSELS,
-    PANEL_CONTEXTS,
     PanelView,
     ToolMatch,
     emitted_action,
@@ -90,6 +89,16 @@ from echo_personal_tool.presentation.tool_panel_v2.build_panel import (
     build_panel,
 )
 from echo_personal_tool.presentation.tool_panel_v2.chip import PanelChipButton
+from echo_personal_tool.presentation.tool_panel_v2.chip_reflow import (
+    FAVORITE_MAX_COLUMNS as _FAVORITE_MAX_COLUMNS,
+)
+from echo_personal_tool.presentation.tool_panel_v2.chip_reflow import (
+    QUICK_MAX_COLUMNS as _QUICK_MAX_COLUMNS,
+)
+from echo_personal_tool.presentation.tool_panel_v2.chip_reflow import (
+    apply_chip_reflow,
+    reflow_tool_rows,
+)
 from echo_personal_tool.presentation.tool_panel_v2.footer import PanelFooter
 from echo_personal_tool.presentation.tool_panel_v2.panel_style import (
     CHIP_TEXT_INSETS as _CHIP_TEXT_INSETS,
@@ -154,30 +163,6 @@ def panel_widths(font_px: int) -> tuple[int, int, int]:
         int(round(PANEL_MIN_WIDTH * scale)),
         int(round(PANEL_MAX_WIDTH * scale)),
     )
-
-
-_CONTEXT_MAX_COLUMNS = len(PANEL_CONTEXTS) + 1
-#: Upper bounds of the tile grids.  How many of them a row really gets is
-#: decided by the captions themselves (:meth:`ToolPanelV2._columns_for_buttons`)
-#: — a fixed 2 columns cut the right tile at 280–320 px instead of reflowing,
-#: and a fixed "130 px per cell" kept two columns while the chips elided.
-_QUICK_MAX_COLUMNS = 2
-_FAVORITE_MAX_COLUMNS = 3
-#: One anatomy chip needs ~100 px; four of them fit only a wide panel.
-_ANATOMY_MIN_CELL_WIDTH = 100
-
-
-def cell_width_at_font(reference_px: int, font_px: int) -> int:
-    """A cell width of the reference font, scaled to *font_px*.
-
-    The two grid constants are measured at :data:`PANEL_REFERENCE_FONT_PX`.  A
-    200 % interface font doubles the caption, so it has to double the cell it
-    sits in — otherwise the grid keeps three columns and every chip elides to
-    «ЛЖ…» (measured on the 2.0-scale render of the panel).
-    """
-    if font_px <= 0:
-        return reference_px
-    return int(round(reference_px * max(1.0, font_px / PANEL_REFERENCE_FONT_PX)))
 
 
 #: The one gutter of the panel: every caption, chip, list row and field starts
@@ -789,107 +774,10 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
             return
 
     def _apply_chip_reflow(self) -> None:
-        self._reflow_tool_rows()
-        context_buttons = list(self._context_buttons.values())
-        context_width = self._grid_available_width(self._context_grid)
-        context_labels = [str(button.property("_panel_full_text") or button.text()) for button in context_buttons]
-        self._context_columns = self._place_grid_widgets(
-            self._context_grid,
-            context_buttons,
-            self._columns_for_texts(
-                context_labels,
-                available_width=context_width,
-                max_columns=_CONTEXT_MAX_COLUMNS,
-                spacing=_CONTEXT_GRID_SPACING,
-            ),
-            self._context_columns,
-        )
-        self._elide_grid_buttons(
-            context_buttons,
-            columns=self._context_columns,
-            available_width=context_width,
-            spacing=_CONTEXT_GRID_SPACING,
-        )
-
-        # The quick tiles follow the favourites: two columns only while a cell
-        # can hold an icon, a caption and a key badge; one column otherwise.
-        # Two forced columns at 280 px cut the right tile at the panel edge.
-        quick_width = self._grid_available_width(self._quick_grid)
-        quick_columns = self._columns_for_buttons(
-            self._quick_buttons,
-            available_width=quick_width,
-            max_columns=_QUICK_MAX_COLUMNS,
-            spacing=_CHIP_GRID_SPACING,
-        )
-        self._quick_columns = self._place_grid_widgets(
-            self._quick_grid,
-            self._quick_buttons,
-            quick_columns,
-            self._quick_columns,
-        )
-        self._elide_grid_buttons(
-            self._quick_buttons,
-            columns=self._quick_columns,
-            available_width=quick_width,
-            spacing=_CHIP_GRID_SPACING,
-        )
-
-        favorite_width = self._grid_available_width(self._favorites_grid)
-        favorite_columns = self._columns_for_buttons(
-            self._favorite_buttons,
-            available_width=favorite_width,
-            max_columns=_FAVORITE_MAX_COLUMNS,
-            spacing=_CHIP_GRID_SPACING,
-        )
-        self._favorite_columns = self._place_grid_widgets(
-            self._favorites_grid,
-            self._favorite_buttons,
-            favorite_columns,
-            self._favorite_columns,
-        )
-        self._elide_grid_buttons(
-            self._favorite_buttons,
-            columns=self._favorite_columns,
-            available_width=favorite_width,
-            spacing=_CHIP_GRID_SPACING,
-        )
+        apply_chip_reflow(self)
 
     def _reflow_tool_rows(self) -> None:
-        """Fewer columns instead of wrapped captions in a narrow panel."""
-        viewport = getattr(self, "_scroll_viewport", None)
-        width = viewport.width() if viewport is not None else self.width()
-        # The section is a worksheet list, not a grid of tiles: one column at
-        # every width (the caption above it names the group).  ``MIN_TOOL_CELL_WIDTH``
-        # still guards the two-column chip grids, not the rows.
-        for section in self._section_widgets:
-            try:
-                section.set_columns(1)
-            except RuntimeError:  # pragma: no cover - a rebuild deleted the widget
-                pass
-        grid = getattr(self, "_anatomy_grid", None)
-        buttons = getattr(self, "_anatomy_buttons", ())
-        if grid is None or not buttons:
-            return
-        anatomy_cell = cell_width_at_font(_ANATOMY_MIN_CELL_WIDTH, self.font().pixelSize())
-        anatomy_columns = max(2, min(4, width // anatomy_cell))
-        if anatomy_columns == self._anatomy_columns:
-            return
-        for button in buttons:
-            grid.removeWidget(button)
-        for column in range(4):
-            grid.setColumnStretch(column, 1 if column < anatomy_columns else 0)
-        for index, button in enumerate(buttons):
-            grid.addWidget(button, index // anatomy_columns, index % anatomy_columns)
-        grid.invalidate()
-        grid.activate()
-        board = grid.parentWidget()
-        if board is not None:
-            board.updateGeometry()
-        # More rows mean a taller board: the enclosing vertical layout must hear
-        # about it or the first section is painted on top of the last chip row.
-        self._sections_layout.invalidate()
-        self._sections_layout.activate()
-        self._anatomy_columns = anatomy_columns
+        reflow_tool_rows(self)
 
     def _detach_section_rows(self) -> None:
         """Move live rows out of retired shells before the shells are deleted."""
