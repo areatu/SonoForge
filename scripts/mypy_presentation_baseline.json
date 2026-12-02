@@ -5,6 +5,7 @@
   "total_files": 68,
   "total_errors": 704,
   "total_errors": 705,
+  "total_errors": 703,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
       "no-untyped-def": 7,
