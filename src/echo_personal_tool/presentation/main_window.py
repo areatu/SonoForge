@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
-    QSizePolicy,
     QSplitter,
     QStackedWidget,
     QStatusBar,
@@ -131,7 +130,6 @@ from echo_personal_tool.presentation.layout.presets import (
     resolve_document,
     slot_plan,
 )
-from echo_personal_tool.presentation.loop_coordinator import LoopCoordinator
 from echo_personal_tool.presentation.measurement_action import MeasurementAction
 from echo_personal_tool.presentation.mmode_widget import MModeWidget
 from echo_personal_tool.presentation.multiview_controller import MultiViewController
@@ -165,6 +163,7 @@ from echo_personal_tool.presentation.window.export_mp4 import on_export_mp4_requ
 from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
 from echo_personal_tool.presentation.window.heart_rate import on_heart_rate_requested
 from echo_personal_tool.presentation.window.init_chrome import build_window_chrome
+from echo_personal_tool.presentation.window.init_viewer_stack import build_viewer_stack
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
@@ -288,6 +287,30 @@ class MainWindow(QMainWindow):
     _phase_timelines: dict[tuple[object, ...], object]
     _phase_workers: dict[int, object]
     _phase_markers_forced_uids: set[str]
+
+    #: Chrome slots assembled in ``window.init_chrome.build_window_chrome``.
+    _root_layout: QVBoxLayout
+    _system_bar: SystemBar
+    _title_bar: WindowTitleBar
+    _tab_strip: TabStrip
+    _content_widget: QWidget
+    _empty_tab_page: EmptyTabPlaceholder
+    _main_stack: QStackedWidget
+    _content_layout: QHBoxLayout
+    _gallery: ThumbnailGalleryWidget
+    _content_splitter: QSplitter
+    _panel_width_timer: QTimer
+
+    #: Viewer-stack slots assembled in ``window.init_viewer_stack.build_viewer_stack``.
+    _viewer: ViewerWidget
+    _view_recognition_ui: ViewRecognitionUi | None
+    _start_page: StartPage
+    _viewer_stack: QStackedWidget
+    _study_loading_overlay: StudyLoadingOverlay
+    _saved_records_listing: object | None
+    _saved_records_pending: bool
+    _doppler_frame_context: tuple[str | None, int | None]
+    _strain_window: StrainWindow | None
 
     @property
     def _browser(self):
@@ -427,111 +450,8 @@ class MainWindow(QMainWindow):
         # live in the coordinator; the window lends it a narrow port.
         self.report_coordinator = self._build_report_coordinator()
 
-        # Attributes assembled by presentation.window.init_chrome (declared
-        # here so mypy keeps their types; the builder assigns them).
-        self._root_layout: QVBoxLayout
-        self._system_bar: SystemBar
-        self._title_bar: WindowTitleBar
-        self._tab_strip: TabStrip
-        self._content_widget: QWidget
-        self._empty_tab_page: EmptyTabPlaceholder
-        self._main_stack: QStackedWidget
-        self._content_layout: QHBoxLayout
-        self._gallery: ThumbnailGalleryWidget
-        self._content_splitter: QSplitter
-        self._panel_width_timer: QTimer
         build_window_chrome(self)
-        self._viewer = self._create_viewer_with_prepared_anatomy()
-        # Keep a strong reference: the UI owns the coordinator connections, and an
-        # unreferenced QObject is garbage-collected, leaving an empty badge.
-        self._view_recognition_ui = (
-            ViewRecognitionUi(view_coordinator, self._viewer, self._show_status) if view_coordinator else None
-        )
-        self._wire_viewer_controller_providers()
-        self._viewer.set_protocol_active_provider(self.protocol.is_active)
-        self._viewer.set_label_picker_enabled(self._user_preferences.label_picker_enabled)
-        self._viewer.set_scroll_debounce_ms(self._controller.playback_config.scroll_debounce_ms)
-        self._viewer.play_pause_requested.connect(self._on_main_play_pause_requested)
-        self._viewer.frame_selected.connect(self._on_slider_frame_selected)
-        self._viewer.scroll_frame_selected.connect(
-            lambda index: self._controller.state_manager.set_frame(index, scroll=True)
-        )
-        LoopCoordinator(self._viewer, self._controller, self._show_status, parent=self)
-        self._viewer.contour_completed.connect(self._on_contour_completed)
-        self._viewer.contour_landmark_rejected.connect(self._on_contour_landmark_rejected)
-        self._viewer.contours_changed.connect(self._controller.on_contours_changed)
-        self._viewer.linear_measurements_changed.connect(self._controller.on_linear_measurements_changed)
-        # Edits stored with emit=False still need an explicit presenter forward.
-        self._viewer.contours_changed.connect(self._presenter.forward_contours)
-        self._viewer.linear_measurements_changed.connect(self._presenter.forward_linear_measurements)
-        # Doppler markers/VTI traces/calibration/vessel live viewer-locally
-        # and never reach state_changed — forward them explicitly.
-        self._viewer.doppler_markers_changed.connect(self._presenter.forward_doppler)
-        # Results-overlay drags reposition the audience label live.
-        self._viewer.results_overlay_position_changed.connect(self._presenter.forward_results_overlay_position)
-        self._viewer.doppler_calibration_changed.connect(self._presenter.forward_doppler)
-        self._viewer.spectral_calibration_completed.connect(self._presenter.forward_doppler)
-        self._viewer.doppler.vessel_changed.connect(self._presenter.forward_doppler)
-        self._viewer.linear_caliper_sequence_completed.connect(self._on_linear_caliper_sequence_completed)
-        self._viewer.calibration_completed.connect(self._controller.on_manual_calibration)
-        self._viewer.doppler_markers_changed.connect(self._controller.on_doppler_markers_changed)
-        self._viewer.doppler_calibration_changed.connect(self._controller.on_doppler_calibration_changed)
-        self._viewer.doppler_frame_changing.connect(self._on_doppler_frame_changing)
-        self._viewer.doppler_frame_changed.connect(self._on_doppler_frame_changed)
-        self._viewer.mmode_time_calibration_completed.connect(self._controller.on_mmode_time_calibration)
-        self._viewer.mmode_calibration_changed.connect(self._controller.on_mmode_calibration_changed)
-        self._viewer.results_overlay_position_changed.connect(self._on_results_overlay_position_changed)
-        self._viewer.results_overlay_parameter_clicked.connect(self._on_results_overlay_parameter_clicked)
-        self._viewer.gold_export_requested.connect(self._on_gold_export_requested)
-        self._viewer.mmode_column_ready.connect(self._on_mmode_column_ready)
-        self._viewer.mmode_line_completed.connect(self._on_mmode_line_completed)
-        self._viewer.vessel_accept_requested.connect(self._on_vessel_accept_requested)
-        self._viewer.context_calibration_bmode_requested.connect(self._on_calibration_requested)
-        self._viewer.context_doppler_calibration_requested.connect(self._on_doppler_calibration_requested)
-        self._viewer.context_properties_requested.connect(self._show_properties_tab)
-        self._viewer.context_reset_requested.connect(self._on_reset_measurements_requested)
-        self._start_page = StartPage(
-            recent_store=self._recent_store,
-            version=__version__,
-            profile_name=self._profile_name,
-            profile_capabilities=self._profile_capabilities,
-            measurement_persistence_enabled=self._user_preferences.measurement_persistence_enabled,
-            ui_font_size=self._user_preferences.ui_font_size,
-        )
-        self._start_page.set_continue_target(
-            self._user_preferences.last_session_source,
-            self._user_preferences.last_opened_folder,
-            date=self._user_preferences.last_session_date,
-            clip_count=self._user_preferences.last_session_clip_count,
-        )
-        self._viewer_stack = QStackedWidget(self._content_widget)
-        self._viewer_stack.setObjectName("viewerStack")
-        self._viewer_stack.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self._viewer_stack.addWidget(self._viewer)
-        self._ctmr.create_viewer()
-        self._viewer_stack.addWidget(self._start_page)
-        self._viewer_stack.setCurrentWidget(self._start_page)
-        self._study_loading_overlay = StudyLoadingOverlay(self._viewer_stack)
-        self._start_page.open_folder_requested.connect(self._open_folder)
-        self._start_page.load_from_server_requested.connect(self._open_orthanc_dialog)
-        self._start_page.continue_requested.connect(self._continue_last_session)
-        self._start_page.recent_folder_requested.connect(self._open_recent_folder)
-        self._start_page.references_requested.connect(self._show_references)
-        self._start_page.documents_requested.connect(self._open_user_reference_document)
-        self._start_page.feedback_requested.connect(self._show_support_feedback)
-        self._start_page.settings_requested.connect(self._show_user_preferences)
-        self._start_page.help_requested.connect(self._show_help)
-        self._start_page.theme_changed.connect(self._on_welcome_theme_changed)
-        self._start_page.language_changed.connect(self._on_welcome_language_changed)
-        self._start_page.recent_study_requested.connect(self._on_start_page_recent_study)
-        # Cached summaries of the stored records; filled by the persistence
-        # worker (QH-1a). None means "not read yet", never "nothing stored".
-        self._saved_records_listing: object | None = None
-        self._saved_records_pending = False
-        self._refresh_start_page_recents()
-        self._controller.state_manager.state_changed.connect(self._viewer.set_state)
-        self._doppler_frame_context: tuple[str | None, int | None] = (None, None)
-        self._strain_window: StrainWindow | None = None
+        build_viewer_stack(self, view_coordinator)
 
         self._build_tool_panel_with_prepared_controls()
         if self._tool_panel.is_v2:
