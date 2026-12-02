@@ -1,8 +1,8 @@
 {
   "version": 1,
   "comment": "Ratchet for issue #329 (python scripts/check_id_references.py). 'total' is the number of spec-ID references (QH-, TP-, UI-, UD-, UQ-, UA-, S-nn, A-nn, D-nn) in the .py files under src; it only goes down - run --fix after turning references into a reason. 'comments' and 'strings' (docstrings and string literals) split the total and 'files' shows where the references live (both informational).",
-  "total": 631,
-  "comments": 196,
+  "total": 629,
+  "comments": 194,
   "strings": 435,
   "files": {
     "src/echo_personal_tool/__main__.py": 1,
@@ -141,7 +141,7 @@
     "src/echo_personal_tool/presentation/tool_panel.py": 12,
     "src/echo_personal_tool/presentation/tool_panel_v2/__init__.py": 1,
     "src/echo_personal_tool/presentation/tool_panel_v2/footer.py": 1,
-    "src/echo_personal_tool/presentation/tool_panel_v2/panel.py": 33,
+    "src/echo_personal_tool/presentation/tool_panel_v2/panel.py": 31,
     "src/echo_personal_tool/presentation/tool_panel_v2/protocol_card.py": 2,
     "src/echo_personal_tool/presentation/tool_panel_v2/sections.py": 20,
     "src/echo_personal_tool/presentation/tool_settings_2.py": 1,

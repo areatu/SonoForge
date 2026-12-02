@@ -21,7 +21,7 @@
       "methods": 153
     },
     "presentation/tool_panel_v2/panel.py::ToolPanelV2": {
-      "lines": 1831,
+      "lines": 1666,
       "methods": 117
     },
     "presentation/viewer_widget.py::ViewerWidget": {
@@ -33,7 +33,6 @@
     "application/app_controller.py": 4042,
     "presentation/main_window.py": 4528,
     "presentation/orthanc_study_dialog.py": 2670,
-    "presentation/tool_panel_v2/panel.py": 2050,
     "presentation/viewer_widget.py": 3182
   },
   "fields": {
