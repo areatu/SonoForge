@@ -48,7 +48,6 @@ from echo_personal_tool.application.prepared_anatomy import (
     create_annotation,
     load_annotation,
     replace_shape,
-    save_annotation,
     update_shape_label,
 )
 from echo_personal_tool.application.protocol_session import ProtocolSession
@@ -175,6 +174,7 @@ from echo_personal_tool.presentation.window.measure_action import on_measure_act
 from echo_personal_tool.presentation.window.persistence_sync import sync_measurement_persistence
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
+from echo_personal_tool.presentation.window.prepared_anatomy_io import save_prepared_anatomy
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
 from echo_personal_tool.presentation.window.rebuild_layout import rebuild_layout
 from echo_personal_tool.presentation.window.reset_measurements import on_reset_measurements_requested
@@ -1099,40 +1099,7 @@ class MainWindow(QMainWindow):
         self._tool_panel.controls.prepared_anatomy.save_button.setText(tr("teaching_anatomy.save_dirty"))
 
     def _save_prepared_anatomy(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        annotation = self._prepared_anatomy.annotation
-        if annotation is None or not self._prepared_source_matches(self._controller.state_manager.snapshot):
-            return
-        path, _ = QFileDialog.getSaveFileName(self, tr("teaching_anatomy.save"), "", "JSON (*.json)")
-        if not path:
-            return
-        target = Path(path)
-        if target.suffix.lower() != ".json":
-            target = target.with_name(target.name + ".json")
-        if target.resolve() == self._prepared_source:
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        if (
-            target.exists()
-            and QMessageBox.question(
-                self,
-                tr("teaching_anatomy.save"),
-                tr("teaching_anatomy.overwrite"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            != QMessageBox.StandardButton.Yes
-        ):
-            return
-        try:
-            save_annotation(annotation, target)
-        except AnnotationError:
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.save_error"))
-            return
-        self._prepared_dirty = False
-        self._tool_panel.controls.prepared_anatomy.save_button.setText(tr("teaching_anatomy.save"))
-        self._show_status(tr("teaching_anatomy.saved"))
+        save_prepared_anatomy(self)
 
     def _load_prepared_anatomy(self) -> None:
         from PySide6.QtWidgets import QFileDialog
