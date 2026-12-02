@@ -19,12 +19,12 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QHBoxLayout,
+    QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
     QSplitter,
     QStackedWidget,
-    QStatusBar,
     QVBoxLayout,
     QWidget,
 )
@@ -95,7 +95,6 @@ from echo_personal_tool.presentation.coordinators.report_coordinator import (
     instance_label as _loaded_file_label,
 )
 from echo_personal_tool.presentation.coordinators.user_session_coordinator import (
-    bind_main_window_user_session,
     check_window_permission,
     lock_window_session,
     populate_window_user_menu,
@@ -163,6 +162,7 @@ from echo_personal_tool.presentation.window.export_mp4 import on_export_mp4_requ
 from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
 from echo_personal_tool.presentation.window.heart_rate import on_heart_rate_requested
 from echo_personal_tool.presentation.window.init_chrome import build_window_chrome
+from echo_personal_tool.presentation.window.init_finish import finish_window_init
 from echo_personal_tool.presentation.window.init_viewer_stack import build_viewer_stack
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
@@ -312,6 +312,12 @@ class MainWindow(QMainWindow):
     _doppler_frame_context: tuple[str | None, int | None]
     _strain_window: StrainWindow | None
 
+    #: Post-assembly slots wired in ``window.init_finish.finish_window_init``.
+    _radial: Any
+    _persistence_label: QLabel
+    _research_warning: QLabel
+    _version_label: QLabel
+
     @property
     def _browser(self):
         """Backward-compatible alias (tests); thumbnail gallery replaces tree browser."""
@@ -453,64 +459,7 @@ class MainWindow(QMainWindow):
         build_window_chrome(self)
         build_viewer_stack(self, view_coordinator)
 
-        self._build_tool_panel_with_prepared_controls()
-        if self._tool_panel.is_v2:
-            self._tool_panel.set_splitter_resizable(True)
-        else:
-            self._tool_panel.setFixedWidth(_TOOL_PANEL_WIDTH)
-
-        self._viewer.set_state(self._controller.state_manager.snapshot)
-        self._sync_results_overlay(self._controller.state_manager.snapshot)
-        self._viewer.bind_display_controls(
-            self._tool_panel.controls.window_slider,
-            self._tool_panel.controls.level_slider,
-            self._tool_panel.controls.dr_slider,
-        )
-        self._wire_wl_persistence()
-        self._apply_user_preferences(self._user_preferences)
-        self._controller.state_manager.state_changed.connect(self._on_state_changed)
-        self._wire_ui()
-        self._viewer.installEventFilter(self)
-        for _ef in (self._viewer._graphics, self._viewer._view):
-            _ef.installEventFilter(self)
-        from echo_personal_tool.presentation.radial_menu_settings_dialog import build_window_radial_controller
-
-        self._radial = build_window_radial_controller(self)
-        self._viewer.radial_controller = self._radial
-
-        status = QStatusBar()
-        self.setStatusBar(status)
-        self._show_status(tr("status.startup"))
-
-        # Permanent "Research use only" warning in status bar
-        from PySide6.QtWidgets import QLabel
-
-        self._persistence_label = QLabel(
-            tr("persistence.ready")
-            if self._user_preferences.measurement_persistence_enabled
-            else tr("persistence.disabled")
-        )
-        status.addPermanentWidget(self._persistence_label)
-        if hasattr(self._controller, "persistence_status"):
-            self._controller.persistence_status.connect(self._on_persistence_status)
-        if hasattr(self._controller, "persistence_blocked"):
-            self._controller.persistence_blocked.connect(self._on_persistence_blocked)
-        if hasattr(self._controller, "persistence_conflict"):
-            self._controller.persistence_conflict.connect(self._on_persistence_conflict)
-        self._research_warning = QLabel(tr("layout.research_use_only"))
-        status.addPermanentWidget(self._research_warning)
-
-        # Permanent release version label, shown left of the research warning
-        self._version_label = QLabel(f"SonoForge {__version__}")
-        status.addPermanentWidget(self._version_label)
-        self.apply_status_bar_tokens()
-
-        self._install_shortcuts()
-        self._rebuild_layout()
-        bind_main_window_user_session(self, self)
-        self._tab_coordinator.open_empty_tab()
-        self._refresh_tab_strip()
-        self._update_main_stack()
+        finish_window_init(self)
 
     def _build_protocol_port(self) -> ProtocolWindowPort:
         from echo_personal_tool.presentation.viewer_clip_context import clip_modes, clip_view
