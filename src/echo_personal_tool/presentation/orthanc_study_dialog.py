@@ -24,6 +24,7 @@ import shutil
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import shiboken6
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
@@ -40,7 +41,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QSplitter,
     QStackedWidget,
     QTreeWidget,
     QTreeWidgetItem,
@@ -95,7 +95,6 @@ from echo_personal_tool.domain.services.study_mode_classifier import MODE_ORDER
 from echo_personal_tool.keyboard_shortcuts import (
     event_matches_shortcut,
     install_qshortcuts,
-    shortcut_label,
 )
 from echo_personal_tool.presentation.display_formats import format_patient_height_cm
 from echo_personal_tool.presentation.orthanc_date_filter import (
@@ -103,6 +102,7 @@ from echo_personal_tool.presentation.orthanc_date_filter import (
     build_date_picker_qss,
     build_period_block,
 )
+from echo_personal_tool.presentation.orthanc_dialog.build_ui import build_ui
 from echo_personal_tool.presentation.orthanc_preview_loader import OrthancPreviewLoader
 from echo_personal_tool.presentation.orthanc_study_delegate import (
     ROLE_CHECKED,
@@ -114,16 +114,13 @@ from echo_personal_tool.presentation.orthanc_study_delegate import (
     ROLE_UID,
     SERIES_ROW_HEIGHT,
     STUDY_ROW_HEIGHT,
-    OrthancRowDelegate,
     SeriesRow,
     StudyRow,
     build_study_badges,
     checkbox_rect,
     completed_checkbox_rect,
-    configure_pacs_tab_order,
     render_study_details_banner,
 )
-from echo_personal_tool.presentation.pacs_title_bar import build_pacs_title_bar
 
 _SORT_ROLE = ROLE_SORT_KEY
 _CANCEL_FORCE_CLOSE_MS = 30_000
@@ -485,21 +482,6 @@ def _known_series_uids(series_cache: dict[str, list[SeriesInfo]], study_uid: str
     return [entry.series_uid for entry in series_cache.get(study_uid, []) if entry.series_uid]
 
 
-def _make_empty_page(text: str) -> tuple[QWidget, QLabel]:
-    """A centred «nothing here yet» page plus its label (swapped into a stack)."""
-    page = QWidget()
-    page_layout = QVBoxLayout(page)
-    page_layout.setContentsMargins(24, 24, 24, 24)
-    page_layout.addStretch(1)
-    label = QLabel(text)
-    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    label.setWordWrap(True)
-    label.setObjectName("emptyState")
-    page_layout.addWidget(label)
-    page_layout.addStretch(1)
-    return page, label
-
-
 class OrthancStudyDialog(QDialog):
     """Browse studies with a master–detail layout and download the selection."""
 
@@ -515,6 +497,38 @@ class OrthancStudyDialog(QDialog):
     _partial_download_warnings = DownloadBatchAttribute("warnings")
     _downloaded_studies = DownloadBatchAttribute("downloaded_studies")
     _result = DownloadBatchAttribute("result")
+
+    #: Widget slots assembled in ``orthanc_dialog.build_ui.build_ui``.
+    _drag_pos: Any
+    _server_pill: QLabel
+    _transport_pill: QLabel
+    _close_btn: QPushButton
+    _search_edit: QLineEdit
+    _find_btn: QPushButton
+    _source_combo: QComboBox
+    _sort_combo: QComboBox
+    _thumbs_check: QCheckBox
+    _studies_list: CheckableTreeWidget
+    _studies_header: QLabel
+    _studies_stack: QStackedWidget
+    _empty_studies: QWidget
+    _empty_studies_label: QLabel
+    _series_list: CheckableTreeWidget
+    _patient_label: QLabel
+    _series_header: QLabel
+    _series_actions: QWidget
+    _series_all_btn: QPushButton
+    _series_none_btn: QPushButton
+    _history_panel: QWidget
+    _history_label: QLabel
+    _history_chips: QWidget
+    _history_chips_layout: QHBoxLayout
+    _series_stack: QStackedWidget
+    _empty_series: QWidget
+    _empty_series_label: QLabel
+    _summary_label: QLabel
+    _status_label: QLabel
+    _progress: QProgressBar
 
     def __init__(
         self,
@@ -650,205 +664,7 @@ class OrthancStudyDialog(QDialog):
 
     # ── UI construction ─────────────────────────────────────────────
     def _build_ui(self) -> None:
-        from echo_personal_tool.presentation.dark_theme import get_theme_tokens
-
-        p = get_theme_tokens()
-
-        # Title bar (frameless window)
-        self._drag_pos = None
-        title_bar, self._server_pill, self._transport_pill, _title, self._close_btn = build_pacs_title_bar(
-            self, p, on_close=self.reject
-        )
-        self._update_transport_pill()
-        # Search / controls row
-        self._search_edit = QLineEdit()
-        self._search_edit.setPlaceholderText(tr("orthanc.patient_name_placeholder"))
-        self._search_edit.setClearButtonEnabled(True)
-        self._search_edit.returnPressed.connect(self._on_find)
-        self._search_edit.textChanged.connect(self._on_search_text_changed)
-
-        self._find_btn = QPushButton(tr("orthanc.find"))
-        self._find_btn.setDefault(True)
-        self._find_btn.clicked.connect(self._on_find)
-
-        self._source_combo = QComboBox()
-        self._source_combo.addItem(tr("server_settings.query_source_dicomweb"), "dicomweb")
-        self._source_combo.addItem(tr("server_settings.query_source_dimse"), "dimse")
-        self._source_combo.addItem(tr("server_settings.query_source_auto"), "auto")
-        if self._query_service is not None:
-            source_idx = self._source_combo.findData(self._query_service.source.value)
-            self._source_combo.setCurrentIndex(max(source_idx, 0))
-        self._source_combo.currentIndexChanged.connect(self._on_source_changed)
-        self._source_combo.setToolTip(tr("orthanc.source_tooltip"))
-
-        self._sort_combo = QComboBox()
-        for key, label_key in (
-            ("date_desc", "orthanc.sort_date_desc"),
-            ("date_asc", "orthanc.sort_date_asc"),
-            ("name", "orthanc.sort_name"),
-            ("size", "orthanc.sort_size"),
-        ):
-            self._sort_combo.addItem(tr(label_key), key)
-        self._sort_combo.currentIndexChanged.connect(self._on_sort_changed)
-        self._sort_combo.setToolTip(tr("orthanc.sort_tooltip"))
-
-        self._thumbs_check = QCheckBox(tr("orthanc.thumbnails"))
-        self._thumbs_check.setChecked(True)
-        self._thumbs_check.toggled.connect(self._on_thumbnails_toggled)
-        self._thumbs_check.setToolTip(tr("orthanc.thumbnails_tooltip"))
-
-        search_row = QHBoxLayout()
-        search_row.setContentsMargins(10, 8, 10, 0)
-        search_row.setSpacing(8)
-        search_row.addWidget(self._search_edit, stretch=1)
-        search_row.addWidget(self._find_btn)
-        search_row.addSpacing(12)
-        search_row.addWidget(QLabel(tr("orthanc.source_label")))
-        search_row.addWidget(self._source_combo)
-        search_row.addWidget(QLabel(tr("orthanc.sort_label")))
-        search_row.addWidget(self._sort_combo)
-        search_row.addWidget(self._thumbs_check)
-
-        # Period filter as a segmented control (faster than a combo box)
-        period_row = self._build_period_row()
-
-        # Enrichment filters: acquisition modes, stress/STE flags, device,
-        # modality.  Backed by the instance-tag scan (see _start_enrichment).
-        filter_row = self._build_filter_row()
-
-        # Master–detail splitter
-        self._studies_list = CheckableTreeWidget(row_height=STUDY_ROW_HEIGHT)
-        self._studies_list.setItemDelegate(OrthancRowDelegate(self._studies_list, kind="study"))
-        self._studies_list.setObjectName("studyList")
-        self._studies_list.checkToggled.connect(self._on_study_check_toggled)
-        self._studies_list.completionToggled.connect(self._on_completion_toggled)
-        self._studies_list.currentItemChanged.connect(self._on_study_current_changed)
-        self._studies_list.itemDoubleClicked.connect(self._on_study_double_clicked)
-        self._studies_list.verticalScrollBar().valueChanged.connect(self._on_list_scrolled)
-        self._studies_list.setToolTip(
-            tr("orthanc.help_hint", shortcut=shortcut_label("orthanc_toggle_study"))
-            + "\n"
-            + tr("orthanc.completion_hint")
-        )
-
-        self._studies_header = QLabel()
-        left_panel = QWidget()
-        left_layout = QVBoxLayout(left_panel)
-        left_layout.setContentsMargins(10, 8, 6, 8)
-        left_layout.setSpacing(6)
-        studies_heading = QHBoxLayout()
-        studies_heading.addWidget(self._studies_header, 1)
-        completed_heading = QLabel(tr("orthanc.completed_header"))
-        completed_heading.setToolTip(tr("orthanc.completion_hint"))
-        studies_heading.addWidget(completed_heading)
-        left_layout.addLayout(studies_heading)
-        self._studies_stack = QStackedWidget()
-        self._studies_stack.addWidget(self._studies_list)
-        self._empty_studies, self._empty_studies_label = _make_empty_page(tr("orthanc.empty_studies"))
-        self._studies_stack.addWidget(self._empty_studies)
-        left_layout.addWidget(self._studies_stack, stretch=1)
-
-        self._series_list = CheckableTreeWidget(row_height=SERIES_ROW_HEIGHT)
-        self._series_list.setItemDelegate(OrthancRowDelegate(self._series_list, kind="series"))
-        self._series_list.setObjectName("seriesList")
-        self._series_list.checkToggled.connect(self._on_series_check_toggled)
-        self._series_list.verticalScrollBar().valueChanged.connect(self._on_list_scrolled)
-        self._series_list.setToolTip(tr("orthanc.help_hint", shortcut=shortcut_label("orthanc_toggle_study")))
-
-        self._patient_label = QLabel()
-        self._patient_label.setObjectName("patientBanner")
-        self._patient_label.setWordWrap(True)
-        self._patient_label.setTextFormat(Qt.TextFormat.RichText)
-        self._patient_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self._series_header = QLabel()
-        self._series_actions = QWidget()
-        series_actions_row = QHBoxLayout(self._series_actions)
-        series_actions_row.setContentsMargins(0, 0, 0, 0)
-        series_actions_row.setSpacing(6)
-        self._series_all_btn = QPushButton(tr("orthanc.select_all_series"))
-        self._series_all_btn.clicked.connect(lambda: self._set_all_series_checked(True))
-        self._series_none_btn = QPushButton(tr("orthanc.clear_series"))
-        self._series_none_btn.clicked.connect(lambda: self._set_all_series_checked(False))
-        series_actions_row.addWidget(self._series_all_btn)
-        series_actions_row.addWidget(self._series_none_btn)
-        series_actions_row.addStretch(1)
-
-        right_panel = QWidget()
-        right_layout = QVBoxLayout(right_panel)
-        right_layout.setContentsMargins(6, 8, 10, 8)
-        right_layout.setSpacing(6)
-        right_layout.addWidget(self._patient_label)
-        self._history_panel = QWidget()
-        history_row = QHBoxLayout(self._history_panel)
-        history_row.setContentsMargins(0, 0, 0, 0)
-        history_row.setSpacing(6)
-        self._history_label = QLabel()
-        self._history_label.setObjectName("panelHeader")
-        history_row.addWidget(self._history_label)
-        self._history_chips = QWidget()
-        self._history_chips_layout = QHBoxLayout(self._history_chips)
-        self._history_chips_layout.setContentsMargins(0, 0, 0, 0)
-        self._history_chips_layout.setSpacing(6)
-        history_row.addWidget(self._history_chips)
-        history_row.addStretch(1)
-        self._history_panel.hide()
-        right_layout.addWidget(self._history_panel)
-        header_row = QHBoxLayout()
-        header_row.setSpacing(8)
-        header_row.addWidget(self._series_header)
-        header_row.addWidget(self._series_actions)
-        header_row.addStretch(1)
-        right_layout.addLayout(header_row)
-        self._series_stack = QStackedWidget()
-        self._series_stack.addWidget(self._series_list)
-        self._empty_series, self._empty_series_label = _make_empty_page(tr("orthanc.empty_series"))
-        self._series_stack.addWidget(self._empty_series)
-        right_layout.addWidget(self._series_stack, stretch=1)
-
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(left_panel)
-        splitter.addWidget(right_panel)
-        splitter.setStretchFactor(0, 5)
-        splitter.setStretchFactor(1, 4)
-        splitter.setChildrenCollapsible(False)
-
-        # Footer: selection summary, progress, actions
-        self._summary_label = QLabel()
-        self._summary_label.setObjectName("selectionSummary")
-        self._summary_label.setWordWrap(True)
-        self._status_label = QLabel()
-        self._status_label.setWordWrap(True)
-        self._status_label.setMinimumWidth(0)
-        self._status_label.setMaximumWidth(_STATUS_LABEL_MAX_WIDTH)
-        self._status_label.setAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignTop)
-        self._progress = QProgressBar()
-        self._progress.hide()
-
-        actions_row = self._build_download_actions()
-
-        status_row = QHBoxLayout()
-        status_row.setContentsMargins(10, 0, 10, 0)
-        status_row.setSpacing(10)
-        status_row.addWidget(self._status_label, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        status_row.addWidget(self._progress, stretch=1)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        for item in (title_bar, search_row, period_row, filter_row):
-            layout.addWidget(item) if isinstance(item, QWidget) else layout.addLayout(item)
-        layout.addWidget(splitter, stretch=1)
-        layout.addLayout(status_row)
-        layout.addLayout(actions_row)
-        # Only now are every chained widget and the dialog in the same top-level
-        # window; QWidget.setTabOrder is a silent no-op before that (issue 484).
-        configure_pacs_tab_order(self)
-
-        self._apply_local_style(p)
-        self._install_shortcuts()
-        self._update_enrichment_controls()
-        self._update_selection_summary()
-        self._update_empty_states()
+        build_ui(self)
 
     def _build_download_actions(self) -> QHBoxLayout:
         """Build the footer actions without rebuilding the rest of the dialog."""
