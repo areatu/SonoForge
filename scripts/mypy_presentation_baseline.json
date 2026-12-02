@@ -3,7 +3,7 @@
   "origin_issue": 476,
   "python_version": "3.11",
   "total_files": 69,
-  "total_errors": 700,
+  "total_errors": 698,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
       "no-untyped-def": 7,
@@ -43,7 +43,7 @@
     },
     "src/echo_personal_tool/presentation/main_window.py": {
       "arg-type": 13,
-      "attr-defined": 12,
+      "attr-defined": 10,
       "call-overload": 1,
       "misc": 1,
       "no-untyped-call": 12,

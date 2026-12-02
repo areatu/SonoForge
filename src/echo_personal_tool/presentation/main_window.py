@@ -74,8 +74,6 @@ from echo_personal_tool.domain.services.measurement_results_formatter import (
 )
 from echo_personal_tool.keyboard_shortcuts import (
     event_matches_shortcut,
-    install_qshortcuts,
-    main_window_shortcuts,
     shortcut_label,
 )
 from echo_personal_tool.presentation.command_catalog import (
@@ -96,7 +94,6 @@ from echo_personal_tool.presentation.coordinators.report_coordinator import (
 )
 from echo_personal_tool.presentation.coordinators.user_session_coordinator import (
     check_window_permission,
-    lock_window_session,
     populate_window_user_menu,
     sync_window_user_session_ui,
 )
@@ -164,6 +161,7 @@ from echo_personal_tool.presentation.window.heart_rate import on_heart_rate_requ
 from echo_personal_tool.presentation.window.init_chrome import build_window_chrome
 from echo_personal_tool.presentation.window.init_finish import finish_window_init
 from echo_personal_tool.presentation.window.init_viewer_stack import build_viewer_stack
+from echo_personal_tool.presentation.window.install_shortcuts import install_shortcuts
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_menu import build_layout_menu
@@ -318,6 +316,9 @@ class MainWindow(QMainWindow):
     _persistence_label: QLabel
     _research_warning: QLabel
     _version_label: QLabel
+
+    #: Shortcut dispatch table populated in ``window.install_shortcuts.install_shortcuts``.
+    _shortcut_handlers: dict[str, Any]
 
     @property
     def _browser(self):
@@ -494,43 +495,7 @@ class MainWindow(QMainWindow):
 
     def _install_shortcuts(self) -> None:
         """Install the registry's window-level shortcuts for the active build."""
-        handlers = {
-            "open_folder": self._open_folder,
-            "load_server": self._open_orthanc_dialog,
-            "caliper": self._viewer.toggle_linear_caliper,
-            "manual_contour": self._start_manual_contour_shortcut,
-            "model_contour": self._start_model_contour_shortcut,
-            "auto_segment": self._request_auto_segment_shortcut,
-            "finish_tool": self._finish_active_tool_shortcut,
-            "cancel_tool": self._cancel_active_tool,
-            "skip_step": self.protocol.skip,
-            "delete_selection": self._delete_current_contour,
-            "measurement_undo": self._undo_measurement,
-            "measurement_redo": self._redo_measurement,
-            "toggle_gallery": self._toggle_gallery_shortcut,
-            "toggle_fullscreen": self._toggle_fullscreen_shortcut,
-            "gallery_previous": self._gallery.select_previous_instance,
-            "gallery_next": self._gallery.select_next_instance,
-            "new_tab": self._open_empty_tab_shortcut,
-            "command_field": self._open_command_palette,
-            "next_tab": lambda: self._cycle_tab(1),
-            "previous_tab": lambda: self._cycle_tab(-1),
-            "close_tab": self._close_active_tab_shortcut,
-            "presenter_toggle": self._presenter.toggle,
-            "toggle_report_mode": self.report_coordinator.toggle_mode,
-            "toggle_focus_mode": self.toggle_focus_mode,
-            "lock_session": lambda: lock_window_session(self),
-            "start_page_search": self._focus_start_page_search,
-        }
-        # the row and the rail dispatch mode buttons through the same
-        # table, so a button and its key can never call different code.
-        self._shortcut_handlers = handlers
-        app = QApplication.instance()
-        if app is not None:
-            app.focusChanged.connect(self._on_application_focus_changed)
-            self._on_application_focus_changed(None, app.focusWidget())
-        for shortcut in main_window_shortcuts(self._profile_name):
-            install_qshortcuts(self, shortcut.id, handlers[shortcut.id])
+        install_shortcuts(self)
 
     @_prof
     def _toggle_playback_shortcut(self) -> None:

@@ -364,6 +364,7 @@ files = [
     "src/echo_personal_tool/presentation/window/export_mp4.py",
     "src/echo_personal_tool/presentation/window/frame_loaded.py",
     "src/echo_personal_tool/presentation/window/heart_rate.py",
+    "src/echo_personal_tool/presentation/window/install_shortcuts.py",
     "src/echo_personal_tool/presentation/window/keyboard.py",
     "src/echo_personal_tool/presentation/window/layout_menu.py",
     "src/echo_personal_tool/presentation/window/layout_visibility.py",
