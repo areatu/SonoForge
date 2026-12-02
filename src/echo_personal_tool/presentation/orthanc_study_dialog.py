@@ -112,6 +112,14 @@ from echo_personal_tool.presentation.orthanc_dialog.demographics import (
 from echo_personal_tool.presentation.orthanc_dialog.demographics import (
     format_weight_kg as _format_weight_kg,
 )
+from echo_personal_tool.presentation.orthanc_dialog.disk_export import (
+    fail_disk_export,
+    on_disk_download_done,
+    on_export_failed,
+    on_export_finished,
+    on_export_progress,
+    start_export_worker,
+)
 from echo_personal_tool.presentation.orthanc_dialog.export_plan import plan_session_export
 from echo_personal_tool.presentation.orthanc_dialog.filter_row import build_filter_row
 from echo_personal_tool.presentation.orthanc_dialog.studies_loaded import on_studies_loaded
@@ -2279,83 +2287,7 @@ class OrthancStudyDialog(QDialog):
         self._start_next_download_to_disk()
 
     def _on_disk_download_done(self, *, partial: bool = False) -> None:
-        """Handle completion of all downloads to disk — ask, then de-identify.
-
-        Downloading into the cache was the first half; the second is the export
-        itself, and that is where the identifiers have to go (§5 of the design
-        doc).  The user confirms the variant on a real frame of the study
-        (``DicomExportDialog``), the worker rewrites the files, and a failed
-        export never leaves the dialog stuck in the busy state.
-        """
-        if not self._is_alive():
-            return
-        log.info(
-            "[DLG] _on_disk_download_done: partial=%s",
-            partial,
-        )
-        # Worker already finished: no cancel handshake is pending anymore.
-        self._worker = None
-        self._partial_export = partial
-
-        if self._session_id is None:
-            self._on_failed("", tr("orthanc.partial_failed"))
-            return
-        session_dir = self._cache.session_path(self._session_id)
-        target_dir = Path(self._save_to_disk_path)
-        try:
-            plan = self._session_export_plan(session_dir, target_dir) if session_dir.is_dir() else []
-        except OSError as exc:
-            # The reset below must run even here: skipping it leaves
-            # ``_downloading`` stuck and locks the dialog forever.
-            log_boundary_failure(log, "orthanc.export", exc, code="io", level=logging.WARNING)
-            self._fail_disk_export(safe_error_category(exc))
-            return
-
-        if not plan:
-            self._fail_disk_export(tr("orthanc.disk_export_nothing"))
-            return
-
-        from echo_personal_tool.presentation.dicom_export_dialog import (
-            DicomExportDialog,
-            ExportSample,
-            load_preview_frame,
-        )
-        from echo_personal_tool.presentation.ui_animations import exec_animated
-
-        sample_path = plan[0][0]
-        sample_frame = load_preview_frame(sample_path)
-        frame_size = (int(sample_frame.shape[0]), int(sample_frame.shape[1])) if sample_frame is not None else None
-        dialog = DicomExportDialog(
-            self,
-            files=len(plan),
-            target_dir=target_dir,
-            sample=ExportSample(path=sample_path, label=sample_path.name),
-            sample_frame=sample_frame,
-            frame_size=frame_size,
-            text_detector=self._text_detector_enabled(),
-        )
-        # §9 of the design doc: one geometry-only line per export decision, the
-        # raw material for deciding whether the detector earns its place.  A
-        # cancelled export is recorded too — "the user turned the mask off here"
-        # is exactly the divergence the evaluation is looking for.
-        accepted = exec_animated(dialog) == QDialog.DialogCode.Accepted
-        self._log_deidentification_decision(dialog, accepted=accepted)
-
-        if not accepted:
-            log.info("[DLG] de-identified export cancelled by the user")
-            self._reset_after_download()
-            if self._session_id is not None:
-                self._cache.clear_session(self._session_id)
-                self._session_id = None
-            self._progress.hide()
-            self._set_lists_enabled(True)
-            self._cancel_btn.setText(tr("orthanc.cancel"))
-            self._cancel_btn.setEnabled(True)
-            self._update_load_button()
-            self._set_status(tr("orthanc.disk_export_cancelled"))
-            return
-
-        self._start_export_worker(plan, dialog.chosen_options())
+        on_disk_download_done(self, partial=partial)
 
     def _text_detector_enabled(self) -> bool:
         from echo_personal_tool.application.user_preferences import load_user_preferences
@@ -2379,106 +2311,19 @@ class OrthancStudyDialog(QDialog):
             log_boundary_failure(log, "orthanc.export", exc, code="unexpected", level=logging.DEBUG)
 
     def _start_export_worker(self, plan: list[tuple[Path, Path]], options: object) -> None:
-        from echo_personal_tool.application.workers.dicom_deidentify_worker import (
-            DicomDeidentifyWorker,
-        )
-
-        worker = DicomDeidentifyWorker(plan, options)  # type: ignore[arg-type]  # mypy does not check this file (outside tool.mypy.files)
-        self._worker = worker
-        self._progress.setRange(0, len(plan))
-        self._progress.setValue(0)
-        self._progress.show()
-        self._set_status(tr("orthanc.disk_export_writing", total=len(plan)))
-        worker.signals.progress.connect(self._on_export_progress)
-        worker.signals.finished.connect(self._on_export_finished, Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(self._on_export_failed, Qt.ConnectionType.QueuedConnection)
-        QThreadPool.globalInstance().start(worker)
+        start_export_worker(self, plan, options, thread_pool_cls=QThreadPool)
 
     def _on_export_progress(self, current: int, total: int) -> None:
-        if not self._is_alive():
-            return
-        self._progress.setRange(0, total)
-        self._progress.setValue(current)
-        self._set_status(tr("orthanc.disk_export_progress", current=current, total=total))
+        on_export_progress(self, current, total)
 
     def _on_export_finished(self, summary: object) -> None:
-        """Report the de-identified export and close the dialog."""
-        if not self._is_alive():
-            return
-        self._worker = None
-        exported = int(getattr(summary, "exported", 0))
-        failed = int(getattr(summary, "failed", 0))
-        unverified = int(getattr(summary, "unverified", 0))
-        lines = tuple(getattr(summary, "lines", ()))
-        if exported:
-            self._completed_disk_download_path = Path(self._save_to_disk_path)
-        log.info("[DLG] de-identified export: exported=%d failed=%d unverified=%d", exported, failed, unverified)
-
-        self._reset_after_download()
-        if self._session_id is not None:
-            self._cache.clear_session(self._session_id)
-            self._session_id = None
-        self._progress.setValue(self._progress.maximum())
-        if bool(getattr(summary, "cancelled", False)):
-            self._set_status(tr("orthanc.disk_export_cancelled"))
-            self._progress.hide()
-            self._set_lists_enabled(True)
-            self._cancel_btn.setText(tr("orthanc.cancel"))
-            self._cancel_btn.setEnabled(True)
-            self._update_load_button()
-            self.accept()
-            return
-        partial = bool(getattr(self, "_partial_export", False))
-        partial_warning = self._clip(self.download_batch.warning_text(), _DIALOG_TEXT_LIMIT)
-        if failed or unverified or partial or partial_warning:
-            messages: list[str] = []
-            if failed:
-                messages.append(tr("orthanc.disk_export_failures", failed=str(failed), exported=str(exported)))
-            if unverified:
-                messages.append(tr("orthanc.disk_export_unverified", count=str(unverified)))
-            if partial:
-                messages.append(
-                    tr(
-                        "orthanc.disk_download_partial",
-                        path=self._save_to_disk_path,
-                        saved=str(self.download_batch.saved),
-                        total=str(self.download_batch.total),
-                    )
-                )
-            if partial_warning:
-                messages.append(partial_warning)
-            message = self._clip("\n".join(messages), _DIALOG_TEXT_LIMIT)
-            self._set_status(message)
-            QMessageBox.warning(self, tr("orthanc.download_error.title"), message)
-        else:
-            detail = self._clip("\n".join(lines[-3:]), _DIALOG_TEXT_LIMIT)
-            message = tr("orthanc.disk_export_complete", path=self._save_to_disk_path, exported=str(exported))
-            if detail:
-                message = f"{message}\n\n{detail}"
-            self._set_status(message)
-            QMessageBox.information(self, tr("orthanc.download_complete"), message)
-        self.accept()
+        on_export_finished(self, summary, message_box_cls=QMessageBox)
 
     def _on_export_failed(self, error: str) -> None:
-        if not self._is_alive():
-            return
-        log_boundary_event(log, "orthanc.export", "io", "OSError", level=logging.WARNING)
-        self._fail_disk_export(error)
+        on_export_failed(self, error)
 
     def _fail_disk_export(self, error: str) -> None:
-        self._worker = None
-        self._reset_after_download()
-        if self._session_id is not None:
-            self._cache.clear_session(self._session_id)
-            self._session_id = None
-        message = tr("orthanc.download_error.body", message=self._clip(error, _DIALOG_TEXT_LIMIT))
-        self._set_status(message)
-        self._progress.hide()
-        self._set_lists_enabled(True)
-        self._cancel_btn.setText(tr("orthanc.cancel"))
-        self._cancel_btn.setEnabled(True)
-        self._update_load_button()
-        QMessageBox.warning(self, tr("orthanc.download_error.title"), message)
+        fail_disk_export(self, error, message_box_cls=QMessageBox)
 
     def _set_lists_enabled(self, enabled: bool) -> None:
         self._studies_list.setEnabled(enabled)
