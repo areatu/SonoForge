@@ -44,11 +44,8 @@ from echo_personal_tool.application.localization import get_language, tr
 from echo_personal_tool.application.prepared_anatomy import (
     AnnotationError,
     Shape,
-    bind_to_source,
     create_annotation,
-    load_annotation,
     replace_shape,
-    save_annotation,
     update_shape_label,
 )
 from echo_personal_tool.application.protocol_session import ProtocolSession
@@ -172,9 +169,14 @@ from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
 from echo_personal_tool.presentation.window.loaded_studies import on_loaded_studies
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
+from echo_personal_tool.presentation.window.mmode_line import on_mmode_line_completed
 from echo_personal_tool.presentation.window.persistence_sync import sync_measurement_persistence
 from echo_personal_tool.presentation.window.phase_timeline import sync_phase_timeline
 from echo_personal_tool.presentation.window.preferences import apply_user_preferences_inner
+from echo_personal_tool.presentation.window.prepared_anatomy_io import (
+    load_prepared_anatomy,
+    save_prepared_anatomy,
+)
 from echo_personal_tool.presentation.window.properties_panel import update_properties_panel
 from echo_personal_tool.presentation.window.rebuild_layout import rebuild_layout
 from echo_personal_tool.presentation.window.reset_measurements import on_reset_measurements_requested
@@ -182,7 +184,9 @@ from echo_personal_tool.presentation.window.results_overlay_sync import sync_res
 from echo_personal_tool.presentation.window.speckle import on_speckle_result_ready, on_speckle_tracking_requested
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window.state_changed import on_state_changed
+from echo_personal_tool.presentation.window.teichholz_ed import on_teichholz_ed_complete
 from echo_personal_tool.presentation.window.teichholz_es import on_teichholz_es_complete
+from echo_personal_tool.presentation.window.tool_button import on_tool_button_requested
 from echo_personal_tool.presentation.window.wire_ui import wire_ui
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
@@ -1093,78 +1097,10 @@ class MainWindow(QMainWindow):
         self._tool_panel.controls.prepared_anatomy.save_button.setText(tr("teaching_anatomy.save_dirty"))
 
     def _save_prepared_anatomy(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        annotation = self._prepared_anatomy.annotation
-        if annotation is None or not self._prepared_source_matches(self._controller.state_manager.snapshot):
-            return
-        path, _ = QFileDialog.getSaveFileName(self, tr("teaching_anatomy.save"), "", "JSON (*.json)")
-        if not path:
-            return
-        target = Path(path)
-        if target.suffix.lower() != ".json":
-            target = target.with_name(target.name + ".json")
-        if target.resolve() == self._prepared_source:
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        if (
-            target.exists()
-            and QMessageBox.question(
-                self,
-                tr("teaching_anatomy.save"),
-                tr("teaching_anatomy.overwrite"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            != QMessageBox.StandardButton.Yes
-        ):
-            return
-        try:
-            save_annotation(annotation, target)
-        except AnnotationError:
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.save_error"))
-            return
-        self._prepared_dirty = False
-        self._tool_panel.controls.prepared_anatomy.save_button.setText(tr("teaching_anatomy.save"))
-        self._show_status(tr("teaching_anatomy.saved"))
+        save_prepared_anatomy(self)
 
     def _load_prepared_anatomy(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        if not self._confirm_prepared_discard():
-            return
-        state = self._controller.state_manager.snapshot
-        instance = state.instance
-        if instance is None or not instance.path or self._viewer.frame_shape is None:
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        if (
-            self._displayed_frame_source != Path(instance.path).resolve()
-            or self._displayed_frame_index != state.current_frame_index
-        ):
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        path, _ = QFileDialog.getOpenFileName(self, tr("teaching_anatomy.load"), "", "JSON (*.json)")
-        if not path:
-            return
-        try:
-            source = Path(instance.path).resolve()
-            annotation = load_annotation(Path(path))
-            identity = bind_to_source(annotation, source, self._viewer.frame_shape)
-        except (AnnotationError, OSError, ValueError) as exc:
-            logger.warning("Teaching annotation rejected: %s", type(exc).__name__)
-            QMessageBox.warning(self, tr("teaching_anatomy.title"), tr("teaching_anatomy.error"))
-            return
-        self._prepared_draw.cancel()
-        self._prepared_source = source
-        self._prepared_stat = identity
-        self._prepared_anatomy.annotation = annotation
-        self._prepared_display_index = state.current_frame_index
-        self._prepared_dirty = False
-        self._tool_panel.controls.prepared_anatomy.save_button.setText(tr("teaching_anatomy.save"))
-        self._tool_panel.controls.prepared_anatomy.set_annotation(annotation)
-        self._update_prepared_anatomy_style()
-        self._show_status(tr("teaching_anatomy.loaded"))
+        load_prepared_anatomy(self)
 
     def _clear_prepared_anatomy(self) -> None:
         self._prepared_draw.cancel()
@@ -2352,39 +2288,7 @@ class MainWindow(QMainWindow):
         self._refresh_tool_buttons()
 
     def _on_tool_button_requested(self, button_id: str) -> None:
-        """The one entry of both views (D-09 TP).
-
-        A measurement button carries the payload of its catalog entry and ends in
-        :meth:`_on_measure_action` — the same sink the Measures menu and the panel
-        use; a mode button calls the handler its own shortcut is bound to, so a
-        click and the key cannot drift apart.
-        """
-        spec = tool_buttons.tool_button_spec(button_id)
-        if spec is None:
-            logger.warning("unknown tool button: %s", button_id)
-            return
-        payload = tool_buttons.payload(spec)
-        if payload is not None:
-            if spec.id in {"freehand_area", "freehand_volume"}:
-                # The freehand pair arms the General tool in stroke mode for
-                # this drawing; the preference itself stays untouched.
-                self._viewer.set_area_tool_mode("freehand")
-            elif spec.id in {"tool.area", "tool.volume"}:
-                # Plain pair: back to the stored preference after a freehand use.
-                self._viewer.set_area_tool_mode(getattr(self._user_preferences, "area_tool_mode", "click"))
-            self._last_contour_button = (
-                spec.id if spec.id in {"tool.area", "tool.volume", "freehand_area", "freehand_volume"} else None
-            )
-            self._on_measure_action(payload.action, payload.view, payload.phase, payload.extra)
-            self._sync_tool_button_active()
-            return
-        handler = self._tool_button_handlers().get(spec.ref)
-        if handler is None:
-            logger.warning("tool button %s has no handler", button_id)
-            return
-        self._prepared_draw.cancel()
-        handler()
-        self._sync_tool_button_active()
+        on_tool_button_requested(self, button_id)
 
     def _tool_button_handlers(self) -> dict[str, Callable[[], None]]:
         """Handlers of the mode buttons of the row and the rail.
@@ -3029,66 +2933,10 @@ class MainWindow(QMainWindow):
                 self._mmode_widget.on_new_column(column)
 
     def _on_mmode_line_completed(self, start: object, end: object) -> None:
-        if self._mmode_widget is not None and isinstance(start, tuple) and isinstance(end, tuple):
-            cached_frames = self._controller.frame_access.frames()
-            if cached_frames:
-                self._mmode_widget.recalculate_from_frames(cached_frames, start, end, mask=self._viewer.mask_phi)
-            # Apply calibration to M-mode depth axis
-            # Priority: M-mode specific calibration > B-mode pixel spacing > fallback
-            depth_mm = 0.0
-            mmode_cal = self._viewer.mmode.calibration_state if hasattr(self._viewer, "mmode") else None
-            if mmode_cal is not None and mmode_cal.is_complete():
-                depth_mm = self._mmode_widget._num_samples * mmode_cal.vertical_mm_per_pixel
-            else:
-                state = self._controller.state_manager.snapshot
-                spacing = state.effective_pixel_spacing
-                if spacing is None:
-                    spacing = (0.1, 0.1)
-                row_spacing_mm, col_spacing_mm = spacing[0], spacing[1]
-                # Use Euclidean distance along scan line with proper pixel spacing
-                dx = abs(float(end[0]) - float(start[0]))
-                dy = abs(float(end[1]) - float(start[1]))
-                depth_mm = ((dx * col_spacing_mm) ** 2 + (dy * row_spacing_mm) ** 2) ** 0.5
-            if depth_mm > 0:
-                self._mmode_widget.set_depth_range_mm(depth_mm)
-            state = self._controller.state_manager.snapshot
-            if (
-                state.instance is not None
-                and state.instance.frame_time_ms is not None
-                and state.instance.frame_time_ms > 0
-            ):
-                self._mmode_widget.set_time_calibration_ms_per_pixel(state.instance.frame_time_ms)
-            self._show_status(tr("status.mmode_line_placed"))
+        on_mmode_line_completed(self, start, end)
 
     def _on_teichholz_ed_complete(self, measurements) -> None:
-        """Handle completion of 3 Teichholz ED calipers (МЖП, КДР, ЗСЛЖ)."""
-        if len(measurements) < 3:
-            return
-        ivsd = measurements[0].value_mm
-        lvidd = measurements[1].value_mm
-        lvpwd = measurements[2].value_mm
-        if ivsd is None or lvidd is None or lvpwd is None:
-            return
-        from echo_personal_tool.domain.calculations.teichholz_mmode import compute_teichholz_from_mmode
-
-        study_uid = self._controller._current_study_uid
-        session = self._controller._measurement_session.get(study_uid) if study_uid else None
-        height_cm = session.height_cm if session else None
-        weight_kg = session.weight_kg if session else None
-        result = compute_teichholz_from_mmode(
-            ivsd_mm=ivsd,
-            lvidd_mm=lvidd,
-            lvpwd_mm=lvpwd,
-            height_cm=height_cm,
-            weight_kg=weight_kg,
-        )
-        self._show_status(
-            f"{tr('mmode.teich_ed_labels.0')}={_fmt('lv.ivsd', ivsd, 'mm')} "
-            f"{tr('mmode.teich_ed_labels.1')}={_fmt('lv.lvedd', lvidd, 'mm')} "
-            f"{tr('mmode.teich_ed_labels.2')}={_fmt('lv.lvpwd', lvpwd, 'mm')} "
-            f"{tr('domain.report.kdo')}={_fmt('lv.edv_teich', result.edv_ml, 'mL')} {tr('strain.unit_ml')}  "
-            f"{tr('domain.report.rwt')}={_fmt('lv.rwt', result.rwt or 0.0, '')}  {tr('domain.report.lvm')}={_fmt('lv.mass', result.lvm_g or 0.0, 'g')} g"
-        )
+        on_teichholz_ed_complete(self, measurements)
 
     def _on_teichholz_es_complete(self, measurement) -> None:
         on_teichholz_es_complete(self, measurement)
