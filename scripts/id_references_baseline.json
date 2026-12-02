@@ -1,9 +1,9 @@
 {
   "version": 1,
   "comment": "Ratchet for issue #329 (python scripts/check_id_references.py). 'total' is the number of spec-ID references (QH-, TP-, UI-, UD-, UQ-, UA-, S-nn, A-nn, D-nn) in the .py files under src; it only goes down - run --fix after turning references into a reason. 'comments' and 'strings' (docstrings and string literals) split the total and 'files' shows where the references live (both informational).",
-  "total": 632,
+  "total": 631,
   "comments": 196,
-  "strings": 436,
+  "strings": 435,
   "files": {
     "src/echo_personal_tool/__main__.py": 1,
     "src/echo_personal_tool/application/app_controller.py": 10,
@@ -97,7 +97,7 @@
     "src/echo_personal_tool/presentation/layout/__init__.py": 1,
     "src/echo_personal_tool/presentation/layout/layout_settings.py": 2,
     "src/echo_personal_tool/presentation/layout/presets.py": 4,
-    "src/echo_personal_tool/presentation/main_window.py": 35,
+    "src/echo_personal_tool/presentation/main_window.py": 33,
     "src/echo_personal_tool/presentation/measurement_storage_dialog.py": 2,
     "src/echo_personal_tool/presentation/measures_menu.py": 2,
     "src/echo_personal_tool/presentation/mmode_measurement.py": 2,
@@ -155,6 +155,7 @@
     "src/echo_personal_tool/presentation/viewer_clip_context.py": 4,
     "src/echo_personal_tool/presentation/viewer_column.py": 6,
     "src/echo_personal_tool/presentation/viewer_widget.py": 7,
+    "src/echo_personal_tool/presentation/window/init_viewer_stack.py": 1,
     "src/echo_personal_tool/presentation/window/keyboard.py": 1,
     "src/echo_personal_tool/presentation/window/preferences.py": 2,
     "src/echo_personal_tool/presentation/window/reset_measurements.py": 1,
