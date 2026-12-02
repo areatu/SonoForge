@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 import numpy as np
 from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QSignalBlocker, Qt, QTimer
-from PySide6.QtGui import QActionGroup, QCloseEvent, QCursor, QKeyEvent
+from PySide6.QtGui import QCloseEvent, QCursor, QKeyEvent
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -166,6 +166,7 @@ from echo_personal_tool.presentation.window.init_finish import finish_window_ini
 from echo_personal_tool.presentation.window.init_viewer_stack import build_viewer_stack
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
+from echo_personal_tool.presentation.window.layout_menu import build_layout_menu
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
 from echo_personal_tool.presentation.window.loaded_studies import on_loaded_studies
 from echo_personal_tool.presentation.window.measure_action import on_measure_action
@@ -1355,45 +1356,8 @@ class MainWindow(QMainWindow):
         save_user_preferences(self._user_preferences)
 
     def _build_layout_menu(self, parent: QWidget | None = None) -> QMenu:
-        """The «Компоновка» submenu (spec §4.1): preset radios, tool buttons, «Настроить…».
-
-        Shared by the logo menu and the ``layout`` command; both build a fresh
-        menu from the current document, so no stale checks survive a rebuild.
-        The status bar and the single-file focus live in the settings section
-        (UI-2 PR-2); Multiview is toggled by the «Сравнить» button.
-        """
-        from echo_personal_tool.presentation.layout.layout_settings import LayoutSettingsWidget
-
-        menu = QMenu(parent)
-        menu.setObjectName("layoutMenu")
-        preset_group = QActionGroup(menu)
-        preset_group.setExclusive(True)
-        for preset in PRESETS:
-            action = menu.addAction(tr(f"layout.preset_{preset}"))
-            action.setCheckable(True)
-            action.setData(("preset", preset))
-            action.setChecked(self._layout_document.preset == preset)
-            action.triggered.connect(lambda checked, p=preset: self._on_layout_preset_selected(p) if checked else None)
-            preset_group.addAction(action)
-        menu.addSeparator()
-        tools_menu = menu.addMenu(tr("layout.tool_buttons"))
-        tools_menu.setObjectName("layoutToolButtonsMenu")
-        tools_group = QActionGroup(tools_menu)
-        tools_group.setExclusive(True)
-        for mode in LayoutSettingsWidget.TOOL_BUTTON_MODES:
-            action = tools_menu.addAction(tr(f"layout.tool_buttons_{mode}"))
-            action.setCheckable(True)
-            action.setData(("tool_buttons", mode))
-            action.setChecked(self._layout_document.tool_buttons == mode)
-            action.triggered.connect(
-                lambda checked, m=mode: self._on_layout_tool_buttons_selected(m) if checked else None
-            )
-            tools_group.addAction(action)
-        menu.addSeparator()
-        configure = menu.addAction(tr("layout.configure"))
-        configure.setData(("configure", ""))
-        configure.triggered.connect(self._open_layout_settings)
-        return menu
+        """The «Компоновка» submenu (spec §4.1): preset radios, tool buttons, «Настроить…»."""
+        return build_layout_menu(self, parent)
 
     def _show_layout_menu(self) -> None:
         """The «Компоновка» command: the same menu as the logo menu, opened at the logo."""

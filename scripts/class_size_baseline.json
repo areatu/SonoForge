@@ -13,7 +13,7 @@
       "methods": 121
     },
     "presentation/main_window.py::MainWindow": {
-      "lines": 4321,
+      "lines": 4284,
       "methods": 417
     },
     "presentation/orthanc_study_dialog.py::OrthancStudyDialog": {
@@ -31,7 +31,7 @@
   },
   "modules": {
     "application/app_controller.py": 4042,
-    "presentation/main_window.py": 4599,
+    "presentation/main_window.py": 4563,
     "presentation/orthanc_study_dialog.py": 3014,
     "presentation/tool_panel_v2/panel.py": 2050,
     "presentation/viewer_widget.py": 3182

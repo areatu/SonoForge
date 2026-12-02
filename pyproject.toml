@@ -365,6 +365,7 @@ files = [
     "src/echo_personal_tool/presentation/window/frame_loaded.py",
     "src/echo_personal_tool/presentation/window/heart_rate.py",
     "src/echo_personal_tool/presentation/window/keyboard.py",
+    "src/echo_personal_tool/presentation/window/layout_menu.py",
     "src/echo_personal_tool/presentation/window/layout_visibility.py",
     "src/echo_personal_tool/presentation/window/measure_action.py",
     "src/echo_personal_tool/presentation/window/mmode_line.py",
