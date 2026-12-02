@@ -13,7 +13,7 @@
       "methods": 121
     },
     "presentation/main_window.py::MainWindow": {
-      "lines": 4493,
+      "lines": 4438,
       "methods": 417
     },
     "presentation/orthanc_study_dialog.py::OrthancStudyDialog": {
@@ -31,14 +31,14 @@
   },
   "modules": {
     "application/app_controller.py": 4042,
-    "presentation/main_window.py": 4771,
+    "presentation/main_window.py": 4711,
     "presentation/orthanc_study_dialog.py": 3014,
     "presentation/tool_panel_v2/panel.py": 2050,
     "presentation/viewer_widget.py": 3182
   },
   "fields": {
     "application/app_controller.py::AppController": 80,
-    "presentation/main_window.py::MainWindow": 100,
+    "presentation/main_window.py::MainWindow": 89,
     "presentation/viewer_widget.py::ViewerWidget": 117
   }
 }

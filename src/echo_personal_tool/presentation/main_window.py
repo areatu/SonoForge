@@ -164,6 +164,7 @@ from echo_personal_tool.presentation.window.contour_completed import on_contour_
 from echo_personal_tool.presentation.window.export_mp4 import on_export_mp4_requested
 from echo_personal_tool.presentation.window.frame_loaded import on_frame_loaded
 from echo_personal_tool.presentation.window.heart_rate import on_heart_rate_requested
+from echo_personal_tool.presentation.window.init_chrome import build_window_chrome
 from echo_personal_tool.presentation.window.instance_selected import on_instance_selected
 from echo_personal_tool.presentation.window.keyboard import handle_key_press
 from echo_personal_tool.presentation.window.layout_visibility import apply_layout_visibility
@@ -426,62 +427,20 @@ class MainWindow(QMainWindow):
         # live in the coordinator; the window lends it a narrow port.
         self.report_coordinator = self._build_report_coordinator()
 
-        central = QWidget()
-        self.setCentralWidget(central)
-        self._root_layout = QVBoxLayout(central)
-        self._root_layout.setContentsMargins(0, 0, 0, 0)
-        self._root_layout.setSpacing(0)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-
-        self._system_bar = SystemBar(profile_capabilities=self._profile_capabilities)
-        self._system_bar.set_references_visible(self._profile_capabilities.reference_ui)
-        # Top bar shows only the study/file name; statuses go to the bottom bar.
-        self._system_bar.set_status_visible(False)
-        self._system_bar.multiview_toggle_requested.connect(self._on_multiview_button)
-        self._system_bar.set_multiview_checked(self._multiview_mode)
-        self._controller.decode_progress.connect(self._system_bar.show_decode_progress)
-        self._controller.decode_finished.connect(self._system_bar.hide_decode_progress)
-        self._title_bar = WindowTitleBar()
-        self._title_bar.set_app_menu(self._build_app_menu())
-        self._title_bar.set_window_controls_visible(not self.is_native_window_frame())
-        self._title_bar.minimize_requested.connect(self.showMinimized)
-        self._title_bar.maximize_requested.connect(self._toggle_maximize)
-        self._title_bar.close_requested.connect(self.close)
-        self._title_bar.command_text_changed.connect(self._on_command_text_changed)
-        self._title_bar.command_submitted.connect(self._on_command_submitted)
-        self._tab_strip = TabStrip()
-        self._title_bar.adopt_tab_strip(self._tab_strip)
-        self._tab_strip.tab_selected.connect(self._on_tab_selected)
-        self._tab_strip.tab_close_requested.connect(self._on_tab_close_requested)
-        self._tab_strip.tab_close_others_requested.connect(self._on_tab_close_others_requested)
-        self._tab_strip.tab_moved.connect(self._on_tab_moved)
-        self._sync_command_choices()
-        self._root_layout.addWidget(self._title_bar)
-        self._root_layout.addWidget(self._system_bar)
-
-        self._content_widget = QWidget()
-        self._empty_tab_page = EmptyTabPlaceholder()
-        self._main_stack = QStackedWidget()
-        self._main_stack.addWidget(self._content_widget)
-        self._main_stack.addWidget(self._empty_tab_page)
-        self._root_layout.addWidget(self._main_stack, stretch=1)
-        self._content_layout = QHBoxLayout(self._content_widget)
-        self._content_layout.setContentsMargins(0, 0, 0, 0)
-        self._content_layout.setSpacing(0)
-
-        self._gallery = ThumbnailGalleryWidget()
-        self._gallery.set_thumbnail_loader(self._controller.load_thumbnail)
-        self._controller.set_thumbnail_preview_size_provider(self._gallery.thumbnail_preview_size)
-        self._controller.thumbnail_loaded.connect(self._gallery.set_thumbnail)
-        self._wire_gallery_signals()
-
-        self._content_splitter = QSplitter(Qt.Orientation.Horizontal)
-        self._content_splitter.setHandleWidth(2)
-        self._content_splitter.splitterMoved.connect(self._on_content_splitter_moved)
-        self._panel_width_timer = QTimer(self)
-        self._panel_width_timer.setSingleShot(True)
-        self._panel_width_timer.setInterval(400)
-        self._panel_width_timer.timeout.connect(self._save_tool_panel_width)
+        # Attributes assembled by presentation.window.init_chrome (declared
+        # here so mypy keeps their types; the builder assigns them).
+        self._root_layout: QVBoxLayout
+        self._system_bar: SystemBar
+        self._title_bar: WindowTitleBar
+        self._tab_strip: TabStrip
+        self._content_widget: QWidget
+        self._empty_tab_page: EmptyTabPlaceholder
+        self._main_stack: QStackedWidget
+        self._content_layout: QHBoxLayout
+        self._gallery: ThumbnailGalleryWidget
+        self._content_splitter: QSplitter
+        self._panel_width_timer: QTimer
+        build_window_chrome(self)
         self._viewer = self._create_viewer_with_prepared_anatomy()
         # Keep a strong reference: the UI owns the coordinator connections, and an
         # unreferenced QObject is garbage-collected, leaving an empty badge.
