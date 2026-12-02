@@ -40,7 +40,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
     QLabel,
-    QLayout,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
@@ -78,7 +77,6 @@ from echo_personal_tool.presentation.theme.controls import (
     SPACE_LG,
     SPACE_MD,
     SPACE_SM,
-    SPACE_XL,
     SPACE_XS,
 )
 from echo_personal_tool.presentation.theme.token_restyle import TokenRestyleMixin
@@ -109,6 +107,10 @@ from echo_personal_tool.presentation.tool_panel_v2.sections import (
     TOOL_MIME,
     ToolRow,
     ToolSection,
+)
+from echo_personal_tool.presentation.tool_panel_v2.sections_builder import (
+    clear_layout,
+    rebuild_sections,
 )
 from echo_personal_tool.presentation.tooltip_text import wrapped_tooltip
 from echo_personal_tool.presentation.ui_animations import HoverButtonMixin
@@ -189,17 +191,7 @@ _CHIP_GRID_SPACING = SPACE_SM
 _CARD_HIDE_GRACE_MS = 250
 
 
-def _clear_layout(layout) -> None:
-    while layout.count():
-        item = layout.takeAt(0)
-        widget = item.widget()
-        if widget is not None:
-            widget.hide()
-            widget.deleteLater()
-            continue
-        child = item.layout()
-        if child is not None:
-            _clear_layout(child)
+_clear_layout = clear_layout
 
 
 class ToolPanelV2(TokenRestyleMixin, QWidget):
@@ -258,6 +250,9 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
     _results: QListWidget
     _stack: QStackedWidget
     _footer: PanelFooter
+    _anatomy_buttons: list[QPushButton]
+    _anatomy_columns: int
+    _anatomy_grid: QGridLayout | None
 
     def __init__(self, preferences: Any | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -924,104 +919,7 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
         return row
 
     def _rebuild_sections(self, view: PanelView, language: str) -> None:
-        _clear_layout(self._sections_layout)
-        self._anatomy_buttons = []
-        self._anatomy_columns = 4
-        self._anatomy_grid = None
-        if not view.sections:
-            self._sections_layout.addStretch(1)
-            return
-        from echo_personal_tool.application.localization import tr
-
-        anatomy_title = QLabel(tr("panel.anatomy"))
-        anatomy_title.setObjectName("panelGroupTitle")
-        self._sections_layout.addWidget(anatomy_title)
-        # A real board owns its minimum height. A bare nested grid could be
-        # compressed underneath the first tool row by the Windows style.
-        anatomy_board = QWidget(self._sections_host)
-        anatomy_board.setObjectName("panelAnatomyBoard")
-        anatomy_board.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        anatomy_grid = QGridLayout(anatomy_board)
-        self._anatomy_grid = anatomy_grid
-        # The caption sits 8 px above its chips; the chips and the tool list
-        # below are two blocks, so they are 16 px apart (the list's own caption
-        # comes first, then its rows).  Before, the caption touched the chips
-        # and the chips touched the tools (2026-10-27 list, item 2).
-        anatomy_grid.setContentsMargins(0, SPACE_MD, 0, 0)
-        anatomy_grid.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
-        anatomy_grid.setSpacing(SPACE_SM)
-        for column in range(4):
-            anatomy_grid.setColumnStretch(column, 1)
-        self._sections_layout.addWidget(anatomy_board)
-        self._sections_layout.addSpacing(SPACE_XL)
-        valid_keys = {block.key for block in view.sections}
-        preferred = view.default_section if view.default_section in valid_keys else view.sections[0].key
-        selected = next((key for key in self._open_sections if key in valid_keys), preferred)
-        self._open_sections = {selected}
-        anatomy_group = QButtonGroup(anatomy_board)
-        anatomy_group.setExclusive(True)
-        favorites = {tool.id for tool in view.favorites}
-        for block_index, block in enumerate(view.sections):
-            rows: list[ToolRow] = []
-            for tool in block.items:
-                row = self._row_for_tool(tool, language)
-                row.set_norms_visible(self._norms_visible)
-                row.set_edit_mode(
-                    self._edit_mode,
-                    favorite=tool.id in favorites,
-                    visible=self._tool_visible(tool.id),
-                )
-                rows.append(row)
-                self._rows[tool.id] = row
-            expanded = block.key == selected
-            section = ToolSection(block.key, block.title, rows, expanded=expanded, parent=self._sections_host)
-            section.toggled.connect(lambda opened, key=block.key: self._remember_section(key, opened))
-            section.tool_dropped.connect(lambda tool_id, index, key=block.key: self._on_edit_drop(tool_id, key, index))
-            section.set_edit_mode(self._edit_mode)
-            self._section_widgets.append(section)
-            short_titles = {
-                "ru": {
-                    "lv": "ЛЖ",
-                    "la": "ЛП",
-                    "rv": "ПЖ",
-                    "ra": "ПП",
-                    "lv_auto": "ЛЖ авто",
-                    "diastolic": "ДФ",
-                    "mv_av": "МК/АК",
-                    "tv_pv": "ТК/ЛК",
-                },
-                "en": {
-                    "lv": "LV",
-                    "la": "LA",
-                    "rv": "RV",
-                    "ra": "RA",
-                    "lv_auto": "LV Auto",
-                    "diastolic": "DF",
-                    "mv_av": "MV/AV",
-                    "tv_pv": "TV/PV",
-                },
-            }
-            short_title = short_titles.get(language, short_titles["en"]).get(block.key, block.title)
-            anatomy_button = PanelChipButton(short_title, object_name="panelAnatomyButton", parent=anatomy_board)
-            anatomy_button.setAccessibleName(block.title)
-            anatomy_button.setCheckable(True)
-            anatomy_group.addButton(anatomy_button)
-            anatomy_button.setChecked(expanded)
-            anatomy_button.setMinimumWidth(0)
-            anatomy_button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            anatomy_button.setToolTip(block.title)
-            anatomy_button.clicked.connect(lambda _checked=False, section=section: section.set_expanded(True))
-            section.toggled.connect(anatomy_button.setChecked)
-            anatomy_grid.addWidget(anatomy_button, block_index // 4, block_index % 4)
-            self._anatomy_buttons.append(anatomy_button)
-            section.set_caption_mode(True)
-            self._sections_layout.addWidget(section)
-            section.setVisible(expanded)
-            for row in rows:
-                self._row_sections[row.tool.id] = section
-        anatomy_title.show()
-        anatomy_board.show()
-        self._sections_layout.addStretch(1)
+        rebuild_sections(self, view, language)
 
     def _remember_section(self, key: str, opened: bool) -> None:
         for section in self._section_widgets:

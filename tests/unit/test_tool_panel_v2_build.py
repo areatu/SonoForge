@@ -31,17 +31,7 @@ from echo_personal_tool.presentation.tool_panel_v2.protocol_card import Protocol
 pytestmark = pytest.mark.gui
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _qapp():
-    from PySide6.QtWidgets import QApplication
-
-    app = QApplication.instance()
-    if app is None:
-        app = QApplication([])
-    return app
-
-
-def test_the_panel_delegates_building_its_widget_tree(monkeypatch) -> None:
+def test_the_panel_delegates_building_its_widget_tree(qtbot, monkeypatch) -> None:
     import echo_personal_tool.presentation.tool_panel_v2.panel as panel_module
 
     calls: list[object] = []
@@ -53,12 +43,14 @@ def test_the_panel_delegates_building_its_widget_tree(monkeypatch) -> None:
     monkeypatch.setattr(panel_module, "build_panel", recorder)
 
     panel = ToolPanelV2(UserPreferences())
+    qtbot.addWidget(panel)
 
     assert calls == [panel]
 
 
-def test_the_built_panel_contains_header_controls_pages_and_footer() -> None:
+def test_the_built_panel_contains_header_controls_pages_and_footer(qtbot) -> None:
     panel = ToolPanelV2(UserPreferences())
+    qtbot.addWidget(panel)
 
     context_buttons = [btn for btn in panel.findChildren(QPushButton) if btn.objectName() == "panelContextButton"]
     assert len(context_buttons) == len(CONTEXT_KEYS)

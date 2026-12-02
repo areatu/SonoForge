@@ -23,17 +23,7 @@ from echo_personal_tool.presentation.tool_panel_v2.panel_style import (
 pytestmark = pytest.mark.gui
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _qapp():
-    from PySide6.QtWidgets import QApplication
-
-    app = QApplication.instance()
-    if app is None:
-        app = QApplication([])
-    return app
-
-
-def test_the_panel_delegates_applying_its_style(monkeypatch) -> None:
+def test_the_panel_delegates_applying_its_style(qtbot, monkeypatch) -> None:
     import echo_personal_tool.presentation.tool_panel_v2.panel as panel_module
 
     calls: list[object] = []
@@ -45,6 +35,7 @@ def test_the_panel_delegates_applying_its_style(monkeypatch) -> None:
     monkeypatch.setattr(panel_module, "apply_panel_style", recorder)
 
     panel = ToolPanelV2(UserPreferences())
+    qtbot.addWidget(panel)
 
     assert panel in calls
     assert "#toolPanelV2" in panel.styleSheet()
