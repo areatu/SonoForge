@@ -35,7 +35,7 @@ from echo_personal_tool.application.composition import (
     segmenter_for_view,
     services_of,
 )
-from echo_personal_tool.application.contour_calibration import contour_spacing_resolver
+from echo_personal_tool.application.controller.contours_changed import on_contours_changed
 from echo_personal_tool.application.controller.gold_annotation import save_gold_annotation
 from echo_personal_tool.application.controller.measurement_snapshot import build_measurement_snapshot
 from echo_personal_tool.application.controller.overlay_snapshot import compute_overlay_snapshot
@@ -1360,58 +1360,7 @@ class AppController(QObject):
         )
 
     def on_contours_changed(self, contours: object) -> None:
-        if self._study_switching:
-            return
-        if not isinstance(contours, list) or not all(isinstance(contour, Contour) for contour in contours):
-            raise TypeError("Expected a list of Contour objects")
-
-        instance = self._current_instance or self._state_manager.snapshot.instance
-        if instance is None:
-            return
-        tagged: list[Contour] = []
-        for contour in contours:
-            if contour.frame_index is None:
-                contour = dataclasses.replace(contour, frame_index=self._state_manager.snapshot.current_frame_index)
-            if contour.sop_instance_uid != instance.sop_instance_uid:
-                tagged.append(dataclasses.replace(contour, sop_instance_uid=instance.sop_instance_uid))
-            else:
-                tagged.append(contour)
-        contour_tuple = tuple(tagged)
-        training_archive_runtime.observe_archive(
-            self, contour_tuple, self._current_frame_pixels, self._loaded_frame_index, self._resolve_study_uid()
-        )
-        self._state_manager.set_contours(contour_tuple, emit=False)
-        segmentation_jobs_of(self).observe_state(
-            self._state_manager.snapshot,
-            self._current_instance,
-            self._resolve_study_uid,
-            self._study_load_generation,
-            self._loaded_frame_index,
-        )
-        # emit=False bypasses _on_state_changed, so the fusion and assist owners are
-        # observed here too: a contour edit mid-run/while pending revokes publication.
-        observe_publication_owners(self, self._state_manager.snapshot)
-        study_uid = self._resolve_study_uid()
-        # The viewer reports every contour of the clip it shows, so for that
-        # clip the report is authoritative: a planimeter polygon it no longer
-        # lists was deleted and must not resurface on the next visit.
-        self._measurement_session.merge_contours(
-            study_uid,
-            contour_tuple,
-            authoritative_instance_uid=instance.sop_instance_uid,
-        )
-        active_state = self._state_manager.snapshot
-        spacing = active_state.effective_pixel_spacing or (1.0, 1.0)
-        session = self._measurement_session.get(study_uid)
-        self._measurement_session.merge_simpson_areas(
-            study_uid,
-            contour_tuple,
-            spacing,
-            calibration_for=contour_spacing_resolver(
-                active_state, session, self._instance_metadata, self.measurement_persistence.sources
-            ),
-        )
-        self._recompute_measurements()
+        return on_contours_changed(self, contours)
 
     def on_linear_measurements_changed(self, measurements: object) -> None:
         if self._study_switching:
