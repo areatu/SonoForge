@@ -74,14 +74,12 @@ from echo_personal_tool.domain.tool_panel_view import (
     search_tools,
 )
 from echo_personal_tool.keyboard_shortcuts import favorite_shortcut_index, shortcut_label
-from echo_personal_tool.presentation.dark_theme import get_theme_tokens
 from echo_personal_tool.presentation.theme.controls import (
     SPACE_LG,
     SPACE_MD,
     SPACE_SM,
     SPACE_XL,
     SPACE_XS,
-    type_scale,
 )
 from echo_personal_tool.presentation.theme.token_restyle import TokenRestyleMixin
 from echo_personal_tool.presentation.tool_panel_v2.build_panel import (
@@ -95,6 +93,12 @@ from echo_personal_tool.presentation.tool_panel_v2.build_panel import (
 )
 from echo_personal_tool.presentation.tool_panel_v2.chip import PanelChipButton
 from echo_personal_tool.presentation.tool_panel_v2.footer import PanelFooter
+from echo_personal_tool.presentation.tool_panel_v2.panel_style import (
+    CHIP_TEXT_INSETS as _CHIP_TEXT_INSETS,
+)
+from echo_personal_tool.presentation.tool_panel_v2.panel_style import (
+    apply_panel_style,
+)
 from echo_personal_tool.presentation.tool_panel_v2.protocol_card import ProtocolCard
 from echo_personal_tool.presentation.tool_panel_v2.sections import (
     STATE_DONE,
@@ -105,8 +109,6 @@ from echo_personal_tool.presentation.tool_panel_v2.sections import (
     TOOL_MIME,
     ToolRow,
     ToolSection,
-    tool_row_qss,
-    tool_section_qss,
 )
 from echo_personal_tool.presentation.tooltip_text import wrapped_tooltip
 from echo_personal_tool.presentation.ui_animations import HoverButtonMixin
@@ -181,14 +183,6 @@ def cell_width_at_font(reference_px: int, font_px: int) -> int:
 PANEL_GUTTER = SPACE_LG
 _CONTEXT_GRID_SPACING = SPACE_XS
 _CHIP_GRID_SPACING = SPACE_SM
-_CHIP_HORIZONTAL_PADDING = 6
-_CHIP_BORDER_WIDTH = 1
-#: One chip height and one radius for the context row and the anatomy board.
-_CHIP_HEIGHT = 28
-_CHIP_RADIUS = 6
-#: One field height for the panel's search and the Doppler-mode combo.
-_CONTROL_HEIGHT = 28
-_CHIP_TEXT_INSETS = 2 * (_CHIP_HORIZONTAL_PADDING + _CHIP_BORDER_WIDTH)
 
 #: UI-5: the S2 card waits out the pointer travelling from the row to the card
 #: before it hides; the same tick watches the card itself.
@@ -349,131 +343,7 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
         return box
 
     def _apply_style(self) -> None:
-        tokens = get_theme_tokens()
-        scale = type_scale(self.font().pixelSize() if self.font().pixelSize() > 0 else 13)
-        self.setStyleSheet(
-            f"""
-            #toolPanelV2 {{
-                background: {tokens["surface.1"]};
-            }}
-            #toolPanelV2 QLabel {{
-                color: {tokens["text.2"]};
-            }}
-            #panelContextButton {{
-                min-height: {_CHIP_HEIGHT}px;
-                padding: 0 {_CHIP_HORIZONTAL_PADDING}px;
-                border: {_CHIP_BORDER_WIDTH}px solid transparent;
-                border-radius: {_CHIP_RADIUS}px;
-                background: {tokens["surface.2"]};
-                color: {tokens["text.2"]};
-                font-size: {scale["small"]}px;
-            }}
-            #panelContextButton:hover {{
-                background: {tokens["surface.3"]};
-                color: {tokens["text.1"]};
-            }}
-            #panelContextButton:pressed {{
-                background: {tokens["surface.pressed"]};
-            }}
-            #panelContextButton:disabled {{
-                background: {tokens["surface.1"]};
-                color: {tokens["text.disabled"]};
-            }}
-            #panelContextButton:checked {{
-                /* The fill of a chosen chip is the deep selection of the
-                   mockup, not the full accent: the accent is the push button
-                   and the focus ring, and a chip filled with it shouted
-                   louder than the one control that submits. */
-                background: {tokens["accent.tint"]};
-                color: {tokens["accent.text"]};
-                border-color: {tokens["accent.line"]};
-            }}
-            #panelModeCombo, #panelSearch {{
-                min-height: {_CONTROL_HEIGHT}px;
-                border: 1px solid {tokens["line.1"]};
-                border-radius: {_CHIP_RADIUS}px;
-                background: {tokens["surface.2"]};
-                color: {tokens["text.1"]};
-                padding: 0 {SPACE_SM}px;
-                font-size: {scale["body"]}px;
-            }}
-            #panelModeCombo:hover, #panelSearch:hover {{
-                border-color: {tokens["line.2"]};
-            }}
-            #panelModeCombo:focus, #panelSearch:focus {{
-                border-color: {tokens["focus.ring"]};
-            }}
-            #panelModeCombo:disabled, #panelSearch:disabled {{
-                background: {tokens["surface.1"]};
-                color: {tokens["text.disabled"]};
-            }}
-            #panelSearch:focus {{
-                border-color: {tokens["focus.ring"]};
-            }}
-            #panelSearchHint {{
-                color: {tokens["text.3"]};
-                border: 1px solid {tokens["line.1"]};
-                border-radius: 3px;
-            }}
-            /* One caption style for every block of the panel: 11 px, 500,
-               secondary ink, 8 px of air under it.  The panel used to switch
-               between three sizes and two colours for «Быстрые», «Избранное»
-               and «Анатомия» (2026-10-27 list, item 2). */
-            #panelGroupTitle {{
-                color: {tokens["text.2"]};
-                font-size: {scale["meta"]}px;
-                font-weight: 500;
-                padding: 0 0;
-            }}
-            #panelHiddenLabel {{
-                color: {tokens["text.3"]};
-            }}
-            #panelHiddenToggle {{
-                color: {tokens["accent.text"]};
-                border: none;
-                padding: 0 2px;
-            }}
-            #panelNormsCheck {{
-                color: {tokens["text.2"]};
-            }}
-            /* The reserved scrollbar of the page: no track, one thin handle. */
-            #toolPanelScroll QScrollBar:vertical {{
-                background: transparent;
-                width: 10px;
-                margin: 0;
-            }}
-            #toolPanelScroll QScrollBar::handle:vertical {{
-                background: {tokens["line.2"]};
-                min-height: 28px;
-                border-radius: 3px;
-                margin: 2px;
-            }}
-            #toolPanelScroll QScrollBar::handle:vertical:hover {{
-                background: {tokens["text.3"]};
-            }}
-            #toolPanelScroll QScrollBar::add-line:vertical, #toolPanelScroll QScrollBar::sub-line:vertical {{
-                height: 0;
-            }}
-            #panelSearchResults {{
-                border: none;
-                background: {tokens["surface.1"]};
-                color: {tokens["text.1"]};
-            }}
-            #panelSearchResults::item {{
-                padding: 4px;
-            }}
-            #panelSearchResults::item:selected {{
-                background: {tokens["surface.3"]};
-                color: {tokens["text.1"]};
-            }}
-            {tool_row_qss(tokens, scale)}
-            {tool_section_qss(tokens, scale)}
-            /* The tiles draw their own one-line caption + badge now: their
-               geometry and states come from the shared control contract in
-               tool_panel_v2/chip.py, not from a second copy here. */
-            """
-        )
-        self.refresh_norm_colors()
+        apply_panel_style(self)
 
     # ── Layout document ────────────────────────────────────────────
 

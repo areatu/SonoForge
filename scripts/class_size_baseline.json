@@ -21,7 +21,7 @@
       "methods": 153
     },
     "presentation/tool_panel_v2/panel.py::ToolPanelV2": {
-      "lines": 1666,
+      "lines": 1542,
       "methods": 117
     },
     "presentation/viewer_widget.py::ViewerWidget": {
