@@ -650,7 +650,7 @@ class OrthancStudyDialog(QDialog):
 
     # ── UI construction ─────────────────────────────────────────────
     def _build_ui(self) -> None:
-        build_ui(self)
+        build_ui(self, tree_cls=CheckableTreeWidget)
 
     def _build_download_actions(self) -> QHBoxLayout:
         """Build the footer actions without rebuilding the rest of the dialog."""

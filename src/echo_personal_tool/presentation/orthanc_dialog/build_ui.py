@@ -195,9 +195,8 @@ def _build_series_panel(w: Any, tree_cls: Any) -> QWidget:
     return right_panel
 
 
-def build_ui(w: Any) -> None:
+def build_ui(w: Any, *, tree_cls: Any) -> None:
     from echo_personal_tool.presentation.dark_theme import get_theme_tokens
-    from echo_personal_tool.presentation.orthanc_study_dialog import CheckableTreeWidget
 
     p = get_theme_tokens()
 
@@ -209,8 +208,8 @@ def build_ui(w: Any) -> None:
     period_row = w._build_period_row()
     filter_row = w._build_filter_row()
 
-    left_panel = _build_studies_panel(w, CheckableTreeWidget)
-    right_panel = _build_series_panel(w, CheckableTreeWidget)
+    left_panel = _build_studies_panel(w, tree_cls)
+    right_panel = _build_series_panel(w, tree_cls)
 
     splitter = QSplitter(Qt.Orientation.Horizontal)
     splitter.addWidget(left_panel)

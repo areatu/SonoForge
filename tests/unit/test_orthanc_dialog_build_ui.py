@@ -53,17 +53,17 @@ def _build_dialog() -> OrthancStudyDialog:
 def test_the_dialog_delegates_building_its_ui(monkeypatch) -> None:
     import echo_personal_tool.presentation.orthanc_study_dialog as dialog_module
 
-    calls: list[object] = []
+    calls: list[tuple[object, object]] = []
 
-    def recorder(target):
-        calls.append(target)
-        return build_ui(target)
+    def recorder(target, *, tree_cls):
+        calls.append((target, tree_cls))
+        return build_ui(target, tree_cls=tree_cls)
 
     monkeypatch.setattr(dialog_module, "build_ui", recorder)
 
     dlg = _build_dialog()
 
-    assert calls == [dlg]
+    assert calls == [(dlg, CheckableTreeWidget)]
 
 
 def test_the_built_dialog_exposes_master_detail_panes_and_footer() -> None:
