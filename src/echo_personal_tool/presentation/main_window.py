@@ -185,6 +185,7 @@ from echo_personal_tool.presentation.window.start_page_recents import refresh_st
 from echo_personal_tool.presentation.window.state_changed import on_state_changed
 from echo_personal_tool.presentation.window.teichholz_ed import on_teichholz_ed_complete
 from echo_personal_tool.presentation.window.teichholz_es import on_teichholz_es_complete
+from echo_personal_tool.presentation.window.tool_button import on_tool_button_requested
 from echo_personal_tool.presentation.window.wire_ui import wire_ui
 from echo_personal_tool.presentation.window_chrome import (
     DEFAULT_RESIZE_BORDER_PX,
@@ -2291,39 +2292,7 @@ class MainWindow(QMainWindow):
         self._refresh_tool_buttons()
 
     def _on_tool_button_requested(self, button_id: str) -> None:
-        """The one entry of both views (D-09 TP).
-
-        A measurement button carries the payload of its catalog entry and ends in
-        :meth:`_on_measure_action` — the same sink the Measures menu and the panel
-        use; a mode button calls the handler its own shortcut is bound to, so a
-        click and the key cannot drift apart.
-        """
-        spec = tool_buttons.tool_button_spec(button_id)
-        if spec is None:
-            logger.warning("unknown tool button: %s", button_id)
-            return
-        payload = tool_buttons.payload(spec)
-        if payload is not None:
-            if spec.id in {"freehand_area", "freehand_volume"}:
-                # The freehand pair arms the General tool in stroke mode for
-                # this drawing; the preference itself stays untouched.
-                self._viewer.set_area_tool_mode("freehand")
-            elif spec.id in {"tool.area", "tool.volume"}:
-                # Plain pair: back to the stored preference after a freehand use.
-                self._viewer.set_area_tool_mode(getattr(self._user_preferences, "area_tool_mode", "click"))
-            self._last_contour_button = (
-                spec.id if spec.id in {"tool.area", "tool.volume", "freehand_area", "freehand_volume"} else None
-            )
-            self._on_measure_action(payload.action, payload.view, payload.phase, payload.extra)
-            self._sync_tool_button_active()
-            return
-        handler = self._tool_button_handlers().get(spec.ref)
-        if handler is None:
-            logger.warning("tool button %s has no handler", button_id)
-            return
-        self._prepared_draw.cancel()
-        handler()
-        self._sync_tool_button_active()
+        on_tool_button_requested(self, button_id)
 
     def _tool_button_handlers(self) -> dict[str, Callable[[], None]]:
         """Handlers of the mode buttons of the row and the rail.
