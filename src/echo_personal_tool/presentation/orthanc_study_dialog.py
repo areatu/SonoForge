@@ -133,6 +133,16 @@ from echo_personal_tool.presentation.orthanc_dialog.download_outcomes import (
     on_status,
     on_studies_ready,
 )
+from echo_personal_tool.presentation.orthanc_dialog.download_queue import (
+    continue_in_background,
+    ensure_selection_ready,
+    maybe_run_pending_action,
+    on_load,
+    on_save_to_disk,
+    reset_after_download,
+    start_next_download,
+    start_next_download_to_disk,
+)
 from echo_personal_tool.presentation.orthanc_dialog.export_plan import plan_session_export
 from echo_personal_tool.presentation.orthanc_dialog.filter_row import build_filter_row
 from echo_personal_tool.presentation.orthanc_dialog.studies_loaded import on_studies_loaded
@@ -1963,142 +1973,19 @@ class OrthancStudyDialog(QDialog):
 
     # ── download orchestration (unchanged semantics) ────────────────
     def _ensure_selection_ready(self, action: str) -> bool:
-        """Fetch the series lists still missing for the current selection.
-
-        Returns True when the caller may proceed immediately; otherwise the
-        action is queued and resumed from ``_on_series_loaded``.
-        """
-        hidden = self._hidden_study_uids()
-        candidates = self._selection.study_uids()
-        # A study whose series list is *in flight* is not ready either: without
-        # its UIDs the download would silently fetch nothing.
-        missing = [
-            study_uid
-            for study_uid in candidates
-            if study_uid and study_uid not in hidden and study_uid not in self._series_cache
-        ]
-        if not missing:
-            self._pending_action = None
-            return True
-        self._pending_action = action
-        self._set_status(tr("orthanc.preparing_selection"))
-        for study_uid in missing:
-            self._prefetch_series(study_uid, force=True)
-        return False
+        return ensure_selection_ready(self, action)
 
     def _maybe_run_pending_action(self) -> None:
-        action = self._pending_action
-        if action is None or self._downloading or not self._is_alive():
-            return
-        pending = self._selection.study_uids()
-        if any(uid in self._series_loading for uid in pending if uid not in self._series_cache):
-            return
-        self._pending_action = None
-        if action == "disk":
-            self._on_save_to_disk()
-        else:
-            self._on_load()
+        maybe_run_pending_action(self)
 
     def _continue_in_background(self) -> None:
-        """Hide the dialog and keep the download running in the background.
-
-        Hiding a window-modal dialog is what releases the main window: Qt
-        re-enables the parent window on hide.  The ORDER of the two calls
-        matters on Windows — flipping ``setWindowModality(NonModal)`` while
-        the dialog is still visible leaves the parent HWND permanently
-        disabled (every click in the main window plays the "blocked" sound
-        and no button works, even after ``hide()``), because Qt then skips
-        its hide-time re-enable for a window that is no longer modal.
-        So: hide first, then drop the modality.
-
-        The dialog must not be closed — ``finished`` would fire and the
-        coordinator would hand the batch off.  It is brought back by
-        ``show_active_dialog()`` (the server action, or exiting the app with
-        an active download) and by ``_reset_after_download()`` when the
-        batch finishes, so the result and any error message are never shown
-        from an invisible parent.
-        """
-        if not self._downloading:
-            return
-        self.download_batch.request_background()
-        self._background_btn.hide()
-        self.hide()
-        self.setWindowModality(Qt.WindowModality.NonModal)
+        continue_in_background(self)
 
     def _on_load(self) -> None:
-        from echo_personal_tool.presentation.ui_animations import set_button_loading
-
-        if not self._ensure_selection_ready("load"):
-            return
-        all_series = self._collect_all_checked_series()
-        log.info("[DLG] _on_load: checked_series=%d", len(all_series))
-        if not all_series:
-            return
-
-        session_id = self._cache.create_session()
-        self._session_id = session_id
-        # A fresh download batch must not inherit StudyMetadata from a previous
-        # (possibly partially failed) batch whose session files were removed.
-        self.download_batch.start(all_series)
-        self._close_pending = False
-        self._background_btn.setVisible(True)
-        set_button_loading(self._load_btn, True, "…")
-        self._cancel_btn.setText(tr("orthanc.cancel_download"))
-        self._cancel_btn.setEnabled(True)
-        self._find_btn.setEnabled(False)
-        self._studies_list.setEnabled(False)
-        self._series_list.setEnabled(False)
-        self._progress.setRange(0, 100)
-        self._progress.setValue(0)
-        self._progress.show()
-        self._set_status(tr("orthanc.preparing"))
-
-        self._study_states.clear()
-        self._start_next_download()
+        on_load(self)
 
     def _on_save_to_disk(self) -> None:
-        """Download selected series to a user-chosen directory on disk."""
-        from echo_personal_tool.presentation.ui_animations import set_button_loading
-
-        if not self._ensure_selection_ready("disk"):
-            return
-        all_series = self._collect_all_checked_series()
-        log.info("[DLG] _on_save_to_disk: checked_series=%d", len(all_series))
-        if not all_series:
-            return
-
-        # Ask user for directory (themed non-native dialog: same places,
-        # recents and geometry as "Open folder", not the bare Win32 picker).
-        from echo_personal_tool.presentation.styled_dialogs import styled_select_directory
-
-        directory = styled_select_directory(
-            self,
-            tr("orthanc.select_directory"),
-            "",
-        )
-        if not directory:
-            return
-
-        # Start download to disk
-        session_id = self._cache.create_session()
-        self._session_id = session_id
-        self.download_batch.start(all_series)
-        self._close_pending = False
-        self._save_to_disk_path = directory
-        self._completed_disk_download_path = None
-        set_button_loading(self._save_disk_btn, True, "…")
-        self._cancel_btn.setText(tr("orthanc.cancel_download"))
-        self._cancel_btn.setEnabled(True)
-        self._find_btn.setEnabled(False)
-        self._studies_list.setEnabled(False)
-        self._series_list.setEnabled(False)
-        self._progress.setRange(0, 100)
-        self._progress.setValue(0)
-        self._progress.show()
-        self._set_status(tr("orthanc.saving_to_disk", path=directory))
-
-        self._study_states.clear()
-        self._start_next_download_to_disk()
+        on_save_to_disk(self)
 
     def _make_download_worker(self, study_uid: str, series_uids: list[str]) -> OrthancDownloadWorker:
         return OrthancDownloadWorker(
@@ -2116,79 +2003,10 @@ class OrthancStudyDialog(QDialog):
         )
 
     def _start_next_download(self) -> None:
-        log.info(
-            "[DLG] _start_next_download: pending=%d completed=%d total=%d",
-            len(self._pending_downloads),
-            self._completed_downloads,
-            self._total_studies,
-        )
-        if not self.download_batch.queue:
-            if self._session_id is None:
-                return
-            if self.download_batch.failed > 0:
-                if self.download_batch.saved > 0:
-                    # Some studies succeeded: keep them (do not wipe the whole
-                    # session) and let the user open the successful ones.
-                    self._on_partial_done()
-                else:
-                    # Nothing succeeded — discard the session and report.
-                    self._on_failed("", tr("orthanc.partial_failed"))
-            else:
-                self._on_done(self._session_id, self.download_batch.first_study_uid)
-            return
-
-        study_uid, series_uids = self.download_batch.next_item()
-        self._set_status(
-            tr("orthanc.loading_progress", current=self._completed_downloads + 1, total=self._total_studies)
-        )
-        self._set_study_state(study_uid, tr("orthanc.state_downloading"), "accent")
-        worker = self._make_download_worker(study_uid, series_uids)
-        self._worker = worker
-        worker.signals.progress.connect(self._on_progress)
-        worker.signals.status.connect(self._on_status)
-        worker.signals.done.connect(self._on_single_study_done)
-        worker.signals.failed.connect(self._on_single_study_failed)
-        worker.signals.partial_failed.connect(self._on_partial_instance_failure)
-        worker.signals.cancelled.connect(self._on_cancelled)
-        worker.signals.series_done.connect(self._on_series_done)
-        worker.signals.studies_ready.connect(self._on_studies_ready)
-        QThreadPool.globalInstance().start(worker)
+        start_next_download(self, thread_pool_cls=QThreadPool)
 
     def _start_next_download_to_disk(self) -> None:
-        """Download next study to disk directory."""
-        log.info(
-            "[DLG] _start_next_download_to_disk: pending=%d completed=%d total=%d",
-            len(self._pending_downloads),
-            self._completed_downloads,
-            self._total_studies,
-        )
-        if not self.download_batch.queue:
-            if self._session_id is None:
-                return
-            if self.download_batch.saved > 0:
-                # Copy whatever was downloaded successfully — a partial batch
-                # must not silently discard the studies that did succeed.
-                self._on_disk_download_done(partial=self.download_batch.failed > 0)
-            else:
-                self._on_failed("", tr("orthanc.partial_failed"))
-            return
-
-        study_uid, series_uids = self.download_batch.next_item()
-        self._set_status(
-            tr("orthanc.disk_download_progress", current=self._completed_downloads + 1, total=self._total_studies)
-        )
-        self._set_study_state(study_uid, tr("orthanc.state_downloading"), "accent")
-        worker = self._make_download_worker(study_uid, series_uids)
-        self._worker = worker
-        worker.signals.progress.connect(self._on_progress)
-        worker.signals.status.connect(self._on_status)
-        worker.signals.done.connect(self._on_single_study_done_to_disk)
-        worker.signals.failed.connect(lambda uid, message: self._on_single_study_failed(uid, message, to_disk=True))
-        worker.signals.partial_failed.connect(self._on_partial_instance_failure)
-        worker.signals.cancelled.connect(self._on_cancelled)
-        worker.signals.series_done.connect(self._on_series_done)
-        worker.signals.studies_ready.connect(self._on_studies_ready)
-        QThreadPool.globalInstance().start(worker)
+        start_next_download_to_disk(self, thread_pool_cls=QThreadPool)
 
     def _set_study_state(self, study_uid: str, text: str, kind: str = "warning") -> None:
         """Show a transient state chip on a study row (загрузка / готово / ошибка)."""
@@ -2244,22 +2062,7 @@ class OrthancStudyDialog(QDialog):
         on_studies_ready(self, studies)
 
     def _reset_after_download(self) -> None:
-        from echo_personal_tool.presentation.ui_animations import set_button_loading
-
-        self.download_batch.finish()
-        self._background_btn.hide()
-        self._worker = None
-        self._force_close_timer.stop()
-        set_button_loading(self._load_btn, False)
-        set_button_loading(self._save_disk_btn, False)
-        # A batch started from «Продолжить работу» ran with a hidden dialog.
-        # Surface it again before the result/error messages and the final
-        # accept/reject: a QMessageBox parented to an invisible window can
-        # otherwise appear behind the main window with no visible context.
-        if self._background_requested and not self.isVisible():
-            self.show()
-            self.raise_()
-            self.activateWindow()
+        reset_after_download(self)
 
     def _on_single_study_done(self, session_id: str, study_uid: str) -> None:
         on_single_study_done(self, session_id, study_uid)
