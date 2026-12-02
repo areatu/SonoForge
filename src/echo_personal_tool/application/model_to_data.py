@@ -435,7 +435,7 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_run(args)
         return _cmd_evaluate_views(args)
     except (ModelToDataError, OSError, ValueError) as exc:
-        log_boundary_failure(logger, "model_to_data.cli", exc, code="invalid_input", level=logging.ERROR)
+        log_boundary_failure(logger, "model_to_data.cli", exc, code="invalid", level=logging.ERROR)
         print(f"failed: {exc}", file=sys.stderr)  # noqa: T201 - CLI path
         return 2
 
