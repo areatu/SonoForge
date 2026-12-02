@@ -49,7 +49,6 @@ from PySide6.QtWidgets import (
 )
 
 from echo_personal_tool.application.diagnostics import (
-    log_boundary_event,
     log_boundary_failure,
     safe_error_category,
 )
@@ -119,6 +118,20 @@ from echo_personal_tool.presentation.orthanc_dialog.disk_export import (
     on_export_finished,
     on_export_progress,
     start_export_worker,
+)
+from echo_personal_tool.presentation.orthanc_dialog.download_outcomes import (
+    on_cancelled,
+    on_done,
+    on_failed,
+    on_partial_done,
+    on_partial_instance_failure,
+    on_progress,
+    on_series_done,
+    on_single_study_done,
+    on_single_study_done_to_disk,
+    on_single_study_failed,
+    on_status,
+    on_studies_ready,
 )
 from echo_personal_tool.presentation.orthanc_dialog.export_plan import plan_session_export
 from echo_personal_tool.presentation.orthanc_dialog.filter_row import build_filter_row
@@ -2219,33 +2232,16 @@ class OrthancStudyDialog(QDialog):
         return series_uid[:12] + "…" if len(series_uid) > 12 else series_uid
 
     def _on_progress(self, current: int, total: int, series_uid: str) -> None:
-        if not self._is_alive():
-            return
-        if total > 0:
-            self._progress.setRange(0, total)
-            self._progress.setValue(min(current, total))
-        short_uid = self._short_uid(series_uid)
-        self._set_status(tr("orthanc.loading_detail", current=current, total=total, uid=short_uid))
+        on_progress(self, current, total, series_uid)
 
     def _on_status(self, message: str) -> None:
-        if not self._is_alive():
-            return
-        self._set_status(message)
+        on_status(self, message)
 
     def _on_series_done(self, series_uid: str, status: str) -> None:
-        if not self._is_alive():
-            return
-        if status == "failed":
-            self._set_status(tr("orthanc.series_error_status", uid=self._short_uid(series_uid)))
+        on_series_done(self, series_uid, status)
 
     def _on_studies_ready(self, studies: list[StudyMetadata]) -> None:
-        if not self._is_alive():
-            return
-        log.info("[DLG] _on_studies_ready: %d studies", len(studies))
-        for s in studies:
-            total_inst = sum(len(sr.instances) for sr in s.series)
-            log.info("[DLG]   study_uid=%s series=%d instances=%d", s.study_uid[:16], len(s.series), total_inst)
-        self.download_batch.add_studies(studies)
+        on_studies_ready(self, studies)
 
     def _reset_after_download(self) -> None:
         from echo_personal_tool.presentation.ui_animations import set_button_loading
@@ -2266,25 +2262,10 @@ class OrthancStudyDialog(QDialog):
             self.activateWindow()
 
     def _on_single_study_done(self, session_id: str, study_uid: str) -> None:
-        if not self._is_alive():
-            return
-        log.info("[DLG] _on_single_study_done: uid=%s", study_uid[:16])
-        self.download_batch.record_completed()
-        self._set_study_state(study_uid, tr("orthanc.state_done"), "success")
-        self._set_status(tr("orthanc.series_done", current=self._completed_downloads, total=self._total_studies))
-        self._start_next_download()
+        on_single_study_done(self, session_id, study_uid)
 
     def _on_single_study_done_to_disk(self, session_id: str, study_uid: str) -> None:
-        """Handle single study download completion when saving to disk."""
-        if not self._is_alive():
-            return
-        log.info("[DLG] _on_single_study_done_to_disk: uid=%s", study_uid[:16])
-        self.download_batch.record_completed()
-        self._set_study_state(study_uid, tr("orthanc.state_done"), "success")
-        self._set_status(
-            tr("orthanc.disk_download_progress", current=self._completed_downloads, total=self._total_studies)
-        )
-        self._start_next_download_to_disk()
+        on_single_study_done_to_disk(self, session_id, study_uid)
 
     def _on_disk_download_done(self, *, partial: bool = False) -> None:
         on_disk_download_done(self, partial=partial)
@@ -2388,128 +2369,19 @@ class OrthancStudyDialog(QDialog):
         self._status_label.setText(self._clip(text, _STATUS_TEXT_LIMIT))
 
     def _on_partial_instance_failure(self, study_uid: str, message: str) -> None:
-        """Remember per-instance failures while preserving successfully fetched files."""
-        if not self._is_alive():
-            return
-        log.warning("[DLG] partial instance download: study=%s message=%s", study_uid[:16], message)
-        self.download_batch.add_warning(self._clip(message, _DIALOG_TEXT_LIMIT))
+        on_partial_instance_failure(self, study_uid, message)
 
     def _on_single_study_failed(self, _uid: str, message: str, *, to_disk: bool = False) -> None:
-        if not self._is_alive():
-            return
-        log_boundary_event(log, "orthanc.download", "io", "OSError", level=logging.WARNING)
-        self.download_batch.record_failed()
-        self._set_study_state(_uid, tr("orthanc.state_failed"), "error")
-        self._set_status(
-            tr(
-                "orthanc.series_error",
-                current=self._completed_downloads,
-                total=self._total_studies,
-                message=message,
-            )
-        )
-        if to_disk:
-            self._start_next_download_to_disk()
-        else:
-            self._start_next_download()
+        on_single_study_failed(self, _uid, message, to_disk=to_disk)
 
     def _on_partial_done(self) -> None:
-        """Some queued studies failed but at least one succeeded.
-
-        Keep the session (and the parsed StudyMetadata) so the successfully
-        downloaded studies can be opened, and clearly warn about the rest.
-        """
-        if not self._is_alive():
-            return
-        saved = self.download_batch.saved
-        log.warning(
-            "[DLG] _on_partial_done: saved=%d failed=%d total=%d",
-            saved,
-            self.download_batch.failed,
-            self.download_batch.total,
-        )
-        self._reset_after_download()
-        if self._session_id is None:
-            return
-        session_id = self._session_id
-        self._session_id = None
-        self.download_batch.set_result(session_id, self.download_batch.first_study_uid)
-        self._progress.setValue(self._progress.maximum())
-        message = tr(
-            "orthanc.partial_done",
-            saved=str(saved),
-            total=str(self._total_studies),
-        )
-        details = self._clip(self.download_batch.warning_text(), _DIALOG_TEXT_LIMIT)
-        if details:
-            message = f"{message}\n{details}"
-        message = self._clip(message, _DIALOG_TEXT_LIMIT)
-        self._set_status(message)
-        QMessageBox.warning(
-            self,
-            tr("orthanc.download_error.title"),
-            message,
-        )
-        self.accept()
+        on_partial_done(self, message_box_cls=QMessageBox)
 
     def _on_done(self, session_id: str, study_uid: str) -> None:
-        if not self._is_alive():
-            return
-        log.info(
-            "[DLG] _on_done: session=%s studies_downloaded=%d",
-            session_id[:8] if session_id else "?",
-            len(self._downloaded_studies),
-        )
-        self._reset_after_download()
-        self._session_id = None
-        self.download_batch.set_result(session_id, study_uid)
-        self._progress.setValue(self._progress.maximum())
-        partial_warning = self._clip(self.download_batch.warning_text(), _DIALOG_TEXT_LIMIT)
-        if partial_warning:
-            self._set_status(partial_warning)
-            QMessageBox.warning(
-                self,
-                tr("orthanc.download_error.title"),
-                partial_warning,
-            )
-        else:
-            self._set_status(tr("orthanc.download_complete"))
-        self.accept()
+        on_done(self, session_id, study_uid, message_box_cls=QMessageBox)
 
     def _on_failed(self, _uid: str, message: str) -> None:
-        if not self._is_alive():
-            return
-        log_boundary_event(log, "orthanc.download", "io", "OSError", level=logging.WARNING)
-        self._reset_after_download()
-        if self.download_batch.queue and self._session_id is not None:
-            self._start_next_download()
-            return
-        if self._session_id is not None:
-            self._cache.clear_session(self._session_id)
-            self._session_id = None
-        self.download_batch.clear_studies()
-        self._progress.hide()
-        self._set_lists_enabled(True)
-        self._cancel_btn.setText(tr("orthanc.cancel"))
-        self._cancel_btn.setEnabled(True)
-        self._update_load_button()
-        QMessageBox.warning(
-            self,
-            tr("orthanc.download_error.title"),
-            tr("orthanc.download_error.body", message=self._clip(message, _DIALOG_TEXT_LIMIT)),
-        )
+        on_failed(self, _uid, message, message_box_cls=QMessageBox)
 
     def _on_cancelled(self, _session_id: str) -> None:
-        if not self._is_alive():
-            return
-        self._reset_after_download()
-        if self._session_id is not None:
-            self._cache.clear_session(self._session_id)
-            self._session_id = None
-        self._progress.hide()
-        self._set_lists_enabled(True)
-        self._cancel_btn.setText(tr("orthanc.cancel"))
-        self._cancel_btn.setEnabled(True)
-        self._update_load_button()
-        self._shutdown()
-        self._reject_timer.start(0)
+        on_cancelled(self, _session_id)
