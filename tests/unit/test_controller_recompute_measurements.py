@@ -3,82 +3,106 @@
 ``application.controller.recompute_measurements.recompute_measurements``
 rebuilds the measurement snapshot from the study session, filters
 linear/vessel measurements to the current instance and publishes the
-result with a single state emission.  Instanceless sessions still
-recompute (with an empty instance filter).
+result with a single state emission.
 """
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
-from echo_personal_tool.application.app_controller import AppController
-from echo_personal_tool.application.study_measurement_session import StudyMeasurementData
+from echo_personal_tool.application.controller.recompute_measurements import recompute_measurements
+from echo_personal_tool.application.study_measurement_session import (
+    StudyMeasurementData,
+    StudyMeasurementSessionStore,
+)
+from echo_personal_tool.domain.models import LinearMeasurement, MeasurementSnapshot
 
 pytestmark = pytest.mark.gui
 
 
-def _sample_instance(dicom_path):
-    from echo_personal_tool.domain.models import InstanceMetadata
+class _FakeController:
+    """The collaborator surface ``recompute_measurements`` touches."""
 
-    return InstanceMetadata(
-        sop_instance_uid="1.2.3.4.5",
-        series_uid="1.2.3.4.6",
-        modality="US",
-        number_of_frames=4,
-        pixel_spacing=(0.5, 0.5),
-        frame_time_ms=40.0,
-        series_description="Test",
-        path=dicom_path,
+    def __init__(self):
+        self.instance = SimpleNamespace(sop_instance_uid="1.2.3.4.5", study_uid="study-1")
+        self._measurement_session = StudyMeasurementSessionStore()
+        self.builder_calls: list[dict] = []
+        self.builder_result = MeasurementSnapshot()
+        self.scheduled = 0
+
+    def _resolve_study_uid(self, instance=None):
+        return "study-1"
+
+    def _current_doppler_dto(self, session):
+        return None
+
+    def _build_measurement_snapshot(self, **kwargs):
+        self.builder_calls.append(kwargs)
+        return self.builder_result
+
+    def _schedule_study_projection_changed(self):
+        self.scheduled += 1
+
+
+def _state(controller):
+    return SimpleNamespace(instance=controller.instance, current_frame_index=0)
+
+
+def _linear(label, sop, mm):
+    return LinearMeasurement(label=label, pixel_length=100.0, millimeter_length=mm, sop_instance_uid=sop)
+
+
+def test_the_delegate_rebuilds_and_publishes_the_snapshot() -> None:
+    controller = _FakeController()
+    state_manager = SimpleNamespace(
+        snapshot=_state(controller),
+        set_measurement_snapshot=None,
+        set_linear_measurements=None,
+        emit_state=None,
     )
-
-
-@pytest.fixture(scope="module", autouse=True)
-def _qapp():
-    from PySide6.QtWidgets import QApplication
-
-    app = QApplication.instance()
-    if app is None:
-        app = QApplication([])
-    return app
-
-
-def test_the_delegate_rebuilds_and_publishes_the_snapshot(synthetic_dicom_path) -> None:
-    from echo_personal_tool.domain.models import LinearMeasurement
-
-    controller = AppController()
-    controller.state_manager.set_instance(_sample_instance(synthetic_dicom_path), total_frames=4, frame_time_ms=40.0)
-    study_uid = controller._resolve_study_uid()
+    published: list[object] = []
+    state_manager.set_measurement_snapshot = lambda snapshot, *, emit: published.append(snapshot)
+    linear_published: list[object] = []
+    state_manager.set_linear_measurements = lambda linear, *, emit: linear_published.append(linear)
+    emitted: list[bool] = []
+    state_manager.emit_state = lambda: emitted.append(True)
+    controller._state_manager = state_manager
     controller._measurement_session.restore(
-        study_uid,
+        "study-1",
         StudyMeasurementData(
             linear_measurements=(
-                LinearMeasurement(
-                    label="LVEDD", pixel_length=100.0, millimeter_length=50.0, sop_instance_uid="1.2.3.4.5"
-                ),
-                LinearMeasurement(label="AO", pixel_length=80.0, millimeter_length=30.0, sop_instance_uid="other-clip"),
+                _linear("LVEDD", "1.2.3.4.5", 50.0),
+                _linear("AO", "other-clip", 30.0),
             ),
         ),
     )
-    emissions: list[object] = []
-    controller.state_manager.state_changed.connect(lambda: emissions.append(object()))
 
-    controller._recompute_measurements()
+    recompute_measurements(controller)
 
-    snapshot = controller.state_manager.snapshot.measurement_snapshot
-    assert snapshot is not None
-    assert [m.label for m in snapshot.linear_measurements] == ["LVEDD"]  # current clip only
-    assert [m.label for m in controller.state_manager.snapshot.linear_measurements] == ["LVEDD"]
-    assert emissions  # exactly the trailing emit_state
-    assert len(emissions) == 1
+    call = controller.builder_calls[-1]
+    assert [m.label for m in call["linear_measurements"]] == ["LVEDD"]  # current clip only
+    assert call["session"] is controller._measurement_session.get("study-1")
+    assert published == [controller.builder_result]
+    assert [m.label for m in linear_published[-1]] == ["LVEDD"]
+    assert emitted == [True]
+    assert controller.scheduled == 1
 
 
-def test_the_delegate_publishes_an_empty_snapshot_for_an_empty_session(synthetic_dicom_path) -> None:
-    controller = AppController()
-    controller.state_manager.set_instance(_sample_instance(synthetic_dicom_path), total_frames=4, frame_time_ms=40.0)
+def test_an_empty_session_publishes_a_quiet_snapshot() -> None:
+    controller = _FakeController()
+    state_manager = SimpleNamespace(
+        snapshot=_state(controller),
+        set_measurement_snapshot=lambda snapshot, *, emit: None,
+        set_linear_measurements=lambda linear, *, emit: None,
+        emit_state=lambda: None,
+    )
+    controller._state_manager = state_manager
 
-    controller._recompute_measurements()
+    recompute_measurements(controller)
 
-    snapshot = controller.state_manager.snapshot.measurement_snapshot
-    assert snapshot is not None
-    assert snapshot.linear_measurements == ()
-    assert snapshot.lvef is None
+    call = controller.builder_calls[-1]
+    assert call["linear_measurements"] == ()
+    assert call["vessel_measurements"] == ()
+    assert call["doppler_dto"] is None

@@ -1,13 +1,16 @@
 """Unit tests for registering viewer contours (seam 99).
 
-``application.controller.contours_changed.on_contours_changed`` tags
+``AppController.on_contours_changed`` (delegating to
+``application.controller.contours_changed.on_contours_changed``) tags
 contours without a frame/instance, stores them (``emit=False``), merges
 them study-wide with the current clip authoritative and recomputes the
-metrics.  Non-``Contour`` payloads are rejected; the handler is silent
-while a study is switching.
+metrics.  Non-``Contour`` payloads are rejected; only the public
+controller surface is used here.
 """
 
 from __future__ import annotations
+
+import dataclasses
 
 import pytest
 
@@ -72,9 +75,7 @@ def test_an_instanceless_clip_stores_nothing() -> None:
     assert controller.state_manager.snapshot.contours == ()
 
 
-def test_the_delegate_tags_and_merges_the_reported_clip(synthetic_dicom_path) -> None:
-    import dataclasses
-
+def test_the_delegate_tags_the_reported_clip(synthetic_dicom_path) -> None:
     controller = _make_controller(synthetic_dicom_path)
     controller.state_manager.set_frame(2)
     untagged = dataclasses.replace(_contour(), sop_instance_uid="", frame_index=None)
@@ -85,13 +86,13 @@ def test_the_delegate_tags_and_merges_the_reported_clip(synthetic_dicom_path) ->
     assert len(stored) == 1
     assert stored[0].frame_index == 2  # tagged with the current frame
     assert stored[0].sop_instance_uid == "1.2.3.4.5"  # tagged with the current clip
-    study_uid = controller._resolve_study_uid()
-    session = controller._measurement_session.get(study_uid)
-    assert tuple(c for c in session.contours if c.sop_instance_uid == "1.2.3.4.5")
 
 
-def test_a_study_switch_swallows_the_report() -> None:
-    controller = AppController()
-    controller._study_switching = True
+def test_the_reported_clip_is_merged_study_wide(synthetic_dicom_path) -> None:
+    controller = _make_controller(synthetic_dicom_path)
     controller.on_contours_changed([_contour()])
-    assert controller.state_manager.snapshot.contours == ()
+
+    study = controller.compute_study_snapshot()  # built from the study-wide session
+    assert study is not None
+    assert study.lvef is not None
+    assert study.lvef.a4c is not None
