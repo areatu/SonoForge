@@ -17,6 +17,7 @@ result decides whether a region is measured in millimetres or in milliseconds.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import TypeVar
 
 from echo_personal_tool.domain.models.doppler_roi import DopplerSpectrogramRoi
@@ -160,3 +161,46 @@ def resolve_frame_panels(
     if layout is None:
         return FramePanelLayout((UltrasoundPanel(kind=PanelKind.DOPPLER, bounds=zone),))
     return layout.with_doppler_zone(zone)
+
+
+#: Progress of one two-step comparison (first caliper/contour, then the second).
+@dataclass
+class _ComparisonState:
+    kind: str = ""  # "diameter", "area", "stenosis_diameter", "ar_jet_diameter", "ar_jet_area"…
+    segment1_start: tuple[float, float] | None = None
+    segment1_end: tuple[float, float] | None = None
+    segment1_mm: float | None = None
+    segment2_start: tuple[float, float] | None = None
+    segment2_end: tuple[float, float] | None = None
+    segment2_mm: float | None = None
+    contour1_points: list[tuple[float, float]] | None = None
+    contour1_area_cm2: float | None = None
+    contour2_points: list[tuple[float, float]] | None = None
+    contour2_area_cm2: float | None = None
+    frame_index: int | None = None
+
+    @property
+    def first_segment_done(self) -> bool:
+        return self.segment1_end is not None and self.segment1_mm is not None
+
+    @property
+    def first_contour_done(self) -> bool:
+        return self.contour1_points is not None and self.contour1_area_cm2 is not None
+
+    @property
+    def is_active(self) -> bool:
+        return self.kind != ""
+
+    def reset(self) -> None:
+        self.kind = ""
+        self.segment1_start = None
+        self.segment1_end = None
+        self.segment1_mm = None
+        self.segment2_start = None
+        self.segment2_end = None
+        self.segment2_mm = None
+        self.contour1_points = None
+        self.contour1_area_cm2 = None
+        self.contour2_points = None
+        self.contour2_area_cm2 = None
+        self.frame_index = None

@@ -18,8 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from echo_personal_tool.application.localization import tr
-from echo_personal_tool.presentation.viewer.compare_tools import start_hint
-from echo_personal_tool.presentation.viewer.graphics_items import _ComparisonState
+from echo_personal_tool.presentation.viewer.compare_tools import _ComparisonState, start_hint
 
 
 def _arm_comparison_state(v: Any, kind: str, hint: str) -> None:
