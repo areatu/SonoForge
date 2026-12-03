@@ -21,22 +21,23 @@ def _setup_qapp():
     # These construction tests mostly do not use qtbot.addWidget. A dialog
     # owns many key editors now; close() alone leaves signal cycles alive and
     # repolishing accumulated C++ trees exhausts the combined GUI worker.
+    #
+    # The dialog must be destroyed *here*, through DeferredDelete, rather
+    # than left to the global flush in tests/conftest.py: a parentless dialog
+    # is owned by its Python wrapper, and ``_gc_per_test``'s gc.collect()
+    # (which runs between this fixture and that flush) deletes the C++ dialog
+    # of a collected wrapper directly, outside the event loop (issue #622).
+    # pytest-qt has already run close() + deleteLater() for dialogs
+    # registered with ``qtbot.addWidget``; repeating them is harmless.
     from PySide6.QtCore import QCoreApplication, QEvent
-    from PySide6.QtWidgets import QWidget
 
     from echo_personal_tool.presentation.user_preferences_dialog import UserPreferencesDialog
 
     for widget in app.topLevelWidgets():
         if widget not in existing and isinstance(widget, UserPreferencesDialog):
-            # Strip live ButtonFeedback QGraphicsOpacityEffect overlays first:
-            # deleting a widget tree that still owns one is a SIGSEGV path
-            # (same hazard _on_accept guards against for stylesheet swaps).
-            for child in widget.findChildren(QWidget):
-                feedback = getattr(child, "_button_feedback", None)
-                if feedback is not None and hasattr(feedback, "detach_effect"):
-                    feedback.detach_effect()
-                elif child.graphicsEffect() is not None:
-                    child.setGraphicsEffect(None)
+            # Strip live ButtonFeedback overlays and their event filters first:
+            # Qt still delivers Hide/Leave events to the buttons it destroys.
+            widget.detach_button_feedback()
             widget.hide()
             widget.close()
             widget.deleteLater()

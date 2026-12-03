@@ -172,3 +172,25 @@ def test_detach_unhooks_the_button_so_teardown_events_start_nothing(qtbot) -> No
     assert feedback.overlay.hover_level() == 0.0
     assert feedback.overlay.press_level() == 0.0
     assert feedback.overlay.opacity() == 0.0
+
+
+def test_reject_strips_graphics_effects_and_unhooks_feedback(qtbot) -> None:
+    """«Закрыть», Esc and the title-bar cross end in done() too: no effect or
+    live feedback filter may survive into the dialog's deleteLater teardown."""
+    from PySide6.QtWidgets import QWidget
+
+    from echo_personal_tool.presentation.user_preferences_dialog import UserPreferencesDialog
+
+    dialog = UserPreferencesDialog()
+    qtbot.addWidget(dialog)
+    dialog.show()
+    feedback = dialog._ok_button._button_feedback
+
+    dialog.reject()
+
+    assert [w for w in dialog.findChildren(QWidget) if w.graphicsEffect() is not None] == []
+    # Teardown events reaching the button must not restart an animation.
+    _send(dialog._ok_button, _enter(QPointF(5, 5)))
+    QTest.qWait(60)
+    assert feedback.overlay.hover_level() == 0.0
+    assert feedback.overlay.opacity() == 0.0
