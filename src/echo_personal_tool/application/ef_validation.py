@@ -21,7 +21,8 @@ Inputs (all supplied by the operator):
 * **Measured** — a JSON object ``{"<local key>": <EF>}`` of the auto-EF
   values to validate, produced outside the app (script, export reader).
 * **Mapping** — a JSON object ``{"<local key>": "<FileList File value>"}``
-  linking each measured value to its reference record.
+  linking each measured value to its reference record; optional when both
+  sides use the same keys (``model_to_data run`` + a hospital CSV).
 
 Output: a versioned JSON manifest (default
 ``<app-data>/validation/auto_ef_manifest.json``) with MAE, bias, Bland–Altman
@@ -124,7 +125,7 @@ def _match_reference(reference: dict[str, float], target: str) -> float:
 
 def build_validation_report(
     reference: dict[str, float],
-    measured: dict[str, float],
+    measured: Mapping[str, float | None],
     mapping: dict[str, str],
     *,
     source_label: str = RESEARCH_ONLY_LABEL,
@@ -139,13 +140,22 @@ def build_validation_report(
     would bias the metrics.  ``source_paths`` records the operator's input
     files (path + SHA-256) in the manifest so the result card can recompute
     the metrics live while those files stay unchanged.
+
+    A measured value of ``null`` is a study the auto-EF quality gate rejected
+    (``model_to_data run`` writes them).  It is not paired, but it is counted
+    in ``rejected`` so the report shows how much was left out.
     """
     ref_series: list[float] = []
     pred_series: list[float] = []
+    rejected = 0
     for local_key, ef in measured.items():
         target = mapping.get(local_key)
         if target is None:
             raise EFValidationError("mapping_missing")
+        if ef is None:
+            _match_reference(reference, target)
+            rejected += 1
+            continue
         try:
             ef_f = float(ef)
         except (TypeError, ValueError) as exc:
@@ -172,6 +182,7 @@ def build_validation_report(
         "tool": "auto-ef",
         "source": source_label,
         "n": len(ref_series),
+        "rejected": rejected,
         "threshold_ef": threshold,
         "units": "EF %",
         "research_only": metrics.RESEARCH_ONLY,
@@ -208,6 +219,22 @@ def _source_blocks(source_paths: Mapping[str, Path | str]) -> dict[str, dict[str
         digest = _file_digest(path)
         blocks[name] = {"path": str(path), "sha256": digest if digest is not None else ""}
     return blocks
+
+
+def shareable_report(report: Mapping[str, Any]) -> dict[str, Any]:
+    """A copy safe to send: local file paths are replaced, digests are kept.
+
+    The paths of the operator's input files can reveal a user name or a
+    department; the SHA-256 alone is enough to show later that a report was
+    computed from exactly the same files.
+    """
+    copy: dict[str, Any] = json.loads(json.dumps(report))
+    sources = copy.get("sources")
+    if isinstance(sources, dict):
+        for block in sources.values():
+            if isinstance(block, dict) and "path" in block:
+                block["path"] = "redacted"
+    return copy
 
 
 def manifest_path(path: Path | None = None) -> Path:
@@ -310,7 +337,11 @@ def recompute_validation_summary(*, path: Path | None = None) -> dict[str, Any] 
     try:
         reference = load_ef_reference_csv(Path(sources["reference"]["path"]))
         measured = _load_json_dict(Path(sources["measured"]["path"]))
-        mapping = _load_json_dict(Path(sources["mapping"]["path"]))
+        mapping = (
+            _load_json_dict(Path(sources["mapping"]["path"]))
+            if "mapping" in sources
+            else {str(key): str(key) for key in measured}
+        )
         for name, block in sources.items():
             digest = _file_digest(Path(block["path"]))
             if digest != block["sha256"]:
@@ -356,25 +387,40 @@ def _main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--reference", required=True, help="EchoNet-Dynamic FileList.csv (File,EF,ESVID)")
     parser.add_argument("--measured", required=True, help="JSON: {local_key: EF}")
-    parser.add_argument("--mapping", required=True, help="JSON: {local_key: FileList File value}")
+    parser.add_argument(
+        "--mapping", help="JSON: {local_key: FileList File value} (default: the same key on both sides)"
+    )
     parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD_EF, help="reduced-EF threshold")
     parser.add_argument("--output", help="manifest path (default: <app-data>/validation/auto_ef_manifest.json)")
+    parser.add_argument("--source-label", default=RESEARCH_ONLY_LABEL, help="what the reference is, in words")
+    parser.add_argument("--shareable-copy", help="also write a copy without local file paths, for sending")
     args = parser.parse_args(argv)
 
     try:
         reference = load_ef_reference_csv(Path(args.reference))
         measured = json.loads(Path(args.measured).read_text(encoding="utf-8"))
-        mapping = json.loads(Path(args.mapping).read_text(encoding="utf-8"))
-        if not isinstance(measured, dict) or not isinstance(mapping, dict):
+        if not isinstance(measured, dict):
             raise EFValidationError("input_shape")
+        if args.mapping:
+            mapping = json.loads(Path(args.mapping).read_text(encoding="utf-8"))
+        else:
+            mapping = {str(key): str(key) for key in measured}
+        if not isinstance(mapping, dict):
+            raise EFValidationError("input_shape")
+        source_paths = {"reference": args.reference, "measured": args.measured}
+        if args.mapping:
+            source_paths["mapping"] = args.mapping
         report = build_validation_report(
             reference,
             {str(k): v for k, v in measured.items()},
             {str(k): str(v) for k, v in mapping.items()},
+            source_label=str(args.source_label),
             threshold=float(args.threshold),
-            source_paths={"reference": args.reference, "measured": args.measured, "mapping": args.mapping},
+            source_paths=source_paths,
         )
         destination = save_validation_manifest(report, path=Path(args.output) if args.output else None)
+        if args.shareable_copy:
+            save_validation_manifest(shareable_report(report), path=Path(args.shareable_copy))
     except (EFValidationError, OSError, ValueError) as exc:
         log_boundary_failure(logger, "ef_validation.cli", exc, code="invalid_input", level=logging.ERROR)
         print(f"validation failed: {type(exc).__name__}", file=sys.stderr)  # noqa: T201 - CLI path
