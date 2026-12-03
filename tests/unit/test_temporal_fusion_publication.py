@@ -66,7 +66,7 @@ def prepared(qapp, monkeypatch, synthetic_dicom_path):
     """Controller with faked workers and an enabled temporal-fusion manifest."""
     monkeypatch.setattr("echo_personal_tool.application.app_controller.FrameLoaderWorker", _FakeFrameLoaderWorker)
     monkeypatch.setattr(
-        "echo_personal_tool.application.app_controller._load_manifest",
+        "echo_personal_tool.application.controller.segment_roi._load_manifest",
         lambda models_dir: {"temporal_fusion": {"enabled": True, "window": 3}},
     )
     controller, pool, _, instance, _ = _prepared_controller(monkeypatch, synthetic_dicom_path)

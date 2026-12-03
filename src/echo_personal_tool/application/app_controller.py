@@ -20,10 +20,7 @@ from PySide6.QtGui import QImage
 
 from echo_personal_tool.application import training_archive_runtime
 from echo_personal_tool.application.analysis_jobs import AnalysisBasis, analysis_basis, tracking_failure
-from echo_personal_tool.application.calculator_inputs import (
-    HeartRateCandidate,
-    resolve_study_inputs,
-)
+from echo_personal_tool.application.calculator_inputs import HeartRateCandidate
 from echo_personal_tool.application.composition import (
     AppServices,
     analysis_jobs_of,
@@ -35,11 +32,56 @@ from echo_personal_tool.application.composition import (
     segmenter_for_view,
     services_of,
 )
+from echo_personal_tool.application.controller.calculators import (
+    calculator_heart_rate,
+    compute_calculations,
+    instance_metadata,
+    record_heart_rate_estimate,
+    set_calculator_input,
+)
+from echo_personal_tool.application.controller.calibration_persistence import (
+    get_doppler_calibration_for_instance,
+    get_doppler_calibration_for_instance_frame,
+    get_mmode_calibration_for_instance,
+    on_doppler_calibration_changed,
+    on_mmode_calibration_changed,
+    on_mmode_time_calibration,
+    save_current_doppler_calibration,
+    save_doppler_calibration_for_frame,
+)
 from echo_personal_tool.application.controller.contours_changed import on_contours_changed
+from echo_personal_tool.application.controller.doppler_persistence import (
+    current_doppler_dto,
+    format_doppler_summary,
+    get_doppler_dto_for_instance,
+    get_doppler_dto_for_instance_frame,
+    on_doppler_markers_changed,
+    save_current_instance_doppler,
+    save_doppler_for_frame,
+)
 from echo_personal_tool.application.controller.gold_annotation import save_gold_annotation
+from echo_personal_tool.application.controller.manual_calibration import (
+    clear_manual_calibration,
+    needs_manual_calibration,
+    on_manual_calibration,
+    on_patient_metrics_changed,
+    patient_metric_sources,
+    try_auto_depth_calibration,
+    use_dicom_patient_metrics,
+)
 from echo_personal_tool.application.controller.measurement_snapshot import build_measurement_snapshot
 from echo_personal_tool.application.controller.overlay_snapshot import compute_overlay_snapshot
 from echo_personal_tool.application.controller.recompute_measurements import recompute_measurements
+from echo_personal_tool.application.controller.segment_roi import (
+    auto_segment_context_matches,
+    cache_cine_segment_roi,
+    frozen_cine_segment_roi,
+    maybe_cache_cine_roi_from_frame,
+    open_arc_from_cleaned_mask,
+    resolve_segment_roi_bounds,
+    resolve_temporal_fusion_config,
+    should_auto_refine_after_segment,
+)
 from echo_personal_tool.application.decode_gate import DecodeGate, DecodePriority, cancel_request
 from echo_personal_tool.application.frame_access import FrameAccess
 from echo_personal_tool.application.fusion_delivery import (
@@ -72,9 +114,7 @@ from echo_personal_tool.domain.calculations.lvef_simpson import (
     _contour_arc_span_px,
     explain_lv_auto_reject_reason,
 )
-from echo_personal_tool.domain.calculators.engine import evaluate as evaluate_calculators
-from echo_personal_tool.domain.calculators.models import SOURCE_DICOM, CalculationsSnapshot
-from echo_personal_tool.domain.doppler_catalog import flow_site_from_trace_label
+from echo_personal_tool.domain.calculators.models import CalculationsSnapshot
 from echo_personal_tool.domain.models import (
     Contour,
     ContourLineage,
@@ -100,9 +140,6 @@ from echo_personal_tool.domain.models.stress_echo import StressEchoAssessment
 from echo_personal_tool.domain.models.viewer_state import ViewerState
 from echo_personal_tool.domain.ports import IOnnxSegmenter
 from echo_personal_tool.domain.protocols import StudyProjection
-from echo_personal_tool.domain.services.auto_depth_calibration import (
-    try_auto_depth_calibration,
-)
 from echo_personal_tool.domain.services.bsa_provenance import evaluate_bsa_record_status
 from echo_personal_tool.domain.services.contour_geometry import apex_point
 from echo_personal_tool.domain.services.doppler_freshness import DopplerBasis
@@ -112,28 +149,18 @@ from echo_personal_tool.domain.services.provenance_notes import (
     evaluate_doppler_record_status,
     evaluate_simpson_record_status,
 )
-from echo_personal_tool.domain.services.segment_roi import (
-    echonet_crop_mode_for_media,
-    resolve_cine_segment_roi_xyxy,
-    resolve_segment_roi_xyxy,
-)
+from echo_personal_tool.domain.services.segment_roi import echonet_crop_mode_for_media
 from echo_personal_tool.domain.services.segmentation_service import (
     closed_polygon_to_open_arc,
     exclude_papillary_concavities,
     mask_to_contour,
-    open_arc_from_cavity_mask,
     papillary_mask_cleanup,
     smooth_contour,
 )
 from echo_personal_tool.domain.services.simpson_freshness import SimpsonBasis
 from echo_personal_tool.domain.services.study_projection import build_study_projection
 from echo_personal_tool.infrastructure.dicom_annotation_serializer import read_annotations_from_dicom
-from echo_personal_tool.infrastructure.dicom_frame_panels import try_parse_from_path
 from echo_personal_tool.infrastructure.i18n import tr, tr_plural
-from echo_personal_tool.infrastructure.onnx_engine import (
-    _default_models_dir,
-    _load_manifest,
-)
 from echo_personal_tool.infrastructure.safe_diagnostics import log_boundary_failure
 from echo_personal_tool.infrastructure.system_profiler import PlaybackConfig
 from echo_personal_tool.infrastructure.video_reader import VideoReader
@@ -1184,24 +1211,7 @@ class AppController(QObject):
         )
 
     def on_doppler_markers_changed(self, dto: object) -> None:
-        if self._study_switching:
-            return
-        if not isinstance(dto, DopplerMeasurementDTO):
-            raise TypeError("Expected DopplerMeasurementDTO")
-
-        self._state_manager.set_doppler_measurement(dto, emit=False)
-        instance = self._current_instance or self._state_manager.snapshot.instance
-        if instance is not None:
-            study_uid = self._resolve_study_uid()
-            frame_index = self._state_manager.snapshot.current_frame_index
-            self._measurement_session.set_doppler_for_instance_frame(
-                study_uid,
-                instance.sop_instance_uid,
-                frame_index,
-                dto,
-            )
-        self._recompute_measurements()
-        self.status_message.emit(self._format_doppler_summary(dto))
+        return on_doppler_markers_changed(self, dto)
 
     def save_doppler_for_frame(
         self,
@@ -1209,74 +1219,26 @@ class AppController(QObject):
         frame_index: int,
         dto: DopplerMeasurementDTO,
     ) -> None:
-        if not dto.peaks and not dto.intervals and not dto.traces:
-            return
-        study_uid = self._resolve_study_uid()
-        self._measurement_session.merge_doppler_for_instance_frame(
-            study_uid,
-            instance_uid,
-            frame_index,
-            dto,
-        )
-        self._recompute_measurements()
+        return save_doppler_for_frame(self, instance_uid, frame_index, dto)
 
     def get_doppler_dto_for_instance_frame(
         self,
         instance_uid: str,
         frame_index: int,
     ) -> DopplerMeasurementDTO | None:
-        study_uid = self._resolve_study_uid()
-        return self._measurement_session.get_doppler_for_instance_frame(
-            study_uid,
-            instance_uid,
-            frame_index,
-        )
+        return get_doppler_dto_for_instance_frame(self, instance_uid, frame_index)
 
     def save_current_instance_doppler(self, dto: DopplerMeasurementDTO) -> None:
-        """Persist Doppler markers for the active instance before switching clips."""
-        if self._current_instance is None:
-            return
-        if not dto.peaks and not dto.intervals and not dto.traces:
-            return
-        study_uid = self._resolve_study_uid()
-        self._measurement_session.merge_doppler_for_instance(
-            study_uid,
-            self._current_instance.sop_instance_uid,
-            dto,
-        )
-        self._recompute_measurements()
+        return save_current_instance_doppler(self, dto)
 
     def save_current_doppler_calibration(
         self,
         calibration: DopplerCalibrationState | None,
     ) -> None:
-        if self._current_instance is None or calibration is None:
-            return
-        study_uid = self._resolve_study_uid()
-        self._measurement_session.set_doppler_calibration(
-            study_uid,
-            self._current_instance.sop_instance_uid,
-            calibration,
-        )
+        return save_current_doppler_calibration(self, calibration)
 
     def on_doppler_calibration_changed(self, calibration: object) -> None:
-        if not isinstance(calibration, DopplerCalibrationState):
-            raise TypeError("Expected DopplerCalibrationState")
-        if self._current_instance is None:
-            return
-        study_uid = self._resolve_study_uid()
-        frame_index = self._state_manager.snapshot.current_frame_index
-        self._measurement_session.set_doppler_calibration(
-            study_uid,
-            self._current_instance.sop_instance_uid,
-            calibration,
-        )
-        self._measurement_session.set_doppler_calibration_for_frame(
-            study_uid,
-            self._current_instance.sop_instance_uid,
-            frame_index,
-            calibration,
-        )
+        return on_doppler_calibration_changed(self, calibration)
 
     def save_doppler_calibration_for_frame(
         self,
@@ -1284,81 +1246,35 @@ class AppController(QObject):
         frame_index: int,
         calibration: DopplerCalibrationState | None,
     ) -> None:
-        study_uid = self._resolve_study_uid()
-        self._measurement_session.set_doppler_calibration_for_frame(
-            study_uid,
-            instance_uid,
-            frame_index,
-            calibration,
-        )
+        return save_doppler_calibration_for_frame(self, instance_uid, frame_index, calibration)
 
     def get_doppler_calibration_for_instance_frame(
         self,
         instance_uid: str,
         frame_index: int,
     ) -> DopplerCalibrationState | None:
-        study_uid = self._resolve_study_uid()
-        return self._measurement_session.get_doppler_calibration_for_frame(
-            study_uid,
-            instance_uid,
-            frame_index,
-        )
+        return get_doppler_calibration_for_instance_frame(self, instance_uid, frame_index)
 
     def on_mmode_time_calibration(self, time_per_pixel_ms: object) -> None:
-        """Handle M-mode time calibration updates (P1.2 #547)."""
-        if not isinstance(time_per_pixel_ms, (int, float)):
-            raise TypeError("Expected numeric time_per_pixel_ms")
-        study_uid = self._resolve_study_uid()
-        instance = self._current_instance or self._state_manager.snapshot.instance
-        if instance is not None:
-            self._measurement_session.set_instance_mmode_time(
-                study_uid, instance.sop_instance_uid, float(time_per_pixel_ms)
-            )
-            self._frame_cache.notify_time_calibration(instance.sop_instance_uid, float(time_per_pixel_ms))
-        self.status_message.emit(tr("status.mmode_time", time=float(time_per_pixel_ms)))
+        return on_mmode_time_calibration(self, time_per_pixel_ms)
 
     def on_mmode_calibration_changed(self, calibration: object) -> None:
-        """Handle M-mode calibration state changes (P1.2 #547)."""
-        from echo_personal_tool.domain.models.frame_panels import MmodeCalibrationState
-
-        if not isinstance(calibration, MmodeCalibrationState):
-            raise TypeError("Expected MmodeCalibrationState")
-        if self._current_instance is None:
-            return
-        study_uid = self._resolve_study_uid()
-        self._measurement_session.set_mmode_calibration(
-            study_uid,
-            self._current_instance.sop_instance_uid,
-            calibration,
-        )
-        self._frame_cache.notify_calibration_change(self._current_instance.sop_instance_uid, calibration)
+        return on_mmode_calibration_changed(self, calibration)
 
     def get_mmode_calibration_for_instance(self, instance_uid: str) -> MmodeCalibrationState | None:
-        """Retrieve M-mode calibration state for a specific instance (P1.2 #547)."""
-        study_uid = self._resolve_study_uid()
-        return self._measurement_session.get_mmode_calibration(study_uid, instance_uid)
+        return get_mmode_calibration_for_instance(self, instance_uid)
 
     def get_doppler_calibration_for_instance(self, instance_uid: str) -> DopplerCalibrationState | None:
-        study_uid = self._resolve_study_uid()
-        return self._measurement_session.get_doppler_calibration(study_uid, instance_uid)
+        return get_doppler_calibration_for_instance(self, instance_uid)
 
     def get_doppler_dto_for_instance(self, instance_uid: str) -> DopplerMeasurementDTO | None:
-        study_uid = self._resolve_study_uid()
-        return self._measurement_session.get_doppler_for_instance(study_uid, instance_uid)
+        return get_doppler_dto_for_instance(self, instance_uid)
 
     def _current_doppler_dto(
         self,
         session: StudyMeasurementData,
     ) -> DopplerMeasurementDTO | None:
-        instance = self._current_instance or self._state_manager.snapshot.instance
-        if instance is None:
-            return session.doppler_measurement
-        frame_index = self._state_manager.snapshot.current_frame_index
-        return self._measurement_session.get_doppler_for_instance_frame(
-            self._resolve_study_uid(instance),
-            instance.sop_instance_uid,
-            frame_index,
-        )
+        return current_doppler_dto(self, session)
 
     def on_contours_changed(self, contours: object) -> None:
         return on_contours_changed(self, contours)
@@ -1413,110 +1329,29 @@ class AppController(QObject):
         return True
 
     def on_manual_calibration(self, spacing: object) -> bool:
-        """Apply manual pixel spacing; invalid input is rejected with a stable code.
-
-        QH-4a ER-08: this slot is wired directly to ``calibration_completed``,
-        so it must never raise raw ``TypeError``/``ValueError`` into Qt.
-        """
-        if self._study_switching:
-            return False
-        try:
-            if not isinstance(spacing, tuple) or len(spacing) != 2:
-                raise ValueError("calibration_invalid")
-            row_spacing, col_spacing = float(spacing[0]), float(spacing[1])
-            if not math.isfinite(row_spacing) or not math.isfinite(col_spacing) or row_spacing <= 0 or col_spacing <= 0:
-                raise ValueError("calibration_invalid")
-        except (TypeError, ValueError) as exc:
-            # The message never surfaces: the log keeps only a stable code and
-            # the UI shows a localized status without raw exception text.
-            log_boundary_failure(logger, "calibration.manual", exc, code="invalid")
-            self.status_message.emit(tr("status.calibration_required"))
-            return False
-        spacing_tuple = (row_spacing, col_spacing)
-        self._state_manager.set_manual_pixel_spacing(spacing_tuple)
-        study_uid = self._resolve_study_uid()
-        instance = self._current_instance or self._state_manager.snapshot.instance
-        if instance is not None:
-            self._measurement_session.set_instance_spacing(study_uid, instance.sop_instance_uid, spacing_tuple)
-        self._recompute_measurements()
-        self.status_message.emit(tr("status.calibration_info", row=row_spacing, col=col_spacing))
-        return True
+        return on_manual_calibration(self, spacing)
 
     def needs_manual_calibration(self) -> bool:
-        instance = self._current_instance
-        if instance is None or instance.media_format == "dicom":
-            return False
-        state = self._state_manager.snapshot
-        if state.manual_pixel_spacing is not None or state.manual_calibration is not None:
-            return False
-        study_uid = self._resolve_study_uid(instance)
-        session = self._measurement_session.get(study_uid)
-        if session.manual_pixel_spacing is not None:
-            return False
-        if dict(session.manual_spacing_by_instance).get(instance.sop_instance_uid) is not None:
-            return False
-        return True
+        return needs_manual_calibration(self)
 
     def try_auto_depth_calibration(self, frame: np.ndarray) -> bool:
-        if not self.needs_manual_calibration():
-            return False
-        result = try_auto_depth_calibration(frame)
-        if result is None:
-            return False
-        if not self.on_manual_calibration(result.spacing):
-            return False
-        self.status_message.emit(tr("status.calibration_ok"))
-        return True
+        return try_auto_depth_calibration(self, frame)
 
     def on_patient_metrics_changed(
         self,
         height_cm: float | None,
         weight_kg: float | None,
     ) -> None:
-        study_uid = self._resolve_study_uid()
-        if self._study_switching:
-            return
-        self._measurement_session.set_patient_metrics(study_uid, height_cm, weight_kg)
-        self._recompute_measurements()
+        return on_patient_metrics_changed(self, height_cm, weight_kg)
 
     def patient_metric_sources(self) -> tuple[str, str]:
-        data = self._measurement_session.get(self._resolve_study_uid())
-        return data.height_source, data.weight_source
+        return patient_metric_sources(self)
 
     def use_dicom_patient_metrics(self) -> None:
-        uid = self._resolve_study_uid()
-        data = self._measurement_session.get(uid)
-        self._measurement_session.restore(
-            uid, dataclasses.replace(data, height_cm=None, weight_kg=None, height_source="unset", weight_source="unset")
-        )
-        instance = self._current_instance or self._state_manager.snapshot.instance
-        if instance:
-            self._measurement_session.fill_dicom_metrics(
-                uid,
-                instance.patient_height_m * 100 if instance.patient_height_m is not None else None,
-                instance.patient_weight_kg,
-            )
-        self.measurement_persistence.changed(uid, self._measurement_session.get(uid))
-        self._recompute_measurements()
+        return use_dicom_patient_metrics(self)
 
     def clear_manual_calibration(self) -> None:
-        if (
-            self._state_manager.snapshot.manual_pixel_spacing is None
-            and self._resolve_study_uid() not in self._measurement_session
-        ):
-            return
-        study_uid = self._resolve_study_uid()
-        session = self._measurement_session.get(study_uid)
-        if self._state_manager.snapshot.manual_pixel_spacing is None and session.manual_pixel_spacing is None:
-            return
-        self._state_manager.clear_manual_pixel_spacing()
-        instance = self._current_instance or self._state_manager.snapshot.instance
-        if instance is not None:
-            self._measurement_session.set_instance_spacing(
-                study_uid, instance.sop_instance_uid, None, fallback_calibration=instance.calibration
-            )
-        self._recompute_measurements()
-        self.status_message.emit(tr("status.calibration_reset"))
+        return clear_manual_calibration(self)
 
     def reset_measurements_and_calibration(self) -> None:
         if self._study_switching:
@@ -1867,90 +1702,19 @@ class AppController(QObject):
         *,
         indexed: object | None = None,
     ) -> CalculationsSnapshot | None:
-        """Evaluate the calculators over *study-wide* inputs.
-
-        The overlay snapshot is scoped to the current clip, but a continuity
-        equation combines the LVOT diameter from a parasternal clip with VTIs
-        from apical Doppler clips — so the calculator always reads the whole
-        session (``doppler`` is computed from the study-wide DTO by every
-        caller).
-        """
-        study_uid = self._resolve_study_uid(state.instance)
-        heart_rate = self._calculator_heart_rate(session, study_uid)
-        inputs = resolve_study_inputs(
-            doppler=doppler,
-            indexed=indexed,
-            linear_measurements=session.linear_measurements,
-            height_cm=session.height_cm,
-            weight_kg=session.weight_kg,
-            height_source=session.height_source,
-            weight_source=session.weight_source,
-            heart_rate=heart_rate,
-            manual=self._calculator_inputs.manual(study_uid),
-        )
-        if not any(item.available for item in inputs.values()):
-            return None
-        return evaluate_calculators(inputs)
+        return compute_calculations(self, doppler, session, state, indexed=indexed)
 
     def _calculator_heart_rate(self, session: StudyMeasurementData, study_uid: str | None) -> HeartRateCandidate | None:
-        """HR for cardiac output: DICOM ``HeartRate`` of the LVOT VTI clip, else the cine estimate."""
-        lvot_instances: list[str] = []
-        for uid, dto in session.doppler_by_instance:
-            if any(flow_site_from_trace_label(trace.label) == "LVOT" for trace in dto.traces):
-                lvot_instances.append(uid)
-        for uid, _frame, dto in session.doppler_by_instance_frame:
-            if uid not in lvot_instances and any(
-                flow_site_from_trace_label(trace.label) == "LVOT" for trace in dto.traces
-            ):
-                lvot_instances.append(uid)
-        # Newest clip first: the most recent LVOT trace is what the mean favours.
-        for uid in reversed(lvot_instances):
-            instance = self._instance_metadata(uid)
-            if instance is not None and instance.heart_rate_bpm:
-                return HeartRateCandidate(float(instance.heart_rate_bpm), SOURCE_DICOM, "HeartRate")
-        return self._calculator_inputs.hr_estimate(study_uid)
+        return calculator_heart_rate(self, session, study_uid)
 
     def _instance_metadata(self, sop_instance_uid: str) -> InstanceMetadata | None:
-        current = self._current_instance
-        if current is not None and current.sop_instance_uid == sop_instance_uid:
-            return current
-        for study in self._studies:
-            for series in study.series:
-                for instance in series.instances:
-                    if instance.sop_instance_uid == sop_instance_uid:
-                        return instance
-        return None
+        return instance_metadata(self, sop_instance_uid)
 
     def set_calculator_input(self, input_id: str, value: float | None) -> None:
-        """Override (or clear the override of) one calculator input for the open study."""
-        if self._study_switching:
-            return
-        study_uid = self._resolve_study_uid()
-        try:
-            changed = self._calculator_inputs.set_manual(study_uid, input_id, value)
-        except (KeyError, ValueError):
-            # Input identifiers normally originate from a fixed UI registry, but
-            # keep this boundary non-payload-bearing for injected/plugin calls.
-            logger.warning("calculator input rejected")
-            return
-        if changed:
-            if input_id == "bsa":
-                # The BSA is the one calculator input stored with the study: the
-                # panel label, the indexed values, the report and the PDF must
-                # keep the clinician's number after a restart (QH-1b.2, slice 2).
-                self._measurement_session.set_manual_bsa(study_uid, value)
-            # The session DTO is the persistence authority.  It contains only
-            # the canonical primary number and a revision; the in-memory store
-            # remains the resolver cache/UI mirror for this open study (QH-1d).
-            self._measurement_session.set_manual_calculator_input(study_uid, input_id, value)
-            self._recompute_measurements()
+        return set_calculator_input(self, input_id, value)
 
     def record_heart_rate_estimate(self, bpm: float, method: str) -> None:
-        """Keep the cine HR estimate as a calculator source for the open study."""
-        if bpm <= 0 or self._study_switching:
-            return
-        self._calculator_inputs.set_hr_estimate(self._resolve_study_uid(), bpm, method)
-        self._recompute_measurements()
+        return record_heart_rate_estimate(self, bpm, method)
 
     def _request_frame_if_needed(self, state: ViewerState) -> None:
         if self._current_instance is None or self._current_instance.path is None:
@@ -2181,15 +1945,7 @@ class AppController(QObject):
         self._start_frame_loader(worker, DecodePriority.NEIGHBORS)
 
     def _format_doppler_summary(self, dto: DopplerMeasurementDTO) -> str:
-        peaks = len(dto.peaks)
-        intervals = len(dto.intervals)
-        traces = len(dto.traces)
-        return (
-            "Doppler: "
-            f"{peaks} peak{'s' if peaks != 1 else ''}, "
-            f"{intervals} interval{'s' if intervals != 1 else ''}, "
-            f"{traces} trace{'s' if traces != 1 else ''}"
-        )
+        return format_doppler_summary(dto)
 
     def _invalidate_prefetch(self) -> None:
         self._prefetch_request_id += 1
@@ -2906,58 +2662,20 @@ class AppController(QObject):
         return True
 
     def _frozen_cine_segment_roi(self) -> tuple[float, float, float, float] | None:
-        instance = self._current_instance
-        if instance is None or instance.media_format == "dicom":
-            return None
-        return self._measurement_session.get_cine_segment_roi(
-            self._resolve_study_uid(),
-            instance.sop_instance_uid,
-        )
+        return frozen_cine_segment_roi(self)
 
     def _cache_cine_segment_roi(
         self,
         roi_xyxy: tuple[float, float, float, float] | None,
     ) -> None:
-        instance = self._current_instance
-        if instance is None or instance.media_format == "dicom" or roi_xyxy is None:
-            return
-        self._measurement_session.set_cine_segment_roi(
-            self._resolve_study_uid(),
-            instance.sop_instance_uid,
-            roi_xyxy,
-        )
+        return cache_cine_segment_roi(self, roi_xyxy)
 
     def _maybe_cache_cine_roi_from_frame(
         self,
         frame: np.ndarray,
         frame_index: int,
     ) -> None:
-        """Detect the cine time-scale ROI once per instance, from the first emitted frame.
-
-        ``resolve_cine_segment_roi_xyxy()`` converts the frame to grayscale and runs the
-        tick detector: 14.4-14.9 ms per 720p frame (23.3 ms on noisy RGB, 38.1 ms on
-        uint16), so it must not sit in the playback tick.
-
-        - DICOM never uses the result: ``_frozen_cine_segment_roi()`` and
-          ``_cache_cine_segment_roi()`` both refuse ``media_format == "dicom"`` (DICOM
-          resolves the ROI from tags in ``_resolve_segment_roi_bounds()``), so the old
-          ``is not None`` guard never tripped and detection ran on every frame only to be
-          thrown away.
-        - For cine files whose frame yields no ROI the guard never tripped either, so
-          detection was retried every frame; the probe key makes it once per instance.
-        """
-        instance = self._current_instance
-        if instance is None or instance.media_format == "dicom":
-            return
-        probe_key = (str(instance.path), instance.sop_instance_uid)
-        if self._cine_roi_probe_key == probe_key:
-            return
-        self._cine_roi_probe_key = probe_key
-        if self._frozen_cine_segment_roi() is not None:
-            return
-        roi = resolve_cine_segment_roi_xyxy(frame)
-        logger.debug("cine segment ROI from frame %d: %s", frame_index, roi)
-        self._cache_cine_segment_roi(roi)
+        return maybe_cache_cine_roi_from_frame(self, frame, frame_index)
 
     def _resolve_segment_roi_bounds(
         self,
@@ -2967,23 +2685,7 @@ class AppController(QObject):
         media_format: str = "dicom",
         phase: str | None = None,
     ) -> tuple[float, float, float, float] | None:
-        """B-mode ROI for ONNX: DICOM tags for DICOM; frozen ROI or None for cine.
-
-        QH-4b: the header read stays here in the application adapter; the pure
-        ROI resolver receives the parsed panel layout instead of a file path.
-        """
-        if media_format == "dicom":
-            panel_layout = try_parse_from_path(instance_path) if instance_path is not None else None
-            return resolve_segment_roi_xyxy(
-                frame,
-                media_format=media_format,
-                panel_layout=panel_layout,
-            )
-        # Cine: use frozen ROI from frame 0, or None (full frame)
-        frozen = self._frozen_cine_segment_roi()
-        if frozen is not None:
-            return frozen
-        return None
+        return resolve_segment_roi_bounds(self, frame, instance_path, media_format=media_format, phase=phase)
 
     def _open_arc_from_cleaned_mask(
         self,
@@ -2996,60 +2698,20 @@ class AppController(QObject):
         tuple[tuple[float, float], tuple[float, float]],
         tuple[float, float],
     ]:
-        return open_arc_from_cavity_mask(
-            cleaned_mask,
-            original_shape=original_shape,
-            num_nodes=32,
-            view_hint=view,
-        )
+        return open_arc_from_cleaned_mask(cleaned_mask, original_shape=original_shape, view=view)
 
     def _auto_segment_context_matches(
         self,
         instance_path: Path | None,
         frame_index: int,
     ) -> bool:
-        return (
-            self._current_instance is not None
-            and self._current_instance.path == instance_path
-            and self._loaded_frame_index == frame_index
-            and self._state_manager.snapshot.current_frame_index == frame_index
-        )
+        return auto_segment_context_matches(self, instance_path, frame_index)
 
     def _should_auto_refine_after_segment(self, manifest_section: str = "inference") -> bool:
-        bound = services_of(self)
-        models_dir = bound.paths.models_dir if bound is not None else _default_models_dir()
-        manifest = _load_manifest(models_dir)
-        if not manifest:
-            return False
-        inference = manifest.get(manifest_section, {})
-        if not isinstance(inference, dict):
-            return False
-        return bool(inference.get("auto_refine_after_segment", False))
+        return should_auto_refine_after_segment(self, manifest_section)
 
     def _resolve_temporal_fusion_config(self) -> TemporalFusionConfig | None:
-        bound = services_of(self)
-        models_dir = bound.paths.models_dir if bound is not None else _default_models_dir()
-        manifest = _load_manifest(models_dir)
-        if not manifest:
-            return None
-        tf = manifest.get("temporal_fusion")
-        if not isinstance(tf, dict) or not tf.get("enabled", False):
-            return None
-        return TemporalFusionConfig(
-            window=tf.get("window", 2),
-            vote_threshold=tf.get("vote_threshold", 3),
-            max_node_shift_ratio_ed=tf.get("max_node_shift_ratio_ed", 0.03),
-            max_node_shift_ratio_es=tf.get("max_node_shift_ratio_es", 0.025),
-            apex_max_shift_ratio_ed=tf.get("apex_max_shift_ratio_ed", 0.02),
-            apex_max_shift_ratio_es=tf.get("apex_max_shift_ratio_es", 0.015),
-            annulus_max_shift_ratio_ed=tf.get("annulus_max_shift_ratio_ed", 0.015),
-            annulus_max_shift_ratio_es=tf.get("annulus_max_shift_ratio_es", 0.012),
-            apex_direction_lock=tf.get("apex_direction_lock", True),
-            confidence_weighted=tf.get("confidence_weighted", True),
-            outlier_rejection=tf.get("outlier_rejection", True),
-            max_neighbor_shift_ratio=tf.get("max_neighbor_shift_ratio", 0.15),
-            min_confidence_score=tf.get("min_confidence_score", 0.3),
-        )
+        return resolve_temporal_fusion_config(self)
 
     def _on_auto_segment_finished(
         self,
