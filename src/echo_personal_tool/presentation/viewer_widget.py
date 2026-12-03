@@ -226,6 +226,7 @@ from echo_personal_tool.presentation.viewer.history import (
     undo,
 )
 from echo_personal_tool.presentation.viewer.image_export import ExportController
+from echo_personal_tool.presentation.viewer.init_scene import build_viewer_scene
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
 from echo_personal_tool.presentation.viewer.la_assist import (
     discard_pending_ai_contour,
@@ -315,6 +316,9 @@ from echo_personal_tool.resources.bundled_fonts import FONT_FAMILY_MONO
 
 if TYPE_CHECKING:
     from echo_personal_tool.domain.models.speckle import StrainResult
+    from echo_personal_tool.presentation.speckle_overlay import SpeckleOverlay
+    from echo_personal_tool.presentation.ste_sensitivity_overlay import SteSensitivityOverlay
+    from echo_personal_tool.presentation.vessel_sensitivity_overlay import VesselSensitivityOverlay
 
 logger = logging.getLogger(__name__)
 
@@ -478,96 +482,61 @@ class ViewerWidget(QWidget):
     _caliper_drag_persistent_items: list | None
     _selected_caliper_key: tuple[str, int] | None
 
+    #: Scene slots assembled in ``viewer.init_scene.build_viewer_scene``.
+    _graphics: pg.GraphicsLayoutWidget
+    _view: ContourViewBox
+    _image_item: pg.ImageItem
+    doppler: DopplerController
+    mmode: MModeController
+    _speckle_overlay: SpeckleOverlay
+    _ste_overlay_controller: SteOverlayController
+    _ste_sensitivity: SteSensitivityOverlay
+    _vessel_sensitivity: VesselSensitivityOverlay
+    _vessel_direction: str | None
+    _vessel_site_label: str
+    _vessel_current_preset: str
+    _crosshair_h_item: pg.PlotDataItem | None
+    _crosshair_v_item: pg.PlotDataItem | None
+    _last_view_cursor_xy: tuple[float, float] | None
+    _vertical_caliper_labels: set[str]
+    _horizontal_time_caliper_labels: frozenset[str]
+    _pixel_pool: PixelPool
+    _current_state: ViewerState | None
+    _linear_caliper_line_item: pg.PlotDataItem | None
+    _linear_caliper_marker_item: pg.ScatterPlotItem | None
+    _calibration_line_item: pg.PlotDataItem | None
+    _calibration_marker_item: pg.ScatterPlotItem | None
+    _calibration_h_guide_start_item: pg.PlotDataItem | None
+    _calibration_h_guide_end_item: pg.PlotDataItem | None
+    _depth_tick_y_positions: list[float]
+    _calibration_tick_snap_enabled: bool
+    _calibration_tick_snap_radius_px: float
+
     def __init__(self, parent: QWidget | None = None, *, loop_controls: bool = True) -> None:
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self._graphics = pg.GraphicsLayoutWidget()
-        self._graphics.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self._view = ContourViewBox(lockAspect=True, invertY=True)
-        self._graphics.ci.addItem(self._view)
-        self._view.set_viewer_widget(self)
-        scene = self._view.scene()
-        if scene is not None:
-            scene.sigMouseMoved.connect(self._on_scene_mouse_moved)
-        self._image_item = pg.ImageItem(axisOrder="row-major")
-        self._image_item.setAutoDownsample(False)
-        self._image_item.setOpts(smooth=True)
+        # The widget's own mutable tool state: flags the facade methods below
+        # reassign.  Widgets, controllers and graphics slots are assembled by
+        # the phase builders and declared as slot annotations on the class.
         self._image_smooth = True
-        self._view.addItem(self._image_item)
-        # Spectral Doppler calibration, mode, auto-detect and overlay tools
-        # (issue 420): owned by DopplerController; widget re-emits its signals.
-        self.doppler = DopplerController(self._build_doppler_port(), eager_overlay=True, parent=self)
-        self.doppler.markers_changed.connect(self.doppler_markers_changed)
-        self.doppler.calibration_changed.connect(self.doppler_calibration_changed)
-        self.doppler.spectral_calibration_completed.connect(self.spectral_calibration_completed)
-        self.doppler.frame_changing.connect(self.doppler_frame_changing)
-        self.doppler.frame_changed.connect(self.doppler_frame_changed)
-        from echo_personal_tool.presentation.speckle_overlay import SpeckleOverlay
-
-        self._speckle_overlay = SpeckleOverlay(self._view, self)
-        self._speckle_overlay.hide()
         self._speckle_result = None
-        #: STE overlay decisions and re-smoothing math (``viewer.ste_overlay``).
-        self._ste_overlay_controller = SteOverlayController(
-            sink=self._speckle_overlay,
-            frame_provider=self._current_frame_index,
-            tr_func=tr,
-        )
-
-        from echo_personal_tool.presentation.ste_sensitivity_overlay import SteSensitivityOverlay
-
-        self._ste_sensitivity = SteSensitivityOverlay(self)
-        self._ste_sensitivity.smoothness_changed.connect(self._on_ste_smoothness_changed)
-
-        from echo_personal_tool.presentation.vessel_sensitivity_overlay import (
-            VesselSensitivityOverlay,
-        )
-
-        self._vessel_sensitivity = VesselSensitivityOverlay(self)
-        self._vessel_sensitivity.preset_changed.connect(self._on_vessel_preset_changed)
-        self._vessel_direction: str | None = None
-        self._vessel_site_label: str = ""
-        self._vessel_current_preset: str = "normal"
-
         self._calibration_kind: Literal["depth", "spectral", "doppler_velocity", "mmode_time", "mmode_depth"] | None = (
             None
         )
         self._frame_panel_layout: FramePanelLayout | None = None
         self._frame_panels_from_dicom = False
-        # M-mode calibration, scan line and frame calipers (issue 479): the
-        # controller owns that state; the widget re-emits its signals.
-        self.mmode = MModeController(self._build_mmode_port(), parent=self)
-        self.mmode.calibration_changed.connect(self.mmode_calibration_changed)
-        self.mmode.time_calibration_completed.connect(self.mmode_time_calibration_completed)
-        self.mmode.line_completed.connect(self.mmode_line_completed)
-        self._crosshair_h_item: pg.PlotDataItem | None = None
-        self._crosshair_v_item: pg.PlotDataItem | None = None
-        self._last_view_cursor_xy: tuple[float, float] | None = None
-        self._vertical_caliper_labels: set[str] = {"TAPSE", "M-mode", "IVC-EXP", "IVC-INSP"}
-        self._horizontal_time_caliper_labels = frozenset({"Time"})
-        #: On-screen pixels and display-mode memory (``viewer.pixel_pool``).
-        self._pixel_pool = PixelPool()
-        self._current_state: ViewerState | None = None
         self._linear_caliper_active = False
         self._linear_caliper_start: tuple[float, float] | None = None
         # Generic caliper stays armed after each measurement (scanner-like UX):
         # click-click → result, next click-click → new DistN measurement.
         self._caliper_repeat_mode = False
         self._comparison_state = _ComparisonState()
-        self._linear_caliper_line_item: pg.PlotDataItem | None = None
-        self._linear_caliper_marker_item: pg.ScatterPlotItem | None = None
         self._calibration_active = False
         self._calibration_x = 0.0
         self._calibration_start_y: float | None = None
-        self._calibration_line_item: pg.PlotDataItem | None = None
-        self._calibration_marker_item: pg.ScatterPlotItem | None = None
-        self._calibration_h_guide_start_item: pg.PlotDataItem | None = None
-        self._calibration_h_guide_end_item: pg.PlotDataItem | None = None
-        self._depth_tick_y_positions: list[float] = []
-        self._calibration_tick_snap_enabled: bool = True
-        self._calibration_tick_snap_radius_px: float = 8.0
         self._auto_calibration_succeeded: bool = False
         self._calibration_ok_timer: QTimer | None = None
+        build_viewer_scene(self)
         # A5: one owner for drawing/storage state; only graphics items stay here.
         self.contour_state = ViewerContours()
         self._contour_items: list[pg.PlotDataItem] = []

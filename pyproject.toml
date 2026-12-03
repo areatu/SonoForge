@@ -347,6 +347,7 @@ files = [
     "src/echo_personal_tool/presentation/viewer/frame_overlays.py",
     "src/echo_personal_tool/presentation/viewer/ghost_overlay.py",
     "src/echo_personal_tool/presentation/viewer/history.py",
+    "src/echo_personal_tool/presentation/viewer/init_scene.py",
     "src/echo_personal_tool/presentation/viewer/keyboard_dispatch.py",
     "src/echo_personal_tool/presentation/viewer/la_assist.py",
     "src/echo_personal_tool/presentation/viewer/label_apply.py",
