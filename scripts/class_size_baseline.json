@@ -13,14 +13,14 @@
       "methods": 417
     },
     "presentation/viewer_widget.py::ViewerWidget": {
-      "lines": 2471,
+      "lines": 2419,
       "methods": 388
     }
   },
   "modules": {
     "application/app_controller.py": 3575,
     "presentation/main_window.py": 4528,
-    "presentation/viewer_widget.py": 2859
+    "presentation/viewer_widget.py": 2811
   },
   "fields": {
     "application/app_controller.py::AppController": 80,

@@ -86,6 +86,13 @@ from echo_personal_tool.presentation.viewer.caliper_drag import (
     update_results_overlay_for_caliper_drag,
 )
 from echo_personal_tool.presentation.viewer.caliper_pens import refresh_caliper_line_pens
+from echo_personal_tool.presentation.viewer.compare_activation import (
+    activate_generic_dist_caliper,
+    start_area_compare,
+    start_diameter_compare,
+    start_vessel_stenosis_area,
+    start_vessel_stenosis_diameter,
+)
 from echo_personal_tool.presentation.viewer.compare_press import (
     ComparisonPressController,
     build_comparison_d_overlay,
@@ -93,10 +100,7 @@ from echo_personal_tool.presentation.viewer.compare_press import (
     build_stenosis_area_overlay,
     build_stenosis_diameter_overlay,
 )
-from echo_personal_tool.presentation.viewer.compare_tools import (
-    resolve_frame_panels,
-    start_hint,
-)
+from echo_personal_tool.presentation.viewer.compare_tools import resolve_frame_panels
 from echo_personal_tool.presentation.viewer.context import (
     ViewerContext,
     sync_viewer_context,
@@ -1279,31 +1283,10 @@ class ViewerWidget(QWidget):
         self.activate_generic_dist_caliper()
 
     def start_diameter_compare(self, *, kind: str = "diameter") -> bool:
-        if self._current_frame is None:
-            return False
-        self._clear_calibration_caliper()
-        self._clear_linear_caliper_graphics()
-        self._linear_caliper_active = True
-        self._linear_caliper_start = None
-        self._comparison_state = _ComparisonState(
-            kind=kind,
-            frame_index=self._contour_frame_index(),
-        )
-        self._measurement_label.setText(tr(start_hint(kind)))
-        return True
+        return start_diameter_compare(self, kind=kind)
 
     def start_area_compare(self, *, kind: str = "area") -> bool:
-        if self._current_frame is None:
-            return False
-        self.cancel_active_tool()
-        if not self.start_generic_area_contour():
-            return False
-        self._comparison_state = _ComparisonState(
-            kind=kind,
-            frame_index=self._contour_frame_index(),
-        )
-        self._measurement_label.setText(tr(start_hint(kind)))
-        return True
+        return start_area_compare(self, kind=kind)
 
     def _handle_area_compare_contour(self, contour: Contour) -> None:
         self._compare_press_controller.handle_area_contour(contour)
@@ -1314,31 +1297,10 @@ class ViewerWidget(QWidget):
     # ── Vessel stenosis tools ───────────────────────────────────────
 
     def start_vessel_stenosis_diameter(self) -> bool:
-        if self._current_frame is None or not self._vessel_spatial_calibration_ready():
-            return False
-        self._clear_calibration_caliper()
-        self._clear_linear_caliper_graphics()
-        self._linear_caliper_active = True
-        self._linear_caliper_start = None
-        self._comparison_state = _ComparisonState(
-            kind="stenosis_diameter",
-            frame_index=self._contour_frame_index(),
-        )
-        self._measurement_label.setText(tr("viewer.stenosis_d_click_start"))
-        return True
+        return start_vessel_stenosis_diameter(self)
 
     def start_vessel_stenosis_area(self) -> bool:
-        if self._current_frame is None or not self._vessel_spatial_calibration_ready():
-            return False
-        self.cancel_active_tool()
-        if not self.start_generic_area_contour():
-            return False
-        self._comparison_state = _ComparisonState(
-            kind="stenosis_area",
-            frame_index=self._contour_frame_index(),
-        )
-        self._measurement_label.setText(tr("viewer.stenosis_a_click_start"))
-        return True
+        return start_vessel_stenosis_area(self)
 
     def _build_stenosis_diameter_overlay(self) -> str:
         return build_stenosis_diameter_overlay(
@@ -1354,18 +1316,8 @@ class ViewerWidget(QWidget):
         self._compare_press_controller.handle_stenosis_area_contour(contour)
 
     def activate_generic_dist_caliper(self) -> str | None:
-        """Start click-click caliper with the next DistN label; return label or None.
-
-        The generic caliper stays armed after each measurement (repeat mode):
-        two clicks commit DistN, the next two clicks commit DistN+1, and so on
-        until the tool is switched off (button / L hotkey / Esc).
-        """
-        label = f"Dist{self._dist_serial}"
-        if self.start_linear_caliper_for(label):
-            self._caliper_repeat_mode = True
-            self._dist_serial += 1
-            return label
-        return None
+        """Start click-click caliper with the next DistN label; return label or None."""
+        return activate_generic_dist_caliper(self)
 
     def reset_dist_caliper_serial(self) -> None:
         self._dist_serial = 1
