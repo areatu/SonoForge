@@ -3,7 +3,7 @@
   "origin_issue": 476,
   "python_version": "3.11",
   "total_files": 69,
-  "total_errors": 688,
+  "total_errors": 687,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
       "no-untyped-def": 7,
@@ -274,7 +274,7 @@
       "attr-defined": 3
     },
     "src/echo_personal_tool/presentation/viewer_widget.py": {
-      "arg-type": 3,
+      "arg-type": 2,
       "assignment": 1,
       "attr-defined": 1,
       "no-any-return": 2,

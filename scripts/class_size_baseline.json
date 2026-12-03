@@ -5,7 +5,7 @@
   "module_limit": 2000,
   "classes": {
     "application/app_controller.py::AppController": {
-      "lines": 3481,
+      "lines": 3341,
       "methods": 163
     },
     "presentation/doppler_overlay.py::DopplerOverlayTools": {
@@ -17,18 +17,18 @@
       "methods": 417
     },
     "presentation/viewer_widget.py::ViewerWidget": {
-      "lines": 2783,
+      "lines": 2550,
       "methods": 389
     }
   },
   "modules": {
-    "application/app_controller.py": 3704,
+    "application/app_controller.py": 3575,
     "presentation/main_window.py": 4528,
-    "presentation/viewer_widget.py": 3182
+    "presentation/viewer_widget.py": 2936
   },
   "fields": {
     "application/app_controller.py::AppController": 80,
     "presentation/main_window.py::MainWindow": 79,
-    "presentation/viewer_widget.py::ViewerWidget": 117
+    "presentation/viewer_widget.py::ViewerWidget": 116
   }
 }
