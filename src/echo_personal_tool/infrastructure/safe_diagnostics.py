@@ -25,6 +25,8 @@ _OPERATIONS = frozenset(
         "measurement.close",
         "measurements.vault",
         "ef_validation.cli",
+        "model_to_data.cli",
+        "model_to_data.study",
         "persistence.source",
         "calibration.manual",
         "calibration.auto",

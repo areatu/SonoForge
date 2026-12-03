@@ -198,3 +198,35 @@ def test_every_status_string_this_dialog_shows_is_translated(frame):
 
     note = detector_note(detect_text_rows(frame), preserve_ui=False)
     assert note and not note.startswith("export_dicom.")
+
+
+def test_dataset_profile_is_off_by_default_and_locks_variant_b(frame):
+    from echo_personal_tool.presentation.dicom_export_dialog import DicomExportDialog
+
+    dialog = _dialog(frame, context=PhiMaskContext(vendor=Vendor.SAMSUNG, burned_in="NO"))
+    assert isinstance(dialog, DicomExportDialog)
+    assert dialog.dataset_transfer is False
+    assert dialog.chosen_options().dataset_transfer is False
+    assert dialog.mask_pixels is False  # BurnedInAnnotation = NO → variant A
+
+    dialog._dataset_check.setChecked(True)
+    options = dialog.chosen_options()
+    assert options.dataset_transfer and options.mask_pixels
+    assert options.clean_quasi_identifiers and options.clean_private_tags
+    assert not dialog._tags_radio.isEnabled() and not dialog._quasi_check.isEnabled()
+    assert "dataset_profile=True" in dialog.evaluation_record()
+    assert dialog.user_action() == "включил"
+
+    dialog._dataset_check.setChecked(False)  # unticking gives the previous choice back
+    options = dialog.chosen_options()
+    assert not options.dataset_transfer and not options.mask_pixels
+    assert not options.clean_quasi_identifiers and not options.clean_private_tags
+    assert dialog._tags_radio.isEnabled()
+
+
+def test_dataset_profile_counts_as_an_extra_cleanup(frame):
+    dialog = _dialog(frame, default_dataset=True)
+    assert dialog.dataset_transfer
+    assert dialog.user_action() == "подвинул"
+    assert not dialog._dataset_check.text().startswith("export_dicom.")
+    assert not dialog._dataset_check.toolTip().startswith("export_dicom.")

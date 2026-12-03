@@ -27,6 +27,7 @@ from echo_personal_tool.infrastructure.dicom_deidentifier import (
 )
 from echo_personal_tool.infrastructure.dicom_deidentifier import (
     deidentify_file,
+    with_export_salt,
 )
 from echo_personal_tool.infrastructure.safe_diagnostics import log_boundary_failure
 
@@ -38,13 +39,17 @@ def _to_adapter_options(
 ) -> AdapterDeidentificationOptions:
     """Preserve adapter options when already built; convert the facade DTO otherwise."""
     if isinstance(options, AdapterDeidentificationOptions):
-        return options
-    return AdapterDeidentificationOptions(
-        mask_pixels=options.mask_pixels,
-        clean_quasi_identifiers=options.clean_quasi_identifiers,
-        clean_private_tags=options.clean_private_tags,
-        pseudonym=options.pseudonym,
-        verify_pixels=options.verify_pixels,
+        return with_export_salt(options)
+    return with_export_salt(
+        AdapterDeidentificationOptions(
+            mask_pixels=options.mask_pixels,
+            clean_quasi_identifiers=options.clean_quasi_identifiers,
+            clean_private_tags=options.clean_private_tags,
+            pseudonym=options.pseudonym,
+            verify_pixels=options.verify_pixels,
+            dataset_transfer=options.dataset_transfer,
+            uid_salt=options.uid_salt,
+        )
     )
 
 
