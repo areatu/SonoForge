@@ -16,10 +16,6 @@
       "lines": 4251,
       "methods": 417
     },
-    "presentation/orthanc_study_dialog.py::OrthancStudyDialog": {
-      "lines": 2207,
-      "methods": 153
-    },
     "presentation/viewer_widget.py::ViewerWidget": {
       "lines": 2783,
       "methods": 389
@@ -28,7 +24,6 @@
   "modules": {
     "application/app_controller.py": 4042,
     "presentation/main_window.py": 4528,
-    "presentation/orthanc_study_dialog.py": 2670,
     "presentation/viewer_widget.py": 3182
   },
   "fields": {
