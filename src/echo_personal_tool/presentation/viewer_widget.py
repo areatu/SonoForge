@@ -199,7 +199,7 @@ from echo_personal_tool.presentation.viewer.drawing_preview import (
 )
 from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardial_contours
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
-from echo_personal_tool.presentation.viewer.frame_display import show_frame, show_frame_fast
+from echo_personal_tool.presentation.viewer.frame_display import refresh_after_scroll, show_frame, show_frame_fast
 
 # The calibration overlay keys are defined next to the overlay model; they are
 # re-exported here for the historical test import.
@@ -229,6 +229,7 @@ from echo_personal_tool.presentation.viewer.graphics_items import (
     _ContourNodeItem,
     _LoupeKeyRelay,
 )
+from echo_personal_tool.presentation.viewer.hint_bar import position_hint_bar, refresh_hint_theme, show_hint
 from echo_personal_tool.presentation.viewer.history import (
     delete_contour_for_current_phase,
     emit_stored_linear_measurements,
@@ -307,7 +308,6 @@ from echo_personal_tool.presentation.viewer.overlay_labels import (
     position_overlay_labels,
     position_view_badge,
 )
-from echo_personal_tool.presentation.viewer.overlay_styles import hint_bar_style
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool
 from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
@@ -1026,18 +1026,7 @@ class ViewerWidget(QWidget):
     @_prof
     def refresh_after_scroll(self) -> None:
         """Restore layout/overlays after fast scroll without reprocessing pixels."""
-        if self._current_frame is not None:
-            height, width = self._current_frame.shape[:2]
-            # Preserve zoom if user has zoomed in (custom or 100%/200%)
-            if self.zoom.preserve_range:
-                pass  # keep current view range, don't reset
-            else:
-                self._view.setRange(xRange=(0, width), yRange=(0, height), padding=0)
-            if self._window_level_enabled:
-                self.display.update_levels()
-            self._refresh_frame_panel_layout()
-            self.doppler.configure_axis_for_frame()
-            self._invalidate_edge_map_cache()
+        refresh_after_scroll(self)
 
     def clear(self) -> None:
         self._image_item.clear()
@@ -1187,39 +1176,15 @@ class ViewerWidget(QWidget):
         return self._current_state.current_frame_index
 
     def set_hint(self, text: str) -> None:
-        """Show a tool prompt in the viewer's black hint strip.
-
-        Empty text hides the overlay (idle keeps the letterbox clean).
-        """
-        bar = getattr(self, "_hint_bar", None)
-        if bar is None:
-            return
-        bar.setText(text)
-        if text:
-            self._position_hint_bar()
-            bar.show()
-            bar.raise_()
-        else:
-            bar.hide()
+        """Show a tool prompt in the viewer's black hint strip (empty text hides it)."""
+        show_hint(self, text)
 
     def _position_hint_bar(self) -> None:
-        """Pin the hint overlay to the bottom of the image viewport."""
-        bar = getattr(self, "_hint_bar", None)
-        if bar is None:
-            return
-        viewport = self._graphics.viewport()
-        if viewport is None:
-            return
-        height = bar.height()
-        bar.setGeometry(0, max(0, viewport.height() - height), viewport.width(), height)
+        position_hint_bar(self)
 
     def refresh_hint_theme(self) -> None:
         """Re-apply the hint overlay style after a theme switch."""
-        bar = getattr(self, "_hint_bar", None)
-        if bar is None:
-            return
-        bar.setStyleSheet(hint_bar_style())
-        self._position_hint_bar()
+        refresh_hint_theme(self)
 
     def set_vessel_measurement_mode(self, enabled: bool) -> None:
         self._vessel_tools_controller.set_measurement_mode(enabled)

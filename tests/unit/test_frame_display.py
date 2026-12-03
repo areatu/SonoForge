@@ -261,3 +261,48 @@ def test_the_fast_path_invalidates_levels_on_instance_change() -> None:
     assert v.pool_calls["resolved"] == 1
     assert v.display_calls["invalidate"] == 1
     assert v._pixel_pool.display_mode_key == "uid-1"
+
+
+def _scroll_viewer(*, frame, preserve_range=False, window_level=False) -> SimpleNamespace:
+    calls: list = []
+    return SimpleNamespace(
+        calls=calls,
+        _current_frame=frame,
+        _window_level_enabled=window_level,
+        zoom=SimpleNamespace(preserve_range=preserve_range),
+        _view=SimpleNamespace(setRange=lambda **kwargs: calls.append(("range", kwargs))),
+        display=SimpleNamespace(update_levels=lambda: calls.append("levels")),
+        _refresh_frame_panel_layout=lambda: calls.append("layout"),
+        doppler=SimpleNamespace(configure_axis_for_frame=lambda: calls.append("axis")),
+        _invalidate_edge_map_cache=lambda: calls.append("edge-cache"),
+    )
+
+
+def test_refresh_after_scroll_fits_the_frame_and_restores_its_dependents() -> None:
+    from echo_personal_tool.presentation.viewer.frame_display import refresh_after_scroll
+
+    v = _scroll_viewer(frame=np.zeros((6, 9), dtype=np.uint8), window_level=True)
+    refresh_after_scroll(v)
+    assert v.calls == [
+        ("range", {"xRange": (0, 9), "yRange": (0, 6), "padding": 0}),
+        "levels",
+        "layout",
+        "axis",
+        "edge-cache",
+    ]
+
+
+def test_refresh_after_scroll_keeps_a_zoomed_range() -> None:
+    from echo_personal_tool.presentation.viewer.frame_display import refresh_after_scroll
+
+    v = _scroll_viewer(frame=np.zeros((6, 9, 3), dtype=np.uint8), preserve_range=True)
+    refresh_after_scroll(v)
+    assert v.calls == ["layout", "axis", "edge-cache"]
+
+
+def test_refresh_after_scroll_without_a_frame_does_nothing() -> None:
+    from echo_personal_tool.presentation.viewer.frame_display import refresh_after_scroll
+
+    v = _scroll_viewer(frame=None, window_level=True)
+    refresh_after_scroll(v)
+    assert v.calls == []
