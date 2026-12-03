@@ -42,6 +42,7 @@ from echo_personal_tool.domain.services.ase_reference_parser import (
 )
 from echo_personal_tool.domain.services.reference_data_store import ReferenceDataStore
 from echo_personal_tool.keyboard_shortcuts import event_matches_shortcut
+from echo_personal_tool.presentation.busy_indicator import preparing_dialog
 from echo_personal_tool.presentation.dark_theme import get_theme_tokens
 from echo_personal_tool.presentation.structured_reference_widget import StructuredReferenceWidget
 from echo_personal_tool.resources.bundled_fonts import FONT_FAMILY_UI
@@ -92,7 +93,8 @@ def show_ase_reference_dialog(
     global _CACHED_REFERENCE_DIALOG
     if _CACHED_REFERENCE_DIALOG is None:
         try:
-            dialog = AseReferenceDialog(parent)
+            with preparing_dialog(parent):
+                dialog = AseReferenceDialog(parent)
         except Exception as exc:  # noqa: BLE001 — show load errors in UI
             log_boundary_failure(logger, "reference.dialog", exc, code="unexpected", level=logging.WARNING)
             QMessageBox.critical(

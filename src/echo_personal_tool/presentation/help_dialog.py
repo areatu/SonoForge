@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QTextBrowser, QVBoxLayo
 from echo_personal_tool.application.localization import get_language, tr
 from echo_personal_tool.application.profile_settings import ProfileName, active_profile_name
 from echo_personal_tool.keyboard_shortcuts import replace_shortcut_help_section
+from echo_personal_tool.presentation.busy_indicator import preparing_dialog
 
 _SLUG_RE = re.compile(r"[^\w\s-]", re.UNICODE)
 
@@ -132,7 +133,8 @@ class HelpDialog(QDialog):
 
 
 def show_help_dialog(parent: QWidget | None = None, *, profile: ProfileName | None = None) -> None:
-    dialog = HelpDialog(parent, profile=profile)
+    with preparing_dialog(parent):
+        dialog = HelpDialog(parent, profile=profile)
     dialog.exec()
 
 

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtGui import QShortcut
+from PySide6.QtGui import QResizeEvent, QShortcut
 from PySide6.QtWidgets import QLabel, QWidget
+
+from echo_personal_tool.presentation.busy_indicator import BusySpinner
 
 
 class StudyLoadingOverlay(QLabel):
@@ -47,11 +49,17 @@ class StudyLoadingOverlay(QLabel):
         self.setStyleSheet(
             "QLabel#studyLoadingOverlay { background: rgba(16, 33, 53, 180); color: #f1f5f9; padding: 16px; }"
         )
+        self._spinner = BusySpinner(self)
+        self.setContentsMargins(16, 40, 16, 0)
         self._filter_installed = False
         self._input_targets: list[QWidget] = []
         self._shortcuts: list[tuple[QShortcut, bool]] = []
         parent.installEventFilter(self)
         self.hide()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._spinner.move((self.width() - self._spinner.width()) // 2, max(8, self.height() // 2 - 32))
 
     def start(self, text: str) -> None:
         self.setText(text)

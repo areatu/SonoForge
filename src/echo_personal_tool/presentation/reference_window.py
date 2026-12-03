@@ -75,6 +75,7 @@ from echo_personal_tool.domain.services.reference_topics import (
     topic_entries,
 )
 from echo_personal_tool.keyboard_shortcuts import event_matches_shortcut
+from echo_personal_tool.presentation.busy_indicator import preparing_dialog
 from echo_personal_tool.presentation.dark_theme import get_theme_tokens
 from echo_personal_tool.presentation.reference_grades import grade_colors
 from echo_personal_tool.presentation.theme.dialog_outline import ensure_dialog_outline
@@ -1105,20 +1106,21 @@ def show_reference_window(
     caches its dialog).
     """
     global _CACHED_WINDOW
-    if _CACHED_WINDOW is None:
-        _CACHED_WINDOW = ReferenceWindow(parent=parent)
-    window = _CACHED_WINDOW
-    if window.parent() is None and parent is not None:
-        window.setParent(parent, window.windowFlags())
-    if values is not None or sex != SEX_BOTH or age is not None:
-        window.set_patient(
-            sex=sex,
-            age=age,
-            values=values if values is not None else window.patient_values(),
-        )
-    if param_id:
-        window.open_at(param_id, sex=sex)
-    window.apply_theme()
+    with preparing_dialog(parent):
+        if _CACHED_WINDOW is None:
+            _CACHED_WINDOW = ReferenceWindow(parent=parent)
+        window = _CACHED_WINDOW
+        if window.parent() is None and parent is not None:
+            window.setParent(parent, window.windowFlags())
+        if values is not None or sex != SEX_BOTH or age is not None:
+            window.set_patient(
+                sex=sex,
+                age=age,
+                values=values if values is not None else window.patient_values(),
+            )
+        if param_id:
+            window.open_at(param_id, sex=sex)
+        window.apply_theme()
     window.show()
     window.raise_()
     window.activateWindow()

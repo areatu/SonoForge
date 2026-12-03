@@ -1,4 +1,7 @@
 {
+  "busy.working": "Please wait…",
+  "busy.opening_dialog": "Preparing window…",
+  "busy.decoding": "Decoding clip…",
   "_meta": "English locale for ECHO Personal Tool",
   "app.ai_review_prompt": "{view} {phase}: review contour (ASE, no papillary muscles) · {refine_key} — refine · {accept_key} — accept",
   "app.contour_accepted": "{target_view} {target_phase}: contour accepted",
