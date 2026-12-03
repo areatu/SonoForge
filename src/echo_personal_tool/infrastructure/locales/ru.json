@@ -1,4 +1,13 @@
 {
+  "welcome.recent_folders": "Недавние папки",
+  "welcome.subtitle": "Откройте папку или загрузите исследование с сервера",
+  "welcome.all_folders": "Показать все папки",
+  "welcome.fewer": "Свернуть список",
+  "welcome.remove_folder": "Убрать из списка",
+  "welcome.open_location": "Открыть расположение",
+  "busy.working": "Подождите…",
+  "busy.opening_dialog": "Подготовка окна…",
+  "busy.decoding": "Декодирование ролика…",
   "_meta": "Russian locale for ECHO Personal Tool",
   "app.ai_review_prompt": "{view} {phase}: проверьте контур (ASE, без папиллярных мышц) · {refine_key} — уточнить · {accept_key} — принять",
   "app.contour_accepted": "{target_view} {target_phase}: контур принят",

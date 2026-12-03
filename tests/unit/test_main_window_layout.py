@@ -299,6 +299,7 @@ def test_empty_studies_reveal_start_page_in_multiview_and_restore_on_reload(qtbo
 
 def test_mmode_wraps_and_restores_the_viewer_surface(qtbot) -> None:
     window = _make_window(qtbot)
+    _publish_one_study(window)
     window._activate_mmode()
 
     assert window._mmode_vertical_splitter.indexOf(window._viewer_stack) >= 0
@@ -306,11 +307,12 @@ def test_mmode_wraps_and_restores_the_viewer_surface(qtbot) -> None:
     QApplication.processEvents()
 
     assert _holds(window, window._content_splitter, window._viewer_stack)
-    assert window._viewer_stack.currentWidget() is window._start_page
+    assert window._viewer_stack.currentWidget() is window._viewer
 
 
 def test_mmode_wraps_a_direct_viewer_stack_layout(qtbot) -> None:
     window = _make_window(qtbot)
+    _publish_one_study(window)
     window._layout_document = LayoutConfigV2(preset=PRESET_FILMSTRIP)
     window._rebuild_layout()
     assert _holds(window, window._content_layout, window._viewer_stack)
@@ -321,7 +323,7 @@ def test_mmode_wraps_a_direct_viewer_stack_layout(qtbot) -> None:
     window._finish_mmode_deactivation()
     QApplication.processEvents()
     assert _holds(window, window._content_layout, window._viewer_stack)
-    assert window._viewer_stack.currentWidget() is window._start_page
+    assert window._viewer_stack.currentWidget() is window._viewer
 
 
 def test_mmode_keeps_the_viewer_and_cine_transport_visible(qtbot) -> None:
@@ -440,8 +442,8 @@ def test_swap_then_default_restores_viewer(qtbot) -> None:
 
     _apply(window)
     assert window._viewer_stack.currentWidget() is window._start_page
-    assert _holds(window, window._content_splitter, window._viewer_stack)
-    assert window._content_splitter.indexOf(window._tool_panel) >= 0
+    assert _holds(window, window._content_layout, window._viewer_stack)
+    assert not window._tool_panel.isVisible()
 
 
 def test_horizontal_swap_activity_toggle_restores_tool_panel(qtbot) -> None:
@@ -559,6 +561,7 @@ def test_main_window_chrome_hit_test_and_native_event(qtbot) -> None:
     )
 
     window = _make_window(qtbot)
+    _publish_one_study(window)
     window.resize(1280, 800)
     window.show()
     QApplication.processEvents()

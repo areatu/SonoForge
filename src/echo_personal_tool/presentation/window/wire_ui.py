@@ -14,11 +14,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from echo_personal_tool.presentation.decode_busy_feedback import install_decode_busy_feedback
 from echo_personal_tool.presentation.study_header_controls import install_study_header_controls
 
 
 def wire_ui(w: Any) -> None:
 
+    install_decode_busy_feedback(w._controller, w._viewer)
     install_study_header_controls(w)
     w._viewer.fps_override_requested.connect(w._on_fps_override_requested)
     w._system_bar.open_folder_requested.connect(w._open_folder)

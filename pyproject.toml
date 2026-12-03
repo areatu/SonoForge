@@ -202,6 +202,7 @@ files = [
     "src/echo_personal_tool/presentation/__init__.py",
     "src/echo_personal_tool/presentation/anonymization_filter.py",
     "src/echo_personal_tool/presentation/auto_ef_dialog.py",
+    "src/echo_personal_tool/presentation/busy_indicator.py",
     "src/echo_personal_tool/presentation/calibration_snap.py",
     "src/echo_personal_tool/presentation/calibration_status.py",
     "src/echo_personal_tool/presentation/caliper_label_item.py",
@@ -214,6 +215,7 @@ files = [
     "src/echo_personal_tool/presentation/ctmr_stack_viewer.py",
     "src/echo_personal_tool/presentation/ctmr_surface_controller.py",
     "src/echo_personal_tool/presentation/dark_theme.py",
+    "src/echo_personal_tool/presentation/decode_busy_feedback.py",
     "src/echo_personal_tool/presentation/dicom_export.py",
     "src/echo_personal_tool/presentation/dicom_export_dialog.py",
     "src/echo_personal_tool/presentation/dicom_tag_inspector_widget.py",
@@ -263,6 +265,7 @@ files = [
     "src/echo_personal_tool/presentation/segment_labels.py",
     "src/echo_personal_tool/presentation/speckle_overlay.py",
     "src/echo_personal_tool/presentation/speckle_settings_dialog.py",
+    "src/echo_personal_tool/presentation/start_page_compact.py",
     "src/echo_personal_tool/presentation/study_browser.py",
     "src/echo_personal_tool/presentation/study_comparison.py",
     "src/echo_personal_tool/presentation/study_comparison_dialog.py",
@@ -375,6 +378,7 @@ files = [
     "src/echo_personal_tool/presentation/window/reset_measurements.py",
     "src/echo_personal_tool/presentation/window/speckle.py",
     "src/echo_personal_tool/presentation/window/state_changed.py",
+    "src/echo_personal_tool/presentation/window/welcome_surface.py",
     "src/echo_personal_tool/presentation/window/wire_ui.py",
 ]
 strict = true

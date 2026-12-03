@@ -69,3 +69,9 @@ QT_QPA_PLATFORM=offscreen python lay_run.py lay_final     # только рау�
   Ширины ячеек в макетах считаются по реальным подписям, поэтому ни один вариант
   не обрезает текст — это то же правило, что теперь действует в самом ряду
   (`presentation/tool_buttons/row.py`).
+
+## Компактный splash (предложение)
+
+- `splash_proposal.py` — карточка 480 × 280 DIP, результат
+  `docs/images/splash-proposal.png`. Это макет для согласования, не код запуска.
+- Спецификация: [ожидание и запуск](../../docs/startup-and-waiting-feedback-ru.md).

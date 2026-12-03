@@ -61,6 +61,7 @@ class FakeWindow:
         status_bar_visible=True,
     ) -> None:
         self.log: list = []
+        self.isActiveWindow = lambda: False
         self._layout_document = SimpleNamespace(status_bar_visible=status_bar_visible)
         self._multiview_mode = multiview
         self._focus_layout_active = focus_active
@@ -118,6 +119,7 @@ class FakeWindow:
 @pytest.fixture(autouse=True)
 def _patch(monkeypatch):
     captured: dict = {}
+    monkeypatch.setattr(rebuild_layout, "mount_welcome_surface", lambda w: False)
     plan = _plan()
     monkeypatch.setattr(rebuild_layout, "focus_plan", lambda: plan)
     monkeypatch.setattr(
@@ -325,3 +327,14 @@ def test_single_view_does_not_rebalance(_patch) -> None:
     w = FakeWindow()
     rebuild_layout.rebuild_layout(w)
     assert _patch.shots == []
+
+
+def test_welcome_mount_short_circuits_workstation_without_saving_preferences(_patch, monkeypatch):
+    w = FakeWindow(has_study=False)
+    monkeypatch.setattr(rebuild_layout, "mount_welcome_surface", lambda owner: owner is w)
+    rebuild_layout.rebuild_layout(w)
+    names = [entry[0] for entry in w.log]
+    assert "_release_content_layout" in names
+    assert "_sync_gallery_mode" not in names
+    assert "_save_layout_state" not in names
+    assert names[-1] == "setUpdatesEnabled"
