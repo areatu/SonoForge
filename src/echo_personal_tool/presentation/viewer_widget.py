@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QCursor, QKeyEvent, QPainter, QPixmap
+from PySide6.QtGui import QCursor, QKeyEvent, QPainter, QPen, QPixmap
 
 # Kept importable for the save-image test surface (patch.object(QMessageBox, ...)).
 from PySide6.QtWidgets import (
@@ -226,6 +226,7 @@ from echo_personal_tool.presentation.viewer.history import (
     undo,
 )
 from echo_personal_tool.presentation.viewer.image_export import ExportController
+from echo_personal_tool.presentation.viewer.init_contours_calipers import build_viewer_contours_calipers
 from echo_personal_tool.presentation.viewer.init_scene import build_viewer_scene
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
 from echo_personal_tool.presentation.viewer.la_assist import (
@@ -372,9 +373,6 @@ _RESULTS_OVERLAY_STYLE = (
 _DEFAULT_OVERLAY_STYLE = (
     "background-color: rgba(0, 0, 0, 180); color: #f5f5f5; padding: 8px; font-size: 12px; border: 1px solid #4caf50;"
 )
-_MAGNETIC_SNAP_WEIGHT_THRESHOLD = 0.15
-_MAGNETIC_RELEASE_STRENGTH = 0.9
-_MAGNETIC_RELEASE_MAX_RADIAL_PX = 15.0
 # ── Contour point placement / "finish" gesture ───────────────────────
 # Qt flags a double-click by time alone, ignoring distance; a fast second point
 # used to close the contour. The gesture is recognised here with its own spatial
@@ -512,6 +510,45 @@ class ViewerWidget(QWidget):
     _calibration_tick_snap_enabled: bool
     _calibration_tick_snap_radius_px: float
 
+    #: Contour/caliper slots assembled in
+    #: ``viewer.init_contours_calipers.build_viewer_contours_calipers``.
+    contour_state: ViewerContours
+    _contour_items: list[pg.PlotDataItem]
+    _contour_nodes: list[list[_ContourNodeItem]]
+    radial_controller: Any
+    _contour_pen_manual: QPen
+    _contour_pen_ai: QPen
+    _contour_pen_ai_pending: QPen
+    _contour_pen_model: QPen
+    _contour_pen_ma: QPen
+    _contour_pen_ghost_center: QPen
+    _contour_pen_ghost_neighbor: QPen
+    _contour_pen_simpson: QPen
+    _ghost_neighbor_index: int
+    _ghost_items: list[pg.PlotDataItem]
+    _contour_ma_items: list[pg.PlotDataItem | None]
+    _contour_simpson_items: list[pg.PlotDataItem]
+    _frame_overlay_model: FrameOverlayModel
+    _pending_viewer_state: ViewerState | None
+    label_picker_owner: ViewerLabelPicker
+    _armed_next_chain: ArmedNextChain
+    _syncing_state: bool
+    zoom: ViewerZoom
+    _is_color_frame: bool
+    _window_level_enabled: bool
+    _drag_session: tuple[int, float, float, int, int] | None
+    _zone_drag_active: bool
+    _drag_overlay_contour_index: int | None
+    _last_drag_apply_pos: tuple[float, float] | None
+    _caliper_line_width: float
+    _magnetic_snap_weight_threshold: float
+    _magnetic_snap_release_strength: float
+    _magnetic_snap_release_max_radial_px: float
+    _show_crosshair: bool
+    _loupe_key_relay: _LoupeKeyRelay | None
+    _show_panel_frames: bool
+    _panel_frame_items: list[pg.PlotDataItem]
+
     def __init__(self, parent: QWidget | None = None, *, loop_controls: bool = True) -> None:
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -536,100 +573,24 @@ class ViewerWidget(QWidget):
         self._calibration_start_y: float | None = None
         self._auto_calibration_succeeded: bool = False
         self._calibration_ok_timer: QTimer | None = None
-        build_viewer_scene(self)
-        # A5: one owner for drawing/storage state; only graphics items stay here.
-        self.contour_state = ViewerContours()
-        self._contour_items: list[pg.PlotDataItem] = []
-        self._contour_nodes: list[list[_ContourNodeItem]] = []
         self._dist_serial = 1
-        # the radial-menu controller the window attaches; the viewer
-        # only forwards the three gesture entry points (QH-3 rule).
-        self.radial_controller = None
         self._active_contour_item: pg.PlotDataItem | None = None
         self._active_ma_chord_item: pg.PlotDataItem | None = None
-        self._contour_pen_manual = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.manual"], width=2)
-        self._contour_pen_ai = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.auto"], width=2)
-        self._contour_pen_ai_pending = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.contour.auto"], width=2, style=Qt.PenStyle.DashLine
-        )
-        self._contour_pen_model = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.model"], width=2)
-        self._contour_pen_ma = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.contour.manual"], width=1, style=Qt.PenStyle.DashLine
-        )
-        # Ghost overlay pens (temporal fusion)
-        self._contour_pen_ghost_center = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.contour.auto"],
-            width=1,
-            style=Qt.PenStyle.DashLine,
-        )
-        self._contour_pen_ghost_neighbor = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.label"],
-            width=1,
-            style=Qt.PenStyle.DotLine,
-        )
         self._ghost_mode: str = "off"  # off | center | neighbor
-        self._ghost_neighbor_index: int = 0
-        self._ghost_items: list[pg.PlotDataItem] = []
-        self._contour_ma_items: list[pg.PlotDataItem | None] = []
-        self._contour_simpson_items: list[pg.PlotDataItem] = []
-        self._contour_pen_simpson = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.caliper"], width=1, style=Qt.PenStyle.DashLine
-        )
-        self._frame_overlay_model = FrameOverlayModel()
-        self._pending_viewer_state: ViewerState | None = None
-        self._initialize_measurement_state()
-        # A4: the naming popup and the caliper-label cycle live in their own
-        # owner; the viewer keeps only the clinical apply path.
-        self.label_picker_owner = ViewerLabelPicker(
-            parent=self,
-            apply_label=self._apply_picked_label,
-            can_cycle_label=lambda: not self._caliper_repeat_mode,
-            cardiac_provider=self._header_cardiac_context,
-        )
         self._protocol_active: bool = False
         self._protocol_active_provider: Callable[[], bool] | None = None
-        self._init_controller_providers()
-        #: The second half of a paired tool armed for the *next click* (the chain
-        #: resolves on the click: scrolling cancels a running tool, ТЗ 2026-10-23
-        #: п. 2) and the ``(frame, clip)`` it was armed on — item 13: a click on the
-        #: ED-contour frame stays a click instead of starting ES there.
-        #: State and transitions live in ``viewer.armed_next.ArmedNextChain``.
-        self._armed_next_chain = ArmedNextChain()
-        self._syncing_state = False
-        #: Viewport mode/factor and the loupe state live in one owner; the
-        #: widget keeps only public delegate methods for callers/tests.
-        self.zoom = ViewerZoom(
-            graphics=self._graphics,
-            view=self._view,
-            frame_provider=lambda: self._current_frame,
-            set_hint=self.set_hint,
-            refresh_cursor=self._apply_viewport_cursor,
-        )
-        self._is_color_frame = False
-        self._window_level_enabled = True
-        self._drag_session: tuple[int, float, float, int, int] | None = None
         self._hover_contour_index: int | None = None
         self._hover_tier: int | None = None
         self._hover_grab_index: int | None = None
-        self._zone_drag_active = False
-        self._drag_overlay_contour_index: int | None = None
-        self._last_drag_apply_pos: tuple[float, float] | None = None
-        self._caliper_line_width = 2.0
-        self._magnetic_snap_weight_threshold = _MAGNETIC_SNAP_WEIGHT_THRESHOLD
-        self._magnetic_snap_release_strength = _MAGNETIC_RELEASE_STRENGTH
-        self._magnetic_snap_release_max_radial_px = _MAGNETIC_RELEASE_MAX_RADIAL_PX
-        self._show_crosshair = True
-        # Issue 420: the magnifier has exactly one owner — `_magnifier_controller`,
-        # created below.  enabled/zoom/radius/linear-persistent, the transient
-        # held/persistent flags, reduce-motion and the lens itself live there;
-        # this widget only translates Qt events into controller calls.
-        self._loupe_key_relay: _LoupeKeyRelay | None = None
-        self.destroyed.connect(self._remove_loupe_key_relay)
-        self._show_panel_frames = False
-        self._init_caliper_display_state()
-        self._panel_frame_items: list[pg.PlotDataItem] = []
         self._magnetic_snap_enabled = True
         self._despeckle_enabled = False
+        self._show_caliper_labels_on_frame = True
+        self._show_caliper_inline_labels = False
+        self._length_display_unit = "mm"
+        self._tenth_mm_precision = True
+        self._vessel_measurement_mode = False
+        build_viewer_scene(self)
+        build_viewer_contours_calipers(self)
         # Burned-in PHI (name/ID/date) is masked before anything else sees the
         # frame, so calibration, M-mode and export all work on masked pixels.
         self._phi_filter = AnonymizationFilter(enabled=True)
@@ -1477,13 +1438,6 @@ class ViewerWidget(QWidget):
             return
         bar.setStyleSheet(_hint_bar_style())
         self._position_hint_bar()
-
-    def _init_caliper_display_state(self) -> None:
-        self._show_caliper_labels_on_frame = True
-        self._show_caliper_inline_labels = False
-        self._length_display_unit = "mm"
-        self._tenth_mm_precision = True
-        self._vessel_measurement_mode = False
 
     def set_vessel_measurement_mode(self, enabled: bool) -> None:
         self._vessel_tools_controller.set_measurement_mode(enabled)
