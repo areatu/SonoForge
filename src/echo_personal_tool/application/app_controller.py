@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-import math
 import os
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -60,6 +59,10 @@ from echo_personal_tool.application.controller.doppler_persistence import (
     save_doppler_for_frame,
 )
 from echo_personal_tool.application.controller.gold_annotation import save_gold_annotation
+from echo_personal_tool.application.controller.linear_measurements import (
+    accept_vessel_measurement,
+    on_linear_measurements_changed,
+)
 from echo_personal_tool.application.controller.manual_calibration import (
     clear_manual_calibration,
     needs_manual_calibration,
@@ -72,6 +75,15 @@ from echo_personal_tool.application.controller.manual_calibration import (
 from echo_personal_tool.application.controller.measurement_snapshot import build_measurement_snapshot
 from echo_personal_tool.application.controller.overlay_snapshot import compute_overlay_snapshot
 from echo_personal_tool.application.controller.recompute_measurements import recompute_measurements
+from echo_personal_tool.application.controller.record_provenance import (
+    bsa_record_status,
+    current_doppler_basis,
+    current_simpson_basis,
+    derived_record_status,
+    doppler_record_status,
+    on_record_saved,
+    simpson_record_status,
+)
 from echo_personal_tool.application.controller.segment_roi import (
     auto_segment_context_matches,
     cache_cine_segment_roi,
@@ -81,6 +93,11 @@ from echo_personal_tool.application.controller.segment_roi import (
     resolve_segment_roi_bounds,
     resolve_temporal_fusion_config,
     should_auto_refine_after_segment,
+)
+from echo_personal_tool.application.controller.study_snapshot import (
+    compute_study_snapshot,
+    resolve_pixel_spacing,
+    resolve_study_uid,
 )
 from echo_personal_tool.application.decode_gate import DecodeGate, DecodePriority, cancel_request
 from echo_personal_tool.application.frame_access import FrameAccess
@@ -140,15 +157,9 @@ from echo_personal_tool.domain.models.stress_echo import StressEchoAssessment
 from echo_personal_tool.domain.models.viewer_state import ViewerState
 from echo_personal_tool.domain.ports import IOnnxSegmenter
 from echo_personal_tool.domain.protocols import StudyProjection
-from echo_personal_tool.domain.services.bsa_provenance import evaluate_bsa_record_status
 from echo_personal_tool.domain.services.contour_geometry import apex_point
 from echo_personal_tool.domain.services.doppler_freshness import DopplerBasis
 from echo_personal_tool.domain.services.lv_temporal_fusion import compute_window
-from echo_personal_tool.domain.services.provenance_notes import (
-    evaluate_derived_record_status,
-    evaluate_doppler_record_status,
-    evaluate_simpson_record_status,
-)
 from echo_personal_tool.domain.services.segment_roi import echonet_crop_mode_for_media
 from echo_personal_tool.domain.services.segmentation_service import (
     closed_polygon_to_open_arc,
@@ -1280,53 +1291,10 @@ class AppController(QObject):
         return on_contours_changed(self, contours)
 
     def on_linear_measurements_changed(self, measurements: object) -> None:
-        if self._study_switching:
-            return
-        if not isinstance(measurements, list) or not all(
-            isinstance(measurement, LinearMeasurement) for measurement in measurements
-        ):
-            raise TypeError("Expected a list of LinearMeasurement objects")
-
-        instance = self._current_instance or self._state_manager.snapshot.instance
-        instance_uid = instance.sop_instance_uid if instance is not None else ""
-        tagged: list[LinearMeasurement] = []
-        for measurement in measurements:
-            if measurement.frame_index is None:
-                measurement = dataclasses.replace(
-                    measurement, frame_index=self._state_manager.snapshot.current_frame_index
-                )
-            # Calipers are stored per clip; an untagged one belongs to the clip
-            # that is open, otherwise it would be invisible after a switch.
-            if instance_uid and measurement.sop_instance_uid != instance_uid:
-                tagged.append(dataclasses.replace(measurement, sop_instance_uid=instance_uid))
-            else:
-                tagged.append(measurement)
-        measurement_tuple = tuple(tagged)
-        logger.debug(
-            "on_linear_measurements_changed: %d measurements (instance=%s)",
-            len(measurement_tuple),
-            instance_uid,
-        )
-        self._state_manager.set_linear_measurements(measurement_tuple, emit=False)
-        study_uid = self._resolve_study_uid()
-        # Authoritative for this clip only: other clips of the study keep their
-        # calipers, and calipers deleted here disappear from the study too.
-        self._measurement_session.set_linear_measurements_for_instance(
-            study_uid,
-            instance_uid,
-            measurement_tuple,
-        )
-        self._recompute_measurements()
+        return on_linear_measurements_changed(self, measurements)
 
     def accept_vessel_measurement(self, measurement: object) -> bool:
-        if self._study_switching:
-            return False
-        if not isinstance(measurement, VesselMeasurement):
-            raise TypeError("Expected a VesselMeasurement")
-        study_uid = self._resolve_study_uid()
-        self._measurement_session.merge_vessel_measurements(study_uid, (measurement,))
-        self._recompute_measurements()
-        return True
+        return accept_vessel_measurement(self, measurement)
 
     def on_manual_calibration(self, spacing: object) -> bool:
         return on_manual_calibration(self, spacing)
@@ -1468,17 +1436,7 @@ class AppController(QObject):
         session_manual_spacing: tuple[float, float] | None = None,
     ) -> tuple[tuple[float, float], bool]:
         """Return spacing for calculations and whether it is calibrated (DICOM or manual)."""
-        manual_spacing = state.manual_pixel_spacing or session_manual_spacing
-        if manual_spacing is not None:
-            row_spacing, col_spacing = manual_spacing
-            if math.isfinite(row_spacing) and math.isfinite(col_spacing) and row_spacing > 0.0 and col_spacing > 0.0:
-                return manual_spacing, True
-        spacing = state.effective_pixel_spacing
-        if spacing is not None:
-            row_spacing, col_spacing = spacing
-            if math.isfinite(row_spacing) and math.isfinite(col_spacing) and row_spacing > 0.0 and col_spacing > 0.0:
-                return spacing, True
-        return (1.0, 1.0), False
+        return resolve_pixel_spacing(self, state, session_manual_spacing)
 
     def resolve_study_uid(
         self,
@@ -1491,46 +1449,14 @@ class AppController(QObject):
         self,
         instance: InstanceMetadata | None = None,
     ) -> str:
-        active = instance or self._current_instance or self._state_manager.snapshot.instance
-        if active is None:
-            return "__default__"
-        for study in self._studies:
-            for series in study.series:
-                if any(
-                    item.sop_instance_uid == active.sop_instance_uid and item.path == active.path
-                    for item in series.instances
-                ):
-                    return study.study_uid
-        for study in self._studies:
-            for series in study.series:
-                if series.series_uid == active.series_uid:
-                    return study.study_uid
-                if any(item.sop_instance_uid == active.sop_instance_uid for item in series.instances):
-                    return study.study_uid
-        if self._current_study_uid is not None:
-            return self._current_study_uid
-        return active.series_uid
+        return resolve_study_uid(self, instance)
 
     def compute_overlay_snapshot(self, state: ViewerState) -> MeasurementSnapshot | None:
         return compute_overlay_snapshot(self, state)
 
     def compute_study_snapshot(self, *, report_choices: Mapping[str, str] | None = None) -> MeasurementSnapshot | None:
         """All clips of the study. For a report, resolve repeats before deriving any values."""
-        state = self._state_manager.snapshot
-        session = self._measurement_session.get(self._resolve_study_uid())
-        if state.instance is None and not session.has_measurements:
-            return None
-        snapshot = self._build_measurement_snapshot(
-            contours=session.contours,
-            linear_measurements=session.linear_measurements,
-            doppler_dto=session.all_doppler_dto,
-            display_doppler_dto=session.all_doppler_dto,
-            state=state,
-            session=session,
-            vessel_measurements=session.vessel_measurements,
-            report_choices=report_choices,
-        )
-        return dataclasses.replace(snapshot, imt_measurements=session.imt_measurements)
+        return compute_study_snapshot(self, report_choices=report_choices)
 
     def study_projection(
         self,
@@ -1613,85 +1539,30 @@ class AppController(QObject):
         session that was never written must not be decorated with a warning
         about a record that does not exist (QH-1b.2, slice 2).
         """
-        study_uid = self._resolve_study_uid()
-        if study_uid not in self.measurement_persistence.loaded:
-            return None
-        return evaluate_bsa_record_status(session.bsa_basis, current)
+        return bsa_record_status(self, session, current)
 
     def _current_simpson_basis(
         self, session: StudyMeasurementData, pixel_spacing: tuple[float, float] | None, lvef: LvefResult | None
     ) -> SimpsonBasis | None:
-        try:
-            from echo_personal_tool.domain.services.simpson_freshness import simpson_basis_from_contours
-
-            method = lvef.method if lvef and lvef.method else ""
-            calibration = session.active_calibration
-            return simpson_basis_from_contours(session.contours, pixel_spacing, method=method, calibration=calibration)
-        except Exception as exc:  # noqa: BLE001 - a stale contour set must not break the record
-            log_boundary_failure(logger, "simpson.basis", exc, code="invalid", level=logging.DEBUG)
-            return None
+        return current_simpson_basis(self, session, pixel_spacing, lvef)
 
     def _simpson_record_status(self, session: StudyMeasurementData, current: SimpsonBasis | None) -> object | None:
-        study_uid = self._resolve_study_uid()
-        if study_uid not in self.measurement_persistence.loaded:
-            return None
-        return evaluate_simpson_record_status(session.simpson_basis, current)
+        return simpson_record_status(self, session, current)
 
     def _current_doppler_basis(self, session: StudyMeasurementData) -> DopplerBasis | None:
-        try:
-            from echo_personal_tool.domain.services.doppler_freshness import doppler_basis_from_dto
-
-            dto = session.all_doppler_dto
-            if dto is None or (not dto.peaks and not dto.intervals and not dto.traces):
-                # No markers/traces -> no Doppler result -> nothing to report
-                # Return an empty basis with no markers to let evaluator say None?
-                # Instead return None to indicate no current Doppler.
-                return None
-            # Calibration of first instance (study-wide aggregation uses first)
-            calibration = None
-            instance_uid = ""
-            if session.doppler_by_instance:
-                instance_uid = session.doppler_by_instance[0][0]
-                calibration = dict(session.doppler_calibration_by_instance).get(instance_uid)
-            elif session.doppler_by_instance_frame:
-                instance_uid = session.doppler_by_instance_frame[0][0]
-                frame_idx = session.doppler_by_instance_frame[0][1]
-                for uid, frm, cal in session.doppler_calibration_by_instance_frame:
-                    if uid == instance_uid and frm == frame_idx:
-                        calibration = cal
-                        break
-            return doppler_basis_from_dto(dto, calibration, instance_uid)
-        except Exception as exc:  # noqa: BLE001 - a stale DTO must not break the record
-            log_boundary_failure(logger, "doppler.basis", exc, code="invalid", level=logging.DEBUG)
-            return None
+        return current_doppler_basis(self, session)
 
     def _doppler_record_status(self, session: StudyMeasurementData, current: DopplerBasis | None) -> object | None:
-        study_uid = self._resolve_study_uid()
-        if study_uid not in self.measurement_persistence.loaded:
-            return None
-        return evaluate_doppler_record_status(session.doppler_basis, current)
+        return doppler_record_status(self, session, current)
 
     def _derived_record_status(
         self, session: StudyMeasurementData, current: CalculationsSnapshot | None
     ) -> object | None:
-        study_uid = self._resolve_study_uid()
-        if study_uid not in self.measurement_persistence.loaded:
-            return None
-        return evaluate_derived_record_status(session.derived_snapshot, current)
+        return derived_record_status(self, session, current)
 
     def _on_record_saved(self, study_uid: str, basis: object) -> None:
         """Adopt the bases the write froze, so RAM and disk agree (no reload needed)."""
-        # persistence now emits a 4-tuple (bsa, simpson, doppler, derived)
-        if isinstance(basis, tuple) and len(basis) == 4:
-            bsa_basis, simpson_basis, doppler_basis, derived_snapshot = basis
-            self._measurement_session.set_recorded_bsa_basis(study_uid, bsa_basis)
-            self._measurement_session.set_recorded_simpson_basis(study_uid, simpson_basis)
-            self._measurement_session.set_recorded_doppler_basis(study_uid, doppler_basis)
-            self._measurement_session.set_recorded_derived_snapshot(study_uid, derived_snapshot)
-        else:
-            # Back-compat: old signal carried only BSA basis
-            self._measurement_session.set_recorded_bsa_basis(study_uid, cast(BsaBasis | None, basis))
-        self._recompute_measurements()
+        return on_record_saved(self, study_uid, basis)
 
     # ── calculators (Э11) ────────────────────────────────────────────────
     def _compute_calculations(

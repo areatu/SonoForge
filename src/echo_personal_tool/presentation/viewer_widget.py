@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
 )
 
 from echo_personal_tool.application.contour_calibration import spacing_for_points as spacing_for_points
-from echo_personal_tool.application.diagnostics import log_boundary_failure
 from echo_personal_tool.application.diagnostics import profiled as _prof
 from echo_personal_tool.application.dicom_io import (
     try_parse_dicom_frame_panels,
@@ -39,9 +38,6 @@ from echo_personal_tool.application.measurement_undo_redo import UndoRedoManager
 from echo_personal_tool.application.user_preferences import (
     UserPreferences,
     resolve_wl_values,
-)
-from echo_personal_tool.domain.calculations.planimeter import (
-    is_planimeter_polygon,
 )
 from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.domain.models.contour import RV_FREE_WALL_CHAMBER
@@ -59,14 +55,6 @@ from echo_personal_tool.domain.services.cine_phase_timeline import (
 )
 from echo_personal_tool.domain.services.contour_edge_snap import (
     EdgeMap,
-)
-from echo_personal_tool.domain.services.contour_geometry import (
-    DEFAULT_NODE_COUNT,
-    MIN_DELTA_NORM,
-    apex_point,
-    apply_gaussian_displacement,
-    resample_open_arc,
-    resample_open_arc_landmarks,
 )
 from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
 from echo_personal_tool.domain.services.mbs_lite_service import (  # noqa: F401  # ISSSONO-keep: historical patch point of the landmark characterization tests
@@ -105,9 +93,6 @@ from echo_personal_tool.presentation.viewer.compare_press import (
     build_stenosis_area_overlay,
     build_stenosis_diameter_overlay,
 )
-from echo_personal_tool.presentation.viewer.compare_recalc import (
-    recalculate_area_pair,
-)
 from echo_personal_tool.presentation.viewer.compare_tools import (
     resolve_frame_panels,
     start_hint,
@@ -124,6 +109,7 @@ from echo_personal_tool.presentation.viewer.contour_click import (
     is_repeat_click,
     undo_last_contour_point,
 )
+from echo_personal_tool.presentation.viewer.contour_drag_apply import apply_rbf_drag_step, finalize_contour_point_drag
 from echo_personal_tool.presentation.viewer.contour_finish import (
     dedupe_closed_polygon,
     finish_closed_contour,
@@ -311,6 +297,7 @@ from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool
 from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
 from echo_personal_tool.presentation.viewer.scene_mouse import handle_scene_mouse_moved
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
+from echo_personal_tool.presentation.viewer.state_sync import apply_viewer_state
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController, show_speckle_result
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport, build_cine_transport, relay_frame_selected
@@ -1336,101 +1323,7 @@ class ViewerWidget(QWidget):
 
     @_prof
     def set_state(self, viewer_state: ViewerState) -> None:
-        if self._syncing_state:
-            self._pending_viewer_state = viewer_state
-            return
-        self._syncing_state = True
-        # Reset overlay cleared flag so measurements can reappear after state changes
-        self._results_overlay_controller.reset_cleared()
-        previous_instance = self._current_state.instance if self._current_state else None
-        previous_frame = self._current_state.current_frame_index if self._current_state else None
-        frame_changed = previous_frame != viewer_state.current_frame_index
-        if previous_instance != viewer_state.instance:
-            # Save WL/DR for the old instance
-            if previous_instance is not None:
-                self.display.remember_instance(previous_instance.sop_instance_uid)
-            self.clear_armed_next()
-            self._clear_linear_caliper()
-            self.dismiss_label_picker()
-            self._clear_calibration_caliper()
-            self._clear_persistent_linear_calipers()
-            self._clear_contours()
-            # Speckle kernels belong to the previous clip: drop them here, at
-            # the swap (state for the new instance arrives with its first
-            # frame), so nothing leaks onto the new cine and the old frame
-            # keeps its graphics until the swap instead of popping early.
-            self.clear_speckle_overlay()
-            if (loop := self.findChild(LoopControls)) is not None:
-                loop.clear()
-            self._stored_linear_measurements = {}
-            self._dist_serial = 1
-            # S2-04: undo/redo belongs to the previous clip — clear on instance change.
-            self.clear_undo_redo()
-            self.doppler.on_instance_changed()
-            # Restore WL/DR for the new instance if cached
-            new_uid = viewer_state.instance.sop_instance_uid if viewer_state.instance else None
-            self.display.restore_instance(new_uid)
-        elif frame_changed:
-            self.dismiss_label_picker()
-            self.doppler.on_frame_changed(previous_frame, viewer_state.current_frame_index)
-        comparison_keys = {("D1", -1), ("D2", -1)}
-        if self._comparison_state.frame_index is not None:
-            comparison_keys = {
-                ("D1", self._comparison_state.frame_index),
-                ("D2", self._comparison_state.frame_index),
-            }
-        preserved = {k: v for k, v in self._stored_linear_measurements.items() if k in comparison_keys}
-        self._stored_linear_measurements = {
-            self._linear_measurement_key(measurement): measurement for measurement in viewer_state.linear_measurements
-        }
-        self._stored_linear_measurements.update(preserved)
-        self._current_state = viewer_state
-        try:
-            current = viewer_state.current_frame_index + 1 if viewer_state.total_frames > 0 else 0
-            self.transport.apply_state(
-                frame_index=viewer_state.current_frame_index,
-                total_frames=viewer_state.total_frames,
-                fps=viewer_state.fps,
-                is_playing=viewer_state.is_playing,
-                decode_in_progress=viewer_state.decode_in_progress,
-                counter_current=current,
-            )
-            self._phase_annotation.set_total_frames(viewer_state.total_frames)
-            self._phase_annotation.set_current_frame(viewer_state.current_frame_index)
-            loop = self.findChild(LoopControls)
-            if loop is not None:
-                loop.set_total_frames(viewer_state.total_frames)
-                loop.set_current_frame(viewer_state.current_frame_index)
-            self._phase_annotation.update_caption(frame=viewer_state.current_frame_index)
-            self._update_timeline_indicator(viewer_state)
-            contours_updated = tuple(self.contour_state.stored) != viewer_state.contours
-            if contours_updated:
-                self.contour_state.stored = list(viewer_state.contours)
-            if frame_changed or contours_updated:
-                self._render_contours_for_current_frame()
-            self._render_persistent_linear_calipers()
-            self._update_linear_caliper_label_preview_from_state()
-            if frame_changed or contours_updated:
-                self._refresh_frame_overlays()
-            self._refresh_speckle_overlay_for_current_frame()
-            self._set_image_smooth(not viewer_state.is_playing)
-            self._set_viewport_update_for_playback(viewer_state.is_playing)
-            if not viewer_state.is_playing:
-                self._refresh_frame_panel_layout()
-                self._refresh_panel_frame_graphics()
-                self.tags_overlay.refresh()
-        finally:
-            self._syncing_state = False
-            # rebuild explicit context + propagate generation to controllers
-            bump = previous_instance is not None and previous_instance != viewer_state.instance
-            try:
-                self._sync_viewer_context(bump_generation=bool(bump))
-            except Exception as exc:  # noqa: BLE001, S110
-                log_boundary_failure(logger, "viewer.context_sync", exc, code="ui", level=logging.DEBUG)
-            pending = self._pending_viewer_state
-            self._pending_viewer_state = None
-            if pending is not None:
-                self.set_state(pending)
+        return apply_viewer_state(self, viewer_state)
 
     def _set_image_smooth(self, enabled: bool) -> None:
         if self._image_smooth == enabled:
@@ -2469,61 +2362,7 @@ class ViewerWidget(QWidget):
         force: bool = False,
     ) -> bool:
         """Return True if displacement was applied."""
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            return False
-        contour = self.contour_state.visible[contour_index]
-
-        if self._drag_session is None or self._drag_session[0] != contour_index:
-            locked_tier = self._resolve_locked_tier(contour_index, grab_index, (x, y))
-            self._start_drag_session(contour_index, x, y, grab_index, locked_tier)
-            return False
-
-        last_x, last_y = self._drag_session[1], self._drag_session[2]
-        session_grab = self._drag_session[3]
-        locked_tier = self._drag_session[4]
-        rounded_cursor = (round(x, 4), round(y, 4))
-        if not force and self._last_drag_apply_pos == rounded_cursor:
-            return False
-        delta = (x - last_x, y - last_y)
-        if not force and math.hypot(delta[0], delta[1]) < MIN_DELTA_NORM:
-            return False
-
-        last_index = len(contour.points) - 1
-        if is_planimeter_polygon(contour):
-            contour.points[session_grab] = (x, y)
-            for idx, point in enumerate(contour.points):
-                self._contour_nodes[contour_index][idx].setData([point[0]], [point[1]])
-            self._refresh_rendered_contour_geometry(contour_index, during_drag=True)
-            self._last_drag_apply_pos = rounded_cursor
-            self._drag_session = (contour_index, x, y, session_grab, locked_tier)
-            self._flush_drag_paint()
-            return True
-
-        if contour.is_open_arc and session_grab in (0, last_index):
-            contour.points[session_grab] = (x, y)
-            self._snap_open_arc_endpoints(contour)
-            for idx, point in enumerate(contour.points):
-                self._contour_nodes[contour_index][idx].setData([point[0]], [point[1]])
-            self._refresh_rendered_contour_geometry(contour_index, during_drag=True)
-            self._last_drag_apply_pos = rounded_cursor
-            self._drag_session = (contour_index, x, y, session_grab, locked_tier)
-            self._flush_drag_paint()
-            return True
-
-        weights = self._locked_drag_weights(contour, session_grab, locked_tier)
-        updated = apply_gaussian_displacement(contour.points, delta, weights)
-        contour.points[:] = updated
-        self._snap_open_arc_endpoints(contour)
-
-        color = self._rbf_highlight_color(contour)
-        for idx, point in enumerate(contour.points):
-            self._contour_nodes[contour_index][idx].setData([point[0]], [point[1]])
-        self._update_contour_node_highlights(contour_index, weights, color=color)
-        self._refresh_rendered_contour_geometry(contour_index, during_drag=True)
-        self._last_drag_apply_pos = rounded_cursor
-        self._drag_session = (contour_index, x, y, session_grab, locked_tier)
-        self._flush_drag_paint()
-        return True
+        return apply_rbf_drag_step(self, contour_index, x, y, grab_index=grab_index, force=force)
 
     def _begin_contour_node_drag(
         self,
@@ -2562,92 +2401,7 @@ class ViewerWidget(QWidget):
         x: float,
         y: float,
     ) -> None:
-        if self._drag_session is None:
-            return
-        if contour_index < 0 or contour_index >= len(self.contour_state.visible):
-            self._cancel_contour_drag()
-            return
-        contour = self.contour_state.visible[contour_index]
-        grab_index = point_index
-        if self._drag_session is not None and self._drag_session[0] == contour_index:
-            grab_index = self._drag_session[3]
-        elif 0 <= point_index < len(contour.points):
-            sx, sy = contour.points[point_index]
-            locked_tier = self._resolve_locked_tier(
-                contour_index,
-                point_index,
-                (x, y),
-            )
-            self._start_drag_session(contour_index, sx, sy, point_index, locked_tier)
-        self._apply_rbf_drag_step(
-            contour_index,
-            x,
-            y,
-            grab_index=grab_index,
-            force=True,
-        )
-        contour = self.contour_state.visible[contour_index]
-        locked_tier = self._drag_session[4] if self._drag_session is not None else 1
-        contour = replace(
-            contour,
-            refine_step=0,
-            refine_locked_indices=(),
-            auto_edited=contour.auto_edited or contour.auto_generated or contour.source != "manual",
-        )
-        if contour.is_open_arc:
-            num_nodes = contour.num_nodes or DEFAULT_NODE_COUNT
-            if contour.mitral_annulus is not None and len(contour.points) >= 2:
-                septal = (float(contour.points[0][0]), float(contour.points[0][1]))
-                lateral = (
-                    float(contour.points[-1][0]),
-                    float(contour.points[-1][1]),
-                )
-                contour = replace(contour, mitral_annulus=(septal, lateral))
-                apex = contour.apex_landmark or apex_point(contour.points, contour.mitral_annulus)
-                resampled = resample_open_arc_landmarks(
-                    contour.points,
-                    septal=septal,
-                    lateral=lateral,
-                    apex=apex,
-                    num_nodes=num_nodes,
-                )
-                contour.points[:] = resampled
-                contour = replace(contour, mitral_annulus=(septal, lateral), apex_landmark=apex)
-            else:
-                resampled = resample_open_arc(contour.points, num_nodes=num_nodes)
-                contour.points[:] = resampled
-            self.contour_state.visible[contour_index] = contour
-            weights = self._locked_drag_weights(contour, grab_index, locked_tier)
-            self._apply_magnetic_snap_to_contour(
-                contour_index,
-                weights,
-                grab_index=grab_index,
-            )
-            for idx, point in enumerate(contour.points):
-                self._contour_nodes[contour_index][idx].setData([point[0]], [point[1]])
-        self._end_drag_overlay(contour_index)
-        self._refresh_rendered_contour_geometry(contour_index)
-        self._refresh_mitral_annulus_line(contour_index)
-        self._clear_contour_node_highlights(contour_index)
-        self._clear_drag_session()
-        self._clear_contour_hover()
-        self.contour_state.upsert(contour)
-        self.contours_changed.emit(self.contours())
-        current_frame = self._contour_frame_index()
-        if contour.is_open_arc and contour.frame_index == current_frame:
-            self._refresh_frame_overlays()
-        elif is_planimeter_polygon(contour) and contour.frame_index == current_frame:
-            state = self._comparison_state
-            state.contour1_area_cm2, state.contour2_area_cm2 = recalculate_area_pair(
-                state.kind,
-                self._stored_linear_measurements,
-                self.contour_state.stored,
-                self._current_state,
-                state.frame_index,
-                self.current_instance_uid() or "",
-            )
-            self._emit_stored_linear_measurements()
-            self._refresh_frame_overlays()
+        return finalize_contour_point_drag(self, contour_index, point_index, x, y)
 
     def _refresh_rendered_contour_geometry(
         self,
