@@ -350,6 +350,7 @@ files = [
     "src/echo_personal_tool/presentation/viewer/ghost_overlay.py",
     "src/echo_personal_tool/presentation/viewer/history.py",
     "src/echo_personal_tool/presentation/viewer/init_contours_calipers.py",
+    "src/echo_personal_tool/presentation/viewer/init_overlays_transport.py",
     "src/echo_personal_tool/presentation/viewer/init_scene.py",
     "src/echo_personal_tool/presentation/viewer/keyboard_dispatch.py",
     "src/echo_personal_tool/presentation/viewer/la_assist.py",

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QCursor, QKeyEvent, QPainter, QPen, QPixmap
+from PySide6.QtGui import QCursor, QKeyEvent, QPen, QPixmap
 
 # Kept importable for the save-image test surface (patch.object(QMessageBox, ...)).
 from PySide6.QtWidgets import (
@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,  # noqa: F401  # ISSSONO-keep
     QSizePolicy,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -58,7 +57,7 @@ from echo_personal_tool.domain.services.mbs_lite_service import (  # noqa: F401 
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
 from echo_personal_tool.presentation.ecg_strip_widget import EcgStripWidget
-from echo_personal_tool.presentation.loop_controls import LoopControls, attach_loop_controls
+from echo_personal_tool.presentation.loop_controls import LoopControls
 from echo_personal_tool.presentation.viewer.armed_next import ArmedNextChain
 from echo_personal_tool.presentation.viewer.armed_next_actions import (
     arm_next_caliper,
@@ -240,6 +239,7 @@ from echo_personal_tool.presentation.viewer.history import (
 )
 from echo_personal_tool.presentation.viewer.image_export import ExportController
 from echo_personal_tool.presentation.viewer.init_contours_calipers import build_viewer_contours_calipers
+from echo_personal_tool.presentation.viewer.init_overlays_transport import build_viewer_overlays_transport
 from echo_personal_tool.presentation.viewer.init_scene import build_viewer_scene
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
 from echo_personal_tool.presentation.viewer.la_assist import (
@@ -307,7 +307,7 @@ from echo_personal_tool.presentation.viewer.overlay_labels import (
     position_overlay_labels,
     position_view_badge,
 )
-from echo_personal_tool.presentation.viewer.overlay_styles import DEFAULT_OVERLAY_STYLE, hint_bar_style
+from echo_personal_tool.presentation.viewer.overlay_styles import hint_bar_style
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool
 from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
@@ -319,9 +319,9 @@ from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_too
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport, build_cine_transport, relay_frame_selected
 from echo_personal_tool.presentation.viewer.transport_state import set_transport_state
 from echo_personal_tool.presentation.viewer.user_preferences import (
-    _results_overlay_style,
-    apply_user_preferences,
+    _results_overlay_style as _results_overlay_style,
 )
+from echo_personal_tool.presentation.viewer.user_preferences import apply_user_preferences
 from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
 from echo_personal_tool.presentation.viewer.viewport_cursor import apply_viewport_cursor
 from echo_personal_tool.presentation.viewer.wheel_navigation import handle_wheel
@@ -500,6 +500,26 @@ class ViewerWidget(QWidget):
     _show_panel_frames: bool
     _panel_frame_items: list[pg.PlotDataItem]
 
+    #: Overlay/transport slots assembled in
+    #: ``viewer.init_overlays_transport.build_viewer_overlays_transport``.
+    _phi_filter: AnonymizationFilter
+    _overlay_label: QLabel
+    _results_overlay_label: ResultsOverlayLabel
+    _view_badge: QWidget | None
+    _positioning_view_badge: bool
+    _viewer_context: ViewerContext
+    _generation: int
+    _viewer_context_generation: int
+    _results_overlay_controller: ResultsOverlayController
+    tags_overlay: TagsOverlayController
+    _magnifier_controller: MagnifierController
+    debug_overlay: DebugOverlayController
+    _all_qh3_controllers: list[QObject]
+    _measurement_label: QLabel
+    display: ViewerDisplay
+    _ecg_strip: EcgStripWidget
+    _hint_bar: QLabel
+
     def __init__(self, parent: QWidget | None = None, *, loop_controls: bool = True) -> None:
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -542,126 +562,7 @@ class ViewerWidget(QWidget):
         self._vessel_measurement_mode = False
         build_viewer_scene(self)
         build_viewer_contours_calipers(self)
-        # Burned-in PHI (name/ID/date) is masked before anything else sees the
-        # frame, so calibration, M-mode and export all work on masked pixels.
-        self._phi_filter = AnonymizationFilter(enabled=True)
-        self._overlay_label = QLabel(self)
-        self._overlay_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self._overlay_label.setStyleSheet(DEFAULT_OVERLAY_STYLE)
-        self._overlay_label.hide()
-
-        self._results_overlay_label = ResultsOverlayLabel(self)
-        self._results_overlay_label.setAccessibleName(tr("a11y.results_overlay"))
-        self._results_overlay_label.setAccessibleDescription(tr("a11y.results_overlay_desc"))
-        self._results_overlay_label.setStyleSheet(_results_overlay_style(20, 0.70))
-        self._results_overlay_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        self._results_overlay_label.position_changed.connect(self.results_overlay_position_changed.emit)
-        self._results_overlay_label.clear_requested.connect(self._on_results_overlay_clear)
-        self._results_overlay_label.reset_position_requested.connect(self._on_results_overlay_reset_position)
-        self._results_overlay_label.pin_toggled.connect(self._on_results_overlay_pin_toggled)
-        self._results_overlay_label.parameter_clicked.connect(self.results_overlay_parameter_clicked.emit)
-        self._results_overlay_label.hide()
-
-        # View-recognition badge lives over the image, not in the system bar:
-        # the label is feedback about the clip on screen, so it belongs to it.
-        self._view_badge: QWidget | None = None
-        self._positioning_view_badge = False
-
-        # ── QH-3 composition pilot (overlay / magnifier / context) ──────────
-        # ViewerWidget stays the Qt facade; logic lives in small owner-scoped
-        # controllers. Overlay widgets remain children of the viewer for Qt
-        # lifetime and geometry, while each controller owns its workflow.
-        self._viewer_context = ViewerContext()
-        self._generation = 0
-        self._viewer_context_generation = 0
-        self._results_overlay_controller = ResultsOverlayController(
-            self._results_overlay_label,
-            lambda: self._graphics.geometry() if hasattr(self, "_graphics") else None,
-            parent=self,
-        )
-        self.tags_overlay = TagsOverlayController(
-            self,
-            lambda: self._graphics.geometry() if hasattr(self, "_graphics") else None,
-            lambda: getattr(self._current_instance_metadata(), "path", None),
-        )
-        self._magnifier_controller = MagnifierController(
-            parent=self,
-            lens_factory=self._create_magnifier_lens,
-            geometry_provider=lambda: self._graphics.geometry() if hasattr(self, "_graphics") else None,
-            cursor_provider=lambda: (
-                self._scene_pos_under_cursor() if hasattr(self, "_scene_pos_under_cursor") else None
-            ),
-        )
-        self.debug_overlay = DebugOverlayController(
-            parent=self,
-            view=self._view,
-            frame_provider=lambda: self._current_frame,
-            state_provider=lambda: self._current_state,
-            graphics_provider=lambda: self._graphics,
-            roi_provider=self._get_last_segment_roi,
-        )
-        # Live owner-scoped controllers share the generation-scoped context (S-02, S-05).
-        self._all_qh3_controllers: list[QObject] = [
-            self._results_overlay_controller,
-            self.tags_overlay,
-            self._magnifier_controller,
-            self.debug_overlay,
-        ]
-
-        attach_loop_controls(self, enabled=loop_controls)
-        self._measurement_label = QLabel(f"{self._current_caliper_label()}: —", self)
-        self._measurement_label.hide()
-
-        self.display = ViewerDisplay(
-            parent=self,
-            frame_provider=lambda: self._current_frame,
-            enabled_provider=lambda: self._window_level_enabled,
-            color_source_provider=lambda: self._color_source_rgb,
-            color_active_provider=lambda: self._color_display_active,
-            image_item=self._image_item,
-            invalidate_edge_map=self._invalidate_edge_map_cache,
-            display_provider=lambda: getattr(self._current_instance_metadata(), "display", None),
-        )
-
-        # The whole transport lives in one widget so the focus view (UI-6) can
-        # hide it and show its floating cine plate instead — without touching
-        # the timeline, the frame cache or any playback state.
-        self._build_cine_transport()
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self._graphics, stretch=1)
-
-        # ECG strip (shown when Doppler is active)
-        self._ecg_strip = EcgStripWidget()
-        self._ecg_strip.hide()
-        layout.addWidget(self._ecg_strip)
-
-        # PR-UI: the tool prompt is drawn inside the viewport's unused black
-        # letterbox (the strip under the aspect-locked image) instead of a
-        # separate row above the timeline. Larger font, black background; the
-        # overlay is transparent to mouse so it never steals viewer input.
-        _viewport = self._graphics.viewport()
-        self._hint_bar = QLabel("", _viewport)
-        self._hint_bar.setObjectName("viewerHintBar")
-        self._hint_bar.setWordWrap(True)
-        self._hint_bar.setStyleSheet(hint_bar_style())
-        self._hint_bar.setFixedHeight(30)
-        self._hint_bar.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self._hint_bar.hide()
-        layout.addWidget(self.transport.bar)
-        self._graphics.setMouseTracking(True)
-        self._graphics.setViewportUpdateMode(
-            QGraphicsView.ViewportUpdateMode.SmartViewportUpdate,
-        )
-
-        self._graphics.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        self._graphics.installEventFilter(self)
-        viewport = self._graphics.viewport()
-        if viewport is not None:
-            viewport.setMouseTracking(True)
-            viewport.installEventFilter(self)
-        self._graphics.setFocusPolicy(Qt.FocusPolicy.WheelFocus)
+        build_viewer_overlays_transport(self, loop_controls=loop_controls)
 
     def _initialize_measurement_state(self) -> None:
         initialize_measurement_state(self)
