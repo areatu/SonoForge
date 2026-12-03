@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-import os
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
@@ -30,9 +29,6 @@ from PySide6.QtWidgets import (
 
 from echo_personal_tool.application.contour_calibration import spacing_for_points as spacing_for_points
 from echo_personal_tool.application.diagnostics import profiled as _prof
-from echo_personal_tool.application.dicom_io import (
-    try_parse_dicom_frame_panels,
-)
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.application.measurement_undo_redo import UndoRedoManager
 from echo_personal_tool.application.user_preferences import (
@@ -56,7 +52,6 @@ from echo_personal_tool.domain.services.cine_phase_timeline import (
 from echo_personal_tool.domain.services.contour_edge_snap import (
     EdgeMap,
 )
-from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
 from echo_personal_tool.domain.services.mbs_lite_service import (  # noqa: F401  # ISSSONO-keep: historical patch point of the landmark characterization tests
     fit_contour_from_landmarks,
 )
@@ -206,8 +201,22 @@ from echo_personal_tool.presentation.viewer.drawing_preview import (
 from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardial_contours
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
 from echo_personal_tool.presentation.viewer.frame_display import show_frame, show_frame_fast
+
+# The calibration overlay keys are defined next to the overlay model; they are
+# re-exported here for the historical test import.
+from echo_personal_tool.presentation.viewer.frame_overlay import (
+    CALIBRATION_PROMPT_OVERLAY_KEY as CALIBRATION_PROMPT_OVERLAY_KEY,
+)
+from echo_personal_tool.presentation.viewer.frame_overlay import (
+    CALIBRATION_SUCCESS_OVERLAY_KEY as CALIBRATION_SUCCESS_OVERLAY_KEY,
+)
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.frame_overlays import refresh_frame_overlays
+from echo_personal_tool.presentation.viewer.frame_panels import (
+    clear_panel_frame_graphics,
+    refresh_frame_panel_layout,
+    refresh_panel_frame_graphics,
+)
 from echo_personal_tool.presentation.viewer.ghost_overlay import (
     cycle_neighbor_ghost,
     get_fusion_result,
@@ -298,6 +307,7 @@ from echo_personal_tool.presentation.viewer.overlay_labels import (
     position_overlay_labels,
     position_view_badge,
 )
+from echo_personal_tool.presentation.viewer.overlay_styles import DEFAULT_OVERLAY_STYLE, hint_bar_style
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool
 from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
@@ -317,7 +327,6 @@ from echo_personal_tool.presentation.viewer.viewport_cursor import apply_viewpor
 from echo_personal_tool.presentation.viewer.wheel_navigation import handle_wheel
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
-from echo_personal_tool.resources.bundled_fonts import FONT_FAMILY_MONO
 
 if TYPE_CHECKING:
     from echo_personal_tool.domain.models.speckle import StrainResult
@@ -327,69 +336,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Localization keys of the calibration overlay notices.  The canonical
-#: definition lives in ``viewer.frame_overlay`` (next to the overlay model);
-#: the assignments stay here for the historical test import.
-CALIBRATION_PROMPT_OVERLAY_KEY = "viewer.calibration.calibration_prompt"
-CALIBRATION_SUCCESS_OVERLAY_KEY = "viewer.calibration.auto_ok"
 
-#: Points removed per freehand rollback (Backspace / right-click).
-
-#: Freehand-trace prompt per chamber; the atrial prompt is the fallback.
-
-
-def _hint_bar_style() -> str:
-    """Tool-hint overlay style: readable on the viewer's black letterbox."""
-    return (
-        "QLabel#viewerHintBar {"
-        " background: #000000; color: #eaeaea;"
-        " padding: 4px 12px; font-size: 15px; font-weight: 600;"
-        " border: none; }"
-    )
-
-
-_CALIBRATION_OVERLAY_STYLE = (
-    "background-color: rgba(0, 0, 0, 210);"
-    " color: #ffffff;"
-    " padding: 20px 36px;"
-    " font-size: 22px; font-weight: bold;"
-    " border: 2px solid #ffb300;"
-    " border-radius: 8px;"
-)
-_CALIBRATION_SUCCESS_STYLE = (
-    "background-color: rgba(0, 0, 0, 210);"
-    " color: #00b4d8;"
-    " padding: 20px 36px;"
-    " font-size: 22px; font-weight: bold;"
-    " border: 2px solid #00b4d8;"
-    " border-radius: 8px;"
-)
-_RESULTS_OVERLAY_STYLE = (
-    "background-color: rgba(8, 16, 28, 215);"
-    " color: #e8eef4;"
-    " padding: 11px 18px;"
-    f" font-family: '{FONT_FAMILY_MONO}', monospace;"
-    " border: 2px solid #3d7cb8;"
-    " border-radius: 5px;"
-)
-
-
-_DEFAULT_OVERLAY_STYLE = (
-    "background-color: rgba(0, 0, 0, 180); color: #f5f5f5; padding: 8px; font-size: 12px; border: 1px solid #4caf50;"
-)
-# ── Contour point placement / "finish" gesture ───────────────────────
-# Qt flags a double-click by time alone, ignoring distance; a fast second point
-# used to close the contour. The gesture is recognised here with its own spatial
-# condition, so a click that is not a deliberate finish still adds a point.
-#: A polygon needs at least this many points before any gesture can close it.
-#: Clicks closer than this (image px) to the previous point are ignored, so a
-#: trembling hand cannot create zero-length edges that break the area math.
-
-_FREEZE_DIAG = os.environ.get("ECHO_FREEZE_DIAG", "0") == "1"
-_diag_log = logging.getLogger("echo_freeze_diag") if _FREEZE_DIAG else None
-
-
-#: Prefix of the generic distance caliper labels (Dist1, Dist2, …).
 class ViewerWidget(QWidget):
     """Display a frame with playback controls and window/level sliders."""
 
@@ -600,7 +547,7 @@ class ViewerWidget(QWidget):
         self._phi_filter = AnonymizationFilter(enabled=True)
         self._overlay_label = QLabel(self)
         self._overlay_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self._overlay_label.setStyleSheet(_DEFAULT_OVERLAY_STYLE)
+        self._overlay_label.setStyleSheet(DEFAULT_OVERLAY_STYLE)
         self._overlay_label.hide()
 
         self._results_overlay_label = ResultsOverlayLabel(self)
@@ -698,7 +645,7 @@ class ViewerWidget(QWidget):
         self._hint_bar = QLabel("", _viewport)
         self._hint_bar.setObjectName("viewerHintBar")
         self._hint_bar.setWordWrap(True)
-        self._hint_bar.setStyleSheet(_hint_bar_style())
+        self._hint_bar.setStyleSheet(hint_bar_style())
         self._hint_bar.setFixedHeight(30)
         self._hint_bar.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._hint_bar.hide()
@@ -952,28 +899,10 @@ class ViewerWidget(QWidget):
         self.display.update_levels()
 
     def _clear_panel_frame_graphics(self) -> None:
-        for item in self._panel_frame_items:
-            self._view.removeItem(item)
-        self._panel_frame_items.clear()
+        clear_panel_frame_graphics(self)
 
     def _refresh_panel_frame_graphics(self) -> None:
-        self._clear_panel_frame_graphics()
-        if not self._show_panel_frames:
-            return
-        layout = self._resolve_frame_panels()
-        if layout is None:
-            return
-        for panel in layout.panels:
-            bounds = panel.bounds
-            pen = pg.mkPen(dark_theme.get_theme_tokens()["overlay.point"], width=1)
-            item = pg.PlotDataItem(pen=pen)
-            item.setZValue(12)
-            item.setData(
-                [bounds.x0, bounds.x1, bounds.x1, bounds.x0, bounds.x0],
-                [bounds.y0, bounds.y0, bounds.y1, bounds.y1, bounds.y0],
-            )
-            self._view.addItem(item)
-            self._panel_frame_items.append(item)
+        refresh_panel_frame_graphics(self)
 
     def _current_instance_metadata(self) -> Any:
         return self._current_state.instance if self._current_state is not None else None
@@ -1388,7 +1317,7 @@ class ViewerWidget(QWidget):
         bar = getattr(self, "_hint_bar", None)
         if bar is None:
             return
-        bar.setStyleSheet(_hint_bar_style())
+        bar.setStyleSheet(hint_bar_style())
         self._position_hint_bar()
 
     def set_vessel_measurement_mode(self, enabled: bool) -> None:
@@ -1485,19 +1414,7 @@ class ViewerWidget(QWidget):
         # recalculate_from_frames on every mouse-move. Only emit on drag end.
 
     def _refresh_frame_panel_layout(self) -> None:
-        self._frame_panel_layout = None
-        self._frame_panels_from_dicom = False
-        if self._current_frame is None:
-            return
-        instance = self._current_state.instance if self._current_state else None
-        if instance is not None and instance.media_format == "dicom" and instance.path is not None:
-            self._frame_panel_layout = try_parse_dicom_frame_panels(instance.path)
-            self._frame_panels_from_dicom = self._frame_panel_layout is not None
-        if self._frame_panel_layout is None:
-            gray = self._current_frame
-            if gray.ndim == 3:
-                gray = np.mean(gray, axis=2)
-            self._frame_panel_layout = detect_panels_heuristic(gray)
+        refresh_frame_panel_layout(self)
 
     def _resolve_frame_panels(self) -> FramePanelLayout | None:
         """Vendor panel geometry with the user's spectral zone applied.
