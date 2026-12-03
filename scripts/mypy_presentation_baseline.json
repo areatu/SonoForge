@@ -3,7 +3,7 @@
   "origin_issue": 476,
   "python_version": "3.11",
   "total_files": 69,
-  "total_errors": 694,
+  "total_errors": 688,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
       "no-untyped-def": 7,
@@ -88,13 +88,13 @@
       "override": 4
     },
     "src/echo_personal_tool/presentation/orthanc_study_dialog.py": {
-      "arg-type": 7,
-      "attr-defined": 2,
+      "arg-type": 6,
+      "attr-defined": 1,
       "has-type": 15,
       "misc": 1,
-      "no-any-return": 3,
+      "no-any-return": 2,
       "no-untyped-def": 9,
-      "union-attr": 24
+      "union-attr": 21
     },
     "src/echo_personal_tool/presentation/prepared_anatomy_draw.py": {
       "arg-type": 1,
