@@ -8,10 +8,6 @@
       "lines": 3341,
       "methods": 163
     },
-    "presentation/doppler_overlay.py::DopplerOverlayTools": {
-      "lines": 1626,
-      "methods": 121
-    },
     "presentation/main_window.py::MainWindow": {
       "lines": 4251,
       "methods": 417
