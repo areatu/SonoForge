@@ -1657,6 +1657,27 @@ class UserPreferencesDialog(QDialog):
         if path:
             self._refs_dir.setText(path)
 
+    def detach_button_feedback(self) -> None:
+        """Stop feedback animations and strip every child graphics effect.
+
+        Idempotent.  Runs on accept (before the stylesheet swap of
+        ``on_apply``) and on every :meth:`done` — «Готово», «Закрыть», Esc
+        and the title-bar cross alike — so no ``QGraphicsOpacityEffect`` or
+        live ButtonFeedback event filter survives into the dialog's
+        ``close``/``deleteLater`` teardown, where Qt still delivers
+        Hide/Leave events to the dying buttons (a native crash path).
+        """
+        for w in self.findChildren(QWidget):
+            feedback = getattr(w, "_button_feedback", None)
+            if feedback is not None and hasattr(feedback, "detach_effect"):
+                feedback.detach_effect()
+            elif w.graphicsEffect() is not None:
+                w.setGraphicsEffect(None)
+
+    def done(self, result: int) -> None:  # Qt virtual
+        self.detach_button_feedback()
+        super().done(result)
+
     def _on_accept(self) -> None:
         error = self._shortcut_settings.validation_error()
         if error:
@@ -1674,18 +1695,10 @@ class UserPreferencesDialog(QDialog):
         status = save_server_settings(self._server_form.settings())
         warn_if_password_not_saved(self, status)
         # Strip QGraphicsOpacityEffect overlays (ButtonFeedback) on every
-        # accept, not only when an apply callback swaps the app stylesheet.
-        # A live effect + setStyleSheet is a documented SIGSEGV path on
-        # native platforms (dark_theme.py), and a live effect survives into
-        # dialog teardown (close/deleteLater) the same way.  Stop running
-        # feedback animations first so post-click ticks do not touch a
-        # deleted C++ QGraphicsOpacityEffect.
-        for w in self.findChildren(QWidget):
-            feedback = getattr(w, "_button_feedback", None)
-            if feedback is not None and hasattr(feedback, "detach_effect"):
-                feedback.detach_effect()
-            elif w.graphicsEffect() is not None:
-                w.setGraphicsEffect(None)
+        # accept, not only when an apply callback swaps the app stylesheet:
+        # a live effect + setStyleSheet is a documented SIGSEGV path on
+        # native platforms (dark_theme.py).
+        self.detach_button_feedback()
         if self._on_apply is not None:
             self._on_apply(preferences)
         if scale_changed:

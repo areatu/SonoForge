@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from echo_personal_tool.application import app_controller as ac
+from echo_personal_tool.application.controller import temporal_fusion_outcomes as fusion_outcomes
 from echo_personal_tool.domain.models import Contour
 from tests.unit.test_auto_segment_controller import _FakeSignal, _prepared_controller
 
@@ -89,14 +89,14 @@ def _mask(*, seed: int = 0) -> np.ndarray:
 def _capture_tickets(monkeypatch) -> list:
     """Record every FusionTicket the controller opens, in order."""
     tickets: list = []
-    real_begin = ac.begin_fusion_run
+    real_begin = fusion_outcomes.begin_fusion_run
 
     def spy(controller_, **kwargs):
         ticket = real_begin(controller_, **kwargs)
         tickets.append(ticket)
         return ticket
 
-    monkeypatch.setattr(ac, "begin_fusion_run", spy)
+    monkeypatch.setattr(fusion_outcomes, "begin_fusion_run", spy)
     return tickets
 
 

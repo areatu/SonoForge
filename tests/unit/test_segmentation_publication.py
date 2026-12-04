@@ -168,7 +168,8 @@ def test_current_real_result_remains_ai_draft(prepared, monkeypatch):
     monkeypatch.setattr(controller, "_should_auto_refine_after_segment", lambda: False)
     monkeypatch.setattr(controller, "_resolve_temporal_fusion_config", lambda: None)
     monkeypatch.setattr(
-        "echo_personal_tool.application.app_controller.explain_lv_auto_reject_reason", lambda *args: None
+        "echo_personal_tool.application.controller.lv_segment_outcomes.explain_lv_auto_reject_reason",
+        lambda *args: None,
     )
     controller.request_auto_segment()
     worker = pool.started[-1]

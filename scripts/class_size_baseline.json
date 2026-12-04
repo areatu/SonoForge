@@ -5,7 +5,7 @@
   "module_limit": 2000,
   "classes": {
     "application/app_controller.py::AppController": {
-      "lines": 3341,
+      "lines": 2707,
       "methods": 163
     },
     "presentation/main_window.py::MainWindow": {
@@ -18,7 +18,7 @@
     }
   },
   "modules": {
-    "application/app_controller.py": 3575,
+    "application/app_controller.py": 2954,
     "presentation/main_window.py": 4528,
     "presentation/viewer_widget.py": 2594
   },
