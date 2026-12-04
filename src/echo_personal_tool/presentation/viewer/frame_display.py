@@ -6,6 +6,8 @@ pool keys by instance UID so a series keeps its mode), applies the PHI mask
 and optional despeckle, picks levels (W/L when enabled, else data min/max),
 lays out the panel geometry and refreshes everything that depends on the
 frame identity (edge-map cache, M-mode column, debug overlay, zoom mode).
+After a burst of fast-path frames, :func:`refresh_after_scroll` restores the
+view range, levels and panel layout without reprocessing the pixels.
 """
 
 from __future__ import annotations
@@ -160,3 +162,22 @@ def show_frame_fast(v: Any, pixels: np.ndarray) -> None:
         col = extract_mmode_column(v._current_frame, start_img, end_img, num_samples=256)
         frame_idx = v._current_state.current_frame_index if v._current_state else 0
         v.mmode_column_ready.emit(col, frame_idx)
+
+
+def refresh_after_scroll(v: Any) -> None:
+    """Restore layout/overlays after a fast scroll without reprocessing pixels.
+
+    A zoomed-in view (custom factor or 100 %/200 %) keeps its range; otherwise
+    the whole frame is fitted again.  Levels, panel layout, the Doppler axis
+    and the edge-map cache follow the frame that is now on screen.
+    """
+    if v._current_frame is None:
+        return
+    height, width = v._current_frame.shape[:2]
+    if not v.zoom.preserve_range:
+        v._view.setRange(xRange=(0, width), yRange=(0, height), padding=0)
+    if v._window_level_enabled:
+        v.display.update_levels()
+    v._refresh_frame_panel_layout()
+    v.doppler.configure_axis_for_frame()
+    v._invalidate_edge_map_cache()

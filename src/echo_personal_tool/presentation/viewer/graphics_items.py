@@ -26,6 +26,10 @@ from echo_personal_tool.application.preferences_contract import DEFAULT_RESULTS_
 from echo_personal_tool.domain.models import Contour
 from echo_personal_tool.presentation import dark_theme
 
+# The comparison-tool state is a plain dataclass owned by ``viewer.compare_tools``;
+# re-exported here for the historical import path.
+from echo_personal_tool.presentation.viewer.compare_tools import _ComparisonState as _ComparisonState
+
 
 class ContourViewBox(pg.ViewBox):
     """ViewBox: clicks for tools; wheel steps frames; no pan/zoom drag."""
@@ -620,48 +624,6 @@ class ResultsOverlayLabel(QLabel):
             self._pinned = not self._pinned
             self.pin_toggled.emit(self._pinned)
         event.accept()
-
-
-@dataclass
-class _ComparisonState:
-    kind: str = ""  # "diameter", "area", "stenosis_diameter", "ar_jet_diameter", "ar_jet_area"…
-    segment1_start: tuple[float, float] | None = None
-    segment1_end: tuple[float, float] | None = None
-    segment1_mm: float | None = None
-    segment2_start: tuple[float, float] | None = None
-    segment2_end: tuple[float, float] | None = None
-    segment2_mm: float | None = None
-    contour1_points: list[tuple[float, float]] | None = None
-    contour1_area_cm2: float | None = None
-    contour2_points: list[tuple[float, float]] | None = None
-    contour2_area_cm2: float | None = None
-    frame_index: int | None = None
-
-    @property
-    def first_segment_done(self) -> bool:
-        return self.segment1_end is not None and self.segment1_mm is not None
-
-    @property
-    def first_contour_done(self) -> bool:
-        return self.contour1_points is not None and self.contour1_area_cm2 is not None
-
-    @property
-    def is_active(self) -> bool:
-        return self.kind != ""
-
-    def reset(self) -> None:
-        self.kind = ""
-        self.segment1_start = None
-        self.segment1_end = None
-        self.segment1_mm = None
-        self.segment2_start = None
-        self.segment2_end = None
-        self.segment2_mm = None
-        self.contour1_points = None
-        self.contour1_area_cm2 = None
-        self.contour2_points = None
-        self.contour2_area_cm2 = None
-        self.frame_index = None
 
 
 class _LoupeKeyRelay(QObject):

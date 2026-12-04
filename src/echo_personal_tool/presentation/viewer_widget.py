@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-import os
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
@@ -13,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QCursor, QKeyEvent, QPainter, QPixmap
+from PySide6.QtGui import QCursor, QKeyEvent, QPen, QPixmap
 
 # Kept importable for the save-image test surface (patch.object(QMessageBox, ...)).
 from PySide6.QtWidgets import (
@@ -24,15 +23,11 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,  # noqa: F401  # ISSSONO-keep
     QSizePolicy,
-    QVBoxLayout,
     QWidget,
 )
 
 from echo_personal_tool.application.contour_calibration import spacing_for_points as spacing_for_points
 from echo_personal_tool.application.diagnostics import profiled as _prof
-from echo_personal_tool.application.dicom_io import (
-    try_parse_dicom_frame_panels,
-)
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.application.measurement_undo_redo import UndoRedoManager
 from echo_personal_tool.application.user_preferences import (
@@ -56,14 +51,13 @@ from echo_personal_tool.domain.services.cine_phase_timeline import (
 from echo_personal_tool.domain.services.contour_edge_snap import (
     EdgeMap,
 )
-from echo_personal_tool.domain.services.frame_panel_parser import detect_panels_heuristic
 from echo_personal_tool.domain.services.mbs_lite_service import (  # noqa: F401  # ISSSONO-keep: historical patch point of the landmark characterization tests
     fit_contour_from_landmarks,
 )
 from echo_personal_tool.presentation import dark_theme, ecg_strip_loader
 from echo_personal_tool.presentation.anonymization_filter import AnonymizationFilter
 from echo_personal_tool.presentation.ecg_strip_widget import EcgStripWidget
-from echo_personal_tool.presentation.loop_controls import LoopControls, attach_loop_controls
+from echo_personal_tool.presentation.loop_controls import LoopControls
 from echo_personal_tool.presentation.viewer.armed_next import ArmedNextChain
 from echo_personal_tool.presentation.viewer.armed_next_actions import (
     arm_next_caliper,
@@ -86,6 +80,13 @@ from echo_personal_tool.presentation.viewer.caliper_drag import (
     update_results_overlay_for_caliper_drag,
 )
 from echo_personal_tool.presentation.viewer.caliper_pens import refresh_caliper_line_pens
+from echo_personal_tool.presentation.viewer.compare_activation import (
+    activate_generic_dist_caliper,
+    start_area_compare,
+    start_diameter_compare,
+    start_vessel_stenosis_area,
+    start_vessel_stenosis_diameter,
+)
 from echo_personal_tool.presentation.viewer.compare_press import (
     ComparisonPressController,
     build_comparison_d_overlay,
@@ -93,10 +94,7 @@ from echo_personal_tool.presentation.viewer.compare_press import (
     build_stenosis_area_overlay,
     build_stenosis_diameter_overlay,
 )
-from echo_personal_tool.presentation.viewer.compare_tools import (
-    resolve_frame_panels,
-    start_hint,
-)
+from echo_personal_tool.presentation.viewer.compare_tools import resolve_frame_panels
 from echo_personal_tool.presentation.viewer.context import (
     ViewerContext,
     sync_viewer_context,
@@ -201,9 +199,23 @@ from echo_personal_tool.presentation.viewer.drawing_preview import (
 )
 from echo_personal_tool.presentation.viewer.epicardial import ensure_lv_epicardial_contours
 from echo_personal_tool.presentation.viewer.event_dispatch import dispatch_graphics_event
-from echo_personal_tool.presentation.viewer.frame_display import show_frame, show_frame_fast
+from echo_personal_tool.presentation.viewer.frame_display import refresh_after_scroll, show_frame, show_frame_fast
+
+# The calibration overlay keys are defined next to the overlay model; they are
+# re-exported here for the historical test import.
+from echo_personal_tool.presentation.viewer.frame_overlay import (
+    CALIBRATION_PROMPT_OVERLAY_KEY as CALIBRATION_PROMPT_OVERLAY_KEY,
+)
+from echo_personal_tool.presentation.viewer.frame_overlay import (
+    CALIBRATION_SUCCESS_OVERLAY_KEY as CALIBRATION_SUCCESS_OVERLAY_KEY,
+)
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.frame_overlays import refresh_frame_overlays
+from echo_personal_tool.presentation.viewer.frame_panels import (
+    clear_panel_frame_graphics,
+    refresh_frame_panel_layout,
+    refresh_panel_frame_graphics,
+)
 from echo_personal_tool.presentation.viewer.ghost_overlay import (
     cycle_neighbor_ghost,
     get_fusion_result,
@@ -217,6 +229,7 @@ from echo_personal_tool.presentation.viewer.graphics_items import (
     _ContourNodeItem,
     _LoupeKeyRelay,
 )
+from echo_personal_tool.presentation.viewer.hint_bar import position_hint_bar, refresh_hint_theme, show_hint
 from echo_personal_tool.presentation.viewer.history import (
     delete_contour_for_current_phase,
     emit_stored_linear_measurements,
@@ -226,6 +239,9 @@ from echo_personal_tool.presentation.viewer.history import (
     undo,
 )
 from echo_personal_tool.presentation.viewer.image_export import ExportController
+from echo_personal_tool.presentation.viewer.init_contours_calipers import build_viewer_contours_calipers
+from echo_personal_tool.presentation.viewer.init_overlays_transport import build_viewer_overlays_transport
+from echo_personal_tool.presentation.viewer.init_scene import build_viewer_scene
 from echo_personal_tool.presentation.viewer.keyboard_dispatch import KeyboardDispatcher
 from echo_personal_tool.presentation.viewer.la_assist import (
     discard_pending_ai_contour,
@@ -303,87 +319,24 @@ from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_too
 from echo_personal_tool.presentation.viewer.transport import ViewerTransport, build_cine_transport, relay_frame_selected
 from echo_personal_tool.presentation.viewer.transport_state import set_transport_state
 from echo_personal_tool.presentation.viewer.user_preferences import (
-    _results_overlay_style,
-    apply_user_preferences,
+    _results_overlay_style as _results_overlay_style,
 )
+from echo_personal_tool.presentation.viewer.user_preferences import apply_user_preferences
 from echo_personal_tool.presentation.viewer.vessel_tools import VesselToolsController
 from echo_personal_tool.presentation.viewer.viewport_cursor import apply_viewport_cursor
 from echo_personal_tool.presentation.viewer.wheel_navigation import handle_wheel
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 from echo_personal_tool.presentation.viewer_contract import ViewerContract
-from echo_personal_tool.resources.bundled_fonts import FONT_FAMILY_MONO
 
 if TYPE_CHECKING:
     from echo_personal_tool.domain.models.speckle import StrainResult
+    from echo_personal_tool.presentation.speckle_overlay import SpeckleOverlay
+    from echo_personal_tool.presentation.ste_sensitivity_overlay import SteSensitivityOverlay
+    from echo_personal_tool.presentation.vessel_sensitivity_overlay import VesselSensitivityOverlay
 
 logger = logging.getLogger(__name__)
 
-#: Localization keys of the calibration overlay notices.  The canonical
-#: definition lives in ``viewer.frame_overlay`` (next to the overlay model);
-#: the assignments stay here for the historical test import.
-CALIBRATION_PROMPT_OVERLAY_KEY = "viewer.calibration.calibration_prompt"
-CALIBRATION_SUCCESS_OVERLAY_KEY = "viewer.calibration.auto_ok"
 
-#: Points removed per freehand rollback (Backspace / right-click).
-
-#: Freehand-trace prompt per chamber; the atrial prompt is the fallback.
-
-
-def _hint_bar_style() -> str:
-    """Tool-hint overlay style: readable on the viewer's black letterbox."""
-    return (
-        "QLabel#viewerHintBar {"
-        " background: #000000; color: #eaeaea;"
-        " padding: 4px 12px; font-size: 15px; font-weight: 600;"
-        " border: none; }"
-    )
-
-
-_CALIBRATION_OVERLAY_STYLE = (
-    "background-color: rgba(0, 0, 0, 210);"
-    " color: #ffffff;"
-    " padding: 20px 36px;"
-    " font-size: 22px; font-weight: bold;"
-    " border: 2px solid #ffb300;"
-    " border-radius: 8px;"
-)
-_CALIBRATION_SUCCESS_STYLE = (
-    "background-color: rgba(0, 0, 0, 210);"
-    " color: #00b4d8;"
-    " padding: 20px 36px;"
-    " font-size: 22px; font-weight: bold;"
-    " border: 2px solid #00b4d8;"
-    " border-radius: 8px;"
-)
-_RESULTS_OVERLAY_STYLE = (
-    "background-color: rgba(8, 16, 28, 215);"
-    " color: #e8eef4;"
-    " padding: 11px 18px;"
-    f" font-family: '{FONT_FAMILY_MONO}', monospace;"
-    " border: 2px solid #3d7cb8;"
-    " border-radius: 5px;"
-)
-
-
-_DEFAULT_OVERLAY_STYLE = (
-    "background-color: rgba(0, 0, 0, 180); color: #f5f5f5; padding: 8px; font-size: 12px; border: 1px solid #4caf50;"
-)
-_MAGNETIC_SNAP_WEIGHT_THRESHOLD = 0.15
-_MAGNETIC_RELEASE_STRENGTH = 0.9
-_MAGNETIC_RELEASE_MAX_RADIAL_PX = 15.0
-# ── Contour point placement / "finish" gesture ───────────────────────
-# Qt flags a double-click by time alone, ignoring distance; a fast second point
-# used to close the contour. The gesture is recognised here with its own spatial
-# condition, so a click that is not a deliberate finish still adds a point.
-#: A polygon needs at least this many points before any gesture can close it.
-#: Clicks closer than this (image px) to the previous point are ignored, so a
-#: trembling hand cannot create zero-length edges that break the area math.
-
-_FREEZE_DIAG = os.environ.get("ECHO_FREEZE_DIAG", "0") == "1"
-_diag_log = logging.getLogger("echo_freeze_diag") if _FREEZE_DIAG else None
-
-
-#: Prefix of the generic distance caliper labels (Dist1, Dist2, …).
 class ViewerWidget(QWidget):
     """Display a frame with playback controls and window/level sliders."""
 
@@ -478,309 +431,138 @@ class ViewerWidget(QWidget):
     _caliper_drag_persistent_items: list | None
     _selected_caliper_key: tuple[str, int] | None
 
+    #: Scene slots assembled in ``viewer.init_scene.build_viewer_scene``.
+    _graphics: pg.GraphicsLayoutWidget
+    _view: ContourViewBox
+    _image_item: pg.ImageItem
+    doppler: DopplerController
+    mmode: MModeController
+    _speckle_overlay: SpeckleOverlay
+    _ste_overlay_controller: SteOverlayController
+    _ste_sensitivity: SteSensitivityOverlay
+    _vessel_sensitivity: VesselSensitivityOverlay
+    _vessel_direction: str | None
+    _vessel_site_label: str
+    _vessel_current_preset: str
+    _crosshair_h_item: pg.PlotDataItem | None
+    _crosshair_v_item: pg.PlotDataItem | None
+    _last_view_cursor_xy: tuple[float, float] | None
+    _vertical_caliper_labels: set[str]
+    _horizontal_time_caliper_labels: frozenset[str]
+    _pixel_pool: PixelPool
+    _current_state: ViewerState | None
+    _linear_caliper_line_item: pg.PlotDataItem | None
+    _linear_caliper_marker_item: pg.ScatterPlotItem | None
+    _calibration_line_item: pg.PlotDataItem | None
+    _calibration_marker_item: pg.ScatterPlotItem | None
+    _calibration_h_guide_start_item: pg.PlotDataItem | None
+    _calibration_h_guide_end_item: pg.PlotDataItem | None
+    _depth_tick_y_positions: list[float]
+    _calibration_tick_snap_enabled: bool
+    _calibration_tick_snap_radius_px: float
+
+    #: Contour/caliper slots assembled in
+    #: ``viewer.init_contours_calipers.build_viewer_contours_calipers``.
+    contour_state: ViewerContours
+    _contour_items: list[pg.PlotDataItem]
+    _contour_nodes: list[list[_ContourNodeItem]]
+    radial_controller: Any
+    _contour_pen_manual: QPen
+    _contour_pen_ai: QPen
+    _contour_pen_ai_pending: QPen
+    _contour_pen_model: QPen
+    _contour_pen_ma: QPen
+    _contour_pen_ghost_center: QPen
+    _contour_pen_ghost_neighbor: QPen
+    _contour_pen_simpson: QPen
+    _ghost_neighbor_index: int
+    _ghost_items: list[pg.PlotDataItem]
+    _contour_ma_items: list[pg.PlotDataItem | None]
+    _contour_simpson_items: list[pg.PlotDataItem]
+    _frame_overlay_model: FrameOverlayModel
+    _pending_viewer_state: ViewerState | None
+    label_picker_owner: ViewerLabelPicker
+    _armed_next_chain: ArmedNextChain
+    _syncing_state: bool
+    zoom: ViewerZoom
+    _is_color_frame: bool
+    _window_level_enabled: bool
+    _drag_session: tuple[int, float, float, int, int] | None
+    _zone_drag_active: bool
+    _drag_overlay_contour_index: int | None
+    _last_drag_apply_pos: tuple[float, float] | None
+    _caliper_line_width: float
+    _magnetic_snap_weight_threshold: float
+    _magnetic_snap_release_strength: float
+    _magnetic_snap_release_max_radial_px: float
+    _show_crosshair: bool
+    _loupe_key_relay: _LoupeKeyRelay | None
+    _show_panel_frames: bool
+    _panel_frame_items: list[pg.PlotDataItem]
+
+    #: Overlay/transport slots assembled in
+    #: ``viewer.init_overlays_transport.build_viewer_overlays_transport``.
+    _phi_filter: AnonymizationFilter
+    _overlay_label: QLabel
+    _results_overlay_label: ResultsOverlayLabel
+    _view_badge: QWidget | None
+    _positioning_view_badge: bool
+    _viewer_context: ViewerContext
+    _generation: int
+    _viewer_context_generation: int
+    _results_overlay_controller: ResultsOverlayController
+    tags_overlay: TagsOverlayController
+    _magnifier_controller: MagnifierController
+    debug_overlay: DebugOverlayController
+    _all_qh3_controllers: list[QObject]
+    _measurement_label: QLabel
+    display: ViewerDisplay
+    _ecg_strip: EcgStripWidget
+    _hint_bar: QLabel
+
     def __init__(self, parent: QWidget | None = None, *, loop_controls: bool = True) -> None:
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self._graphics = pg.GraphicsLayoutWidget()
-        self._graphics.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self._view = ContourViewBox(lockAspect=True, invertY=True)
-        self._graphics.ci.addItem(self._view)
-        self._view.set_viewer_widget(self)
-        scene = self._view.scene()
-        if scene is not None:
-            scene.sigMouseMoved.connect(self._on_scene_mouse_moved)
-        self._image_item = pg.ImageItem(axisOrder="row-major")
-        self._image_item.setAutoDownsample(False)
-        self._image_item.setOpts(smooth=True)
+        # The widget's own mutable tool state: flags the facade methods below
+        # reassign.  Widgets, controllers and graphics slots are assembled by
+        # the phase builders and declared as slot annotations on the class.
         self._image_smooth = True
-        self._view.addItem(self._image_item)
-        # Spectral Doppler calibration, mode, auto-detect and overlay tools
-        # (issue 420): owned by DopplerController; widget re-emits its signals.
-        self.doppler = DopplerController(self._build_doppler_port(), eager_overlay=True, parent=self)
-        self.doppler.markers_changed.connect(self.doppler_markers_changed)
-        self.doppler.calibration_changed.connect(self.doppler_calibration_changed)
-        self.doppler.spectral_calibration_completed.connect(self.spectral_calibration_completed)
-        self.doppler.frame_changing.connect(self.doppler_frame_changing)
-        self.doppler.frame_changed.connect(self.doppler_frame_changed)
-        from echo_personal_tool.presentation.speckle_overlay import SpeckleOverlay
-
-        self._speckle_overlay = SpeckleOverlay(self._view, self)
-        self._speckle_overlay.hide()
         self._speckle_result = None
-        #: STE overlay decisions and re-smoothing math (``viewer.ste_overlay``).
-        self._ste_overlay_controller = SteOverlayController(
-            sink=self._speckle_overlay,
-            frame_provider=self._current_frame_index,
-            tr_func=tr,
-        )
-
-        from echo_personal_tool.presentation.ste_sensitivity_overlay import SteSensitivityOverlay
-
-        self._ste_sensitivity = SteSensitivityOverlay(self)
-        self._ste_sensitivity.smoothness_changed.connect(self._on_ste_smoothness_changed)
-
-        from echo_personal_tool.presentation.vessel_sensitivity_overlay import (
-            VesselSensitivityOverlay,
-        )
-
-        self._vessel_sensitivity = VesselSensitivityOverlay(self)
-        self._vessel_sensitivity.preset_changed.connect(self._on_vessel_preset_changed)
-        self._vessel_direction: str | None = None
-        self._vessel_site_label: str = ""
-        self._vessel_current_preset: str = "normal"
-
         self._calibration_kind: Literal["depth", "spectral", "doppler_velocity", "mmode_time", "mmode_depth"] | None = (
             None
         )
         self._frame_panel_layout: FramePanelLayout | None = None
         self._frame_panels_from_dicom = False
-        # M-mode calibration, scan line and frame calipers (issue 479): the
-        # controller owns that state; the widget re-emits its signals.
-        self.mmode = MModeController(self._build_mmode_port(), parent=self)
-        self.mmode.calibration_changed.connect(self.mmode_calibration_changed)
-        self.mmode.time_calibration_completed.connect(self.mmode_time_calibration_completed)
-        self.mmode.line_completed.connect(self.mmode_line_completed)
-        self._crosshair_h_item: pg.PlotDataItem | None = None
-        self._crosshair_v_item: pg.PlotDataItem | None = None
-        self._last_view_cursor_xy: tuple[float, float] | None = None
-        self._vertical_caliper_labels: set[str] = {"TAPSE", "M-mode", "IVC-EXP", "IVC-INSP"}
-        self._horizontal_time_caliper_labels = frozenset({"Time"})
-        #: On-screen pixels and display-mode memory (``viewer.pixel_pool``).
-        self._pixel_pool = PixelPool()
-        self._current_state: ViewerState | None = None
         self._linear_caliper_active = False
         self._linear_caliper_start: tuple[float, float] | None = None
         # Generic caliper stays armed after each measurement (scanner-like UX):
         # click-click → result, next click-click → new DistN measurement.
         self._caliper_repeat_mode = False
         self._comparison_state = _ComparisonState()
-        self._linear_caliper_line_item: pg.PlotDataItem | None = None
-        self._linear_caliper_marker_item: pg.ScatterPlotItem | None = None
         self._calibration_active = False
         self._calibration_x = 0.0
         self._calibration_start_y: float | None = None
-        self._calibration_line_item: pg.PlotDataItem | None = None
-        self._calibration_marker_item: pg.ScatterPlotItem | None = None
-        self._calibration_h_guide_start_item: pg.PlotDataItem | None = None
-        self._calibration_h_guide_end_item: pg.PlotDataItem | None = None
-        self._depth_tick_y_positions: list[float] = []
-        self._calibration_tick_snap_enabled: bool = True
-        self._calibration_tick_snap_radius_px: float = 8.0
         self._auto_calibration_succeeded: bool = False
         self._calibration_ok_timer: QTimer | None = None
-        # A5: one owner for drawing/storage state; only graphics items stay here.
-        self.contour_state = ViewerContours()
-        self._contour_items: list[pg.PlotDataItem] = []
-        self._contour_nodes: list[list[_ContourNodeItem]] = []
         self._dist_serial = 1
-        # the radial-menu controller the window attaches; the viewer
-        # only forwards the three gesture entry points (QH-3 rule).
-        self.radial_controller = None
         self._active_contour_item: pg.PlotDataItem | None = None
         self._active_ma_chord_item: pg.PlotDataItem | None = None
-        self._contour_pen_manual = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.manual"], width=2)
-        self._contour_pen_ai = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.auto"], width=2)
-        self._contour_pen_ai_pending = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.contour.auto"], width=2, style=Qt.PenStyle.DashLine
-        )
-        self._contour_pen_model = pg.mkPen(dark_theme.get_theme_tokens()["overlay.contour.model"], width=2)
-        self._contour_pen_ma = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.contour.manual"], width=1, style=Qt.PenStyle.DashLine
-        )
-        # Ghost overlay pens (temporal fusion)
-        self._contour_pen_ghost_center = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.contour.auto"],
-            width=1,
-            style=Qt.PenStyle.DashLine,
-        )
-        self._contour_pen_ghost_neighbor = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.label"],
-            width=1,
-            style=Qt.PenStyle.DotLine,
-        )
         self._ghost_mode: str = "off"  # off | center | neighbor
-        self._ghost_neighbor_index: int = 0
-        self._ghost_items: list[pg.PlotDataItem] = []
-        self._contour_ma_items: list[pg.PlotDataItem | None] = []
-        self._contour_simpson_items: list[pg.PlotDataItem] = []
-        self._contour_pen_simpson = pg.mkPen(
-            dark_theme.get_theme_tokens()["overlay.caliper"], width=1, style=Qt.PenStyle.DashLine
-        )
-        self._frame_overlay_model = FrameOverlayModel()
-        self._pending_viewer_state: ViewerState | None = None
-        self._initialize_measurement_state()
-        # A4: the naming popup and the caliper-label cycle live in their own
-        # owner; the viewer keeps only the clinical apply path.
-        self.label_picker_owner = ViewerLabelPicker(
-            parent=self,
-            apply_label=self._apply_picked_label,
-            can_cycle_label=lambda: not self._caliper_repeat_mode,
-            cardiac_provider=self._header_cardiac_context,
-        )
         self._protocol_active: bool = False
         self._protocol_active_provider: Callable[[], bool] | None = None
-        self._init_controller_providers()
-        #: The second half of a paired tool armed for the *next click* (the chain
-        #: resolves on the click: scrolling cancels a running tool, ТЗ 2026-10-23
-        #: п. 2) and the ``(frame, clip)`` it was armed on — item 13: a click on the
-        #: ED-contour frame stays a click instead of starting ES there.
-        #: State and transitions live in ``viewer.armed_next.ArmedNextChain``.
-        self._armed_next_chain = ArmedNextChain()
-        self._syncing_state = False
-        #: Viewport mode/factor and the loupe state live in one owner; the
-        #: widget keeps only public delegate methods for callers/tests.
-        self.zoom = ViewerZoom(
-            graphics=self._graphics,
-            view=self._view,
-            frame_provider=lambda: self._current_frame,
-            set_hint=self.set_hint,
-            refresh_cursor=self._apply_viewport_cursor,
-        )
-        self._is_color_frame = False
-        self._window_level_enabled = True
-        self._drag_session: tuple[int, float, float, int, int] | None = None
         self._hover_contour_index: int | None = None
         self._hover_tier: int | None = None
         self._hover_grab_index: int | None = None
-        self._zone_drag_active = False
-        self._drag_overlay_contour_index: int | None = None
-        self._last_drag_apply_pos: tuple[float, float] | None = None
-        self._caliper_line_width = 2.0
-        self._magnetic_snap_weight_threshold = _MAGNETIC_SNAP_WEIGHT_THRESHOLD
-        self._magnetic_snap_release_strength = _MAGNETIC_RELEASE_STRENGTH
-        self._magnetic_snap_release_max_radial_px = _MAGNETIC_RELEASE_MAX_RADIAL_PX
-        self._show_crosshair = True
-        # Issue 420: the magnifier has exactly one owner — `_magnifier_controller`,
-        # created below.  enabled/zoom/radius/linear-persistent, the transient
-        # held/persistent flags, reduce-motion and the lens itself live there;
-        # this widget only translates Qt events into controller calls.
-        self._loupe_key_relay: _LoupeKeyRelay | None = None
-        self.destroyed.connect(self._remove_loupe_key_relay)
-        self._show_panel_frames = False
-        self._init_caliper_display_state()
-        self._panel_frame_items: list[pg.PlotDataItem] = []
         self._magnetic_snap_enabled = True
         self._despeckle_enabled = False
-        # Burned-in PHI (name/ID/date) is masked before anything else sees the
-        # frame, so calibration, M-mode and export all work on masked pixels.
-        self._phi_filter = AnonymizationFilter(enabled=True)
-        self._overlay_label = QLabel(self)
-        self._overlay_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self._overlay_label.setStyleSheet(_DEFAULT_OVERLAY_STYLE)
-        self._overlay_label.hide()
-
-        self._results_overlay_label = ResultsOverlayLabel(self)
-        self._results_overlay_label.setAccessibleName(tr("a11y.results_overlay"))
-        self._results_overlay_label.setAccessibleDescription(tr("a11y.results_overlay_desc"))
-        self._results_overlay_label.setStyleSheet(_results_overlay_style(20, 0.70))
-        self._results_overlay_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        self._results_overlay_label.position_changed.connect(self.results_overlay_position_changed.emit)
-        self._results_overlay_label.clear_requested.connect(self._on_results_overlay_clear)
-        self._results_overlay_label.reset_position_requested.connect(self._on_results_overlay_reset_position)
-        self._results_overlay_label.pin_toggled.connect(self._on_results_overlay_pin_toggled)
-        self._results_overlay_label.parameter_clicked.connect(self.results_overlay_parameter_clicked.emit)
-        self._results_overlay_label.hide()
-
-        # View-recognition badge lives over the image, not in the system bar:
-        # the label is feedback about the clip on screen, so it belongs to it.
-        self._view_badge: QWidget | None = None
-        self._positioning_view_badge = False
-
-        # ── QH-3 composition pilot (overlay / magnifier / context) ──────────
-        # ViewerWidget stays the Qt facade; logic lives in small owner-scoped
-        # controllers. Overlay widgets remain children of the viewer for Qt
-        # lifetime and geometry, while each controller owns its workflow.
-        self._viewer_context = ViewerContext()
-        self._generation = 0
-        self._viewer_context_generation = 0
-        self._results_overlay_controller = ResultsOverlayController(
-            self._results_overlay_label,
-            lambda: self._graphics.geometry() if hasattr(self, "_graphics") else None,
-            parent=self,
-        )
-        self.tags_overlay = TagsOverlayController(
-            self,
-            lambda: self._graphics.geometry() if hasattr(self, "_graphics") else None,
-            lambda: getattr(self._current_instance_metadata(), "path", None),
-        )
-        self._magnifier_controller = MagnifierController(
-            parent=self,
-            lens_factory=self._create_magnifier_lens,
-            geometry_provider=lambda: self._graphics.geometry() if hasattr(self, "_graphics") else None,
-            cursor_provider=lambda: (
-                self._scene_pos_under_cursor() if hasattr(self, "_scene_pos_under_cursor") else None
-            ),
-        )
-        self.debug_overlay = DebugOverlayController(
-            parent=self,
-            view=self._view,
-            frame_provider=lambda: self._current_frame,
-            state_provider=lambda: self._current_state,
-            graphics_provider=lambda: self._graphics,
-            roi_provider=self._get_last_segment_roi,
-        )
-        # Live owner-scoped controllers share the generation-scoped context (S-02, S-05).
-        self._all_qh3_controllers: list[QObject] = [
-            self._results_overlay_controller,
-            self.tags_overlay,
-            self._magnifier_controller,
-            self.debug_overlay,
-        ]
-
-        attach_loop_controls(self, enabled=loop_controls)
-        self._measurement_label = QLabel(f"{self._current_caliper_label()}: —", self)
-        self._measurement_label.hide()
-
-        self.display = ViewerDisplay(
-            parent=self,
-            frame_provider=lambda: self._current_frame,
-            enabled_provider=lambda: self._window_level_enabled,
-            color_source_provider=lambda: self._color_source_rgb,
-            color_active_provider=lambda: self._color_display_active,
-            image_item=self._image_item,
-            invalidate_edge_map=self._invalidate_edge_map_cache,
-            display_provider=lambda: getattr(self._current_instance_metadata(), "display", None),
-        )
-
-        # The whole transport lives in one widget so the focus view (UI-6) can
-        # hide it and show its floating cine plate instead — without touching
-        # the timeline, the frame cache or any playback state.
-        self._build_cine_transport()
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self._graphics, stretch=1)
-
-        # ECG strip (shown when Doppler is active)
-        self._ecg_strip = EcgStripWidget()
-        self._ecg_strip.hide()
-        layout.addWidget(self._ecg_strip)
-
-        # PR-UI: the tool prompt is drawn inside the viewport's unused black
-        # letterbox (the strip under the aspect-locked image) instead of a
-        # separate row above the timeline. Larger font, black background; the
-        # overlay is transparent to mouse so it never steals viewer input.
-        _viewport = self._graphics.viewport()
-        self._hint_bar = QLabel("", _viewport)
-        self._hint_bar.setObjectName("viewerHintBar")
-        self._hint_bar.setWordWrap(True)
-        self._hint_bar.setStyleSheet(_hint_bar_style())
-        self._hint_bar.setFixedHeight(30)
-        self._hint_bar.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self._hint_bar.hide()
-        layout.addWidget(self.transport.bar)
-        self._graphics.setMouseTracking(True)
-        self._graphics.setViewportUpdateMode(
-            QGraphicsView.ViewportUpdateMode.SmartViewportUpdate,
-        )
-
-        self._graphics.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        self._graphics.installEventFilter(self)
-        viewport = self._graphics.viewport()
-        if viewport is not None:
-            viewport.setMouseTracking(True)
-            viewport.installEventFilter(self)
-        self._graphics.setFocusPolicy(Qt.FocusPolicy.WheelFocus)
+        self._show_caliper_labels_on_frame = True
+        self._show_caliper_inline_labels = False
+        self._length_display_unit = "mm"
+        self._tenth_mm_precision = True
+        self._vessel_measurement_mode = False
+        build_viewer_scene(self)
+        build_viewer_contours_calipers(self)
+        build_viewer_overlays_transport(self, loop_controls=loop_controls)
 
     def _initialize_measurement_state(self) -> None:
         initialize_measurement_state(self)
@@ -1018,28 +800,10 @@ class ViewerWidget(QWidget):
         self.display.update_levels()
 
     def _clear_panel_frame_graphics(self) -> None:
-        for item in self._panel_frame_items:
-            self._view.removeItem(item)
-        self._panel_frame_items.clear()
+        clear_panel_frame_graphics(self)
 
     def _refresh_panel_frame_graphics(self) -> None:
-        self._clear_panel_frame_graphics()
-        if not self._show_panel_frames:
-            return
-        layout = self._resolve_frame_panels()
-        if layout is None:
-            return
-        for panel in layout.panels:
-            bounds = panel.bounds
-            pen = pg.mkPen(dark_theme.get_theme_tokens()["overlay.point"], width=1)
-            item = pg.PlotDataItem(pen=pen)
-            item.setZValue(12)
-            item.setData(
-                [bounds.x0, bounds.x1, bounds.x1, bounds.x0, bounds.x0],
-                [bounds.y0, bounds.y0, bounds.y1, bounds.y1, bounds.y0],
-            )
-            self._view.addItem(item)
-            self._panel_frame_items.append(item)
+        refresh_panel_frame_graphics(self)
 
     def _current_instance_metadata(self) -> Any:
         return self._current_state.instance if self._current_state is not None else None
@@ -1262,18 +1026,7 @@ class ViewerWidget(QWidget):
     @_prof
     def refresh_after_scroll(self) -> None:
         """Restore layout/overlays after fast scroll without reprocessing pixels."""
-        if self._current_frame is not None:
-            height, width = self._current_frame.shape[:2]
-            # Preserve zoom if user has zoomed in (custom or 100%/200%)
-            if self.zoom.preserve_range:
-                pass  # keep current view range, don't reset
-            else:
-                self._view.setRange(xRange=(0, width), yRange=(0, height), padding=0)
-            if self._window_level_enabled:
-                self.display.update_levels()
-            self._refresh_frame_panel_layout()
-            self.doppler.configure_axis_for_frame()
-            self._invalidate_edge_map_cache()
+        refresh_after_scroll(self)
 
     def clear(self) -> None:
         self._image_item.clear()
@@ -1349,31 +1102,10 @@ class ViewerWidget(QWidget):
         self.activate_generic_dist_caliper()
 
     def start_diameter_compare(self, *, kind: str = "diameter") -> bool:
-        if self._current_frame is None:
-            return False
-        self._clear_calibration_caliper()
-        self._clear_linear_caliper_graphics()
-        self._linear_caliper_active = True
-        self._linear_caliper_start = None
-        self._comparison_state = _ComparisonState(
-            kind=kind,
-            frame_index=self._contour_frame_index(),
-        )
-        self._measurement_label.setText(tr(start_hint(kind)))
-        return True
+        return start_diameter_compare(self, kind=kind)
 
     def start_area_compare(self, *, kind: str = "area") -> bool:
-        if self._current_frame is None:
-            return False
-        self.cancel_active_tool()
-        if not self.start_generic_area_contour():
-            return False
-        self._comparison_state = _ComparisonState(
-            kind=kind,
-            frame_index=self._contour_frame_index(),
-        )
-        self._measurement_label.setText(tr(start_hint(kind)))
-        return True
+        return start_area_compare(self, kind=kind)
 
     def _handle_area_compare_contour(self, contour: Contour) -> None:
         self._compare_press_controller.handle_area_contour(contour)
@@ -1384,31 +1116,10 @@ class ViewerWidget(QWidget):
     # ── Vessel stenosis tools ───────────────────────────────────────
 
     def start_vessel_stenosis_diameter(self) -> bool:
-        if self._current_frame is None or not self._vessel_spatial_calibration_ready():
-            return False
-        self._clear_calibration_caliper()
-        self._clear_linear_caliper_graphics()
-        self._linear_caliper_active = True
-        self._linear_caliper_start = None
-        self._comparison_state = _ComparisonState(
-            kind="stenosis_diameter",
-            frame_index=self._contour_frame_index(),
-        )
-        self._measurement_label.setText(tr("viewer.stenosis_d_click_start"))
-        return True
+        return start_vessel_stenosis_diameter(self)
 
     def start_vessel_stenosis_area(self) -> bool:
-        if self._current_frame is None or not self._vessel_spatial_calibration_ready():
-            return False
-        self.cancel_active_tool()
-        if not self.start_generic_area_contour():
-            return False
-        self._comparison_state = _ComparisonState(
-            kind="stenosis_area",
-            frame_index=self._contour_frame_index(),
-        )
-        self._measurement_label.setText(tr("viewer.stenosis_a_click_start"))
-        return True
+        return start_vessel_stenosis_area(self)
 
     def _build_stenosis_diameter_overlay(self) -> str:
         return build_stenosis_diameter_overlay(
@@ -1424,18 +1135,8 @@ class ViewerWidget(QWidget):
         self._compare_press_controller.handle_stenosis_area_contour(contour)
 
     def activate_generic_dist_caliper(self) -> str | None:
-        """Start click-click caliper with the next DistN label; return label or None.
-
-        The generic caliper stays armed after each measurement (repeat mode):
-        two clicks commit DistN, the next two clicks commit DistN+1, and so on
-        until the tool is switched off (button / L hotkey / Esc).
-        """
-        label = f"Dist{self._dist_serial}"
-        if self.start_linear_caliper_for(label):
-            self._caliper_repeat_mode = True
-            self._dist_serial += 1
-            return label
-        return None
+        """Start click-click caliper with the next DistN label; return label or None."""
+        return activate_generic_dist_caliper(self)
 
     def reset_dist_caliper_serial(self) -> None:
         self._dist_serial = 1
@@ -1475,46 +1176,15 @@ class ViewerWidget(QWidget):
         return self._current_state.current_frame_index
 
     def set_hint(self, text: str) -> None:
-        """Show a tool prompt in the viewer's black hint strip.
-
-        Empty text hides the overlay (idle keeps the letterbox clean).
-        """
-        bar = getattr(self, "_hint_bar", None)
-        if bar is None:
-            return
-        bar.setText(text)
-        if text:
-            self._position_hint_bar()
-            bar.show()
-            bar.raise_()
-        else:
-            bar.hide()
+        """Show a tool prompt in the viewer's black hint strip (empty text hides it)."""
+        show_hint(self, text)
 
     def _position_hint_bar(self) -> None:
-        """Pin the hint overlay to the bottom of the image viewport."""
-        bar = getattr(self, "_hint_bar", None)
-        if bar is None:
-            return
-        viewport = self._graphics.viewport()
-        if viewport is None:
-            return
-        height = bar.height()
-        bar.setGeometry(0, max(0, viewport.height() - height), viewport.width(), height)
+        position_hint_bar(self)
 
     def refresh_hint_theme(self) -> None:
         """Re-apply the hint overlay style after a theme switch."""
-        bar = getattr(self, "_hint_bar", None)
-        if bar is None:
-            return
-        bar.setStyleSheet(_hint_bar_style())
-        self._position_hint_bar()
-
-    def _init_caliper_display_state(self) -> None:
-        self._show_caliper_labels_on_frame = True
-        self._show_caliper_inline_labels = False
-        self._length_display_unit = "mm"
-        self._tenth_mm_precision = True
-        self._vessel_measurement_mode = False
+        refresh_hint_theme(self)
 
     def set_vessel_measurement_mode(self, enabled: bool) -> None:
         self._vessel_tools_controller.set_measurement_mode(enabled)
@@ -1610,19 +1280,7 @@ class ViewerWidget(QWidget):
         # recalculate_from_frames on every mouse-move. Only emit on drag end.
 
     def _refresh_frame_panel_layout(self) -> None:
-        self._frame_panel_layout = None
-        self._frame_panels_from_dicom = False
-        if self._current_frame is None:
-            return
-        instance = self._current_state.instance if self._current_state else None
-        if instance is not None and instance.media_format == "dicom" and instance.path is not None:
-            self._frame_panel_layout = try_parse_dicom_frame_panels(instance.path)
-            self._frame_panels_from_dicom = self._frame_panel_layout is not None
-        if self._frame_panel_layout is None:
-            gray = self._current_frame
-            if gray.ndim == 3:
-                gray = np.mean(gray, axis=2)
-            self._frame_panel_layout = detect_panels_heuristic(gray)
+        refresh_frame_panel_layout(self)
 
     def _resolve_frame_panels(self) -> FramePanelLayout | None:
         """Vendor panel geometry with the user's spectral zone applied.
