@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import logging
 import os
 import sys
@@ -17,7 +16,6 @@ import numpy as np
 from PySide6.QtCore import QObject, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QImage
 
-from echo_personal_tool.application import training_archive_runtime
 from echo_personal_tool.application.analysis_jobs import AnalysisBasis, analysis_basis, tracking_failure
 from echo_personal_tool.application.calculator_inputs import HeartRateCandidate
 from echo_personal_tool.application.composition import (
@@ -59,9 +57,21 @@ from echo_personal_tool.application.controller.doppler_persistence import (
     save_doppler_for_frame,
 )
 from echo_personal_tool.application.controller.gold_annotation import save_gold_annotation
+from echo_personal_tool.application.controller.la_segment_outcomes import (
+    la_segmenter_available,
+    on_la_assist_finished,
+    on_la_auto_segment_finished,
+)
 from echo_personal_tool.application.controller.linear_measurements import (
     accept_vessel_measurement,
     on_linear_measurements_changed,
+)
+from echo_personal_tool.application.controller.lv_segment_outcomes import (
+    accept_ai_contour_review,
+    gold_contour_matches,
+    on_auto_segment_failed,
+    on_auto_segment_finished,
+    open_arc_from_cleaned_mask,
 )
 from echo_personal_tool.application.controller.manual_calibration import (
     clear_manual_calibration,
@@ -74,6 +84,13 @@ from echo_personal_tool.application.controller.manual_calibration import (
 )
 from echo_personal_tool.application.controller.measurement_snapshot import build_measurement_snapshot
 from echo_personal_tool.application.controller.overlay_snapshot import compute_overlay_snapshot
+from echo_personal_tool.application.controller.persistence_lifecycle import (
+    adopt_open_studies_for_persistence,
+    on_persisted_measurements_restored,
+    reset_measurements_and_calibration,
+    restore_measurement_studies,
+    set_measurement_persistence_enabled,
+)
 from echo_personal_tool.application.controller.recompute_measurements import recompute_measurements
 from echo_personal_tool.application.controller.record_provenance import (
     bsa_record_status,
@@ -89,7 +106,6 @@ from echo_personal_tool.application.controller.segment_roi import (
     cache_cine_segment_roi,
     frozen_cine_segment_roi,
     maybe_cache_cine_roi_from_frame,
-    open_arc_from_cleaned_mask,
     resolve_segment_roi_bounds,
     resolve_temporal_fusion_config,
     should_auto_refine_after_segment,
@@ -99,23 +115,35 @@ from echo_personal_tool.application.controller.study_snapshot import (
     resolve_pixel_spacing,
     resolve_study_uid,
 )
+from echo_personal_tool.application.controller.study_switching import (
+    begin_study_switch,
+    load_pre_scanned_studies,
+    on_scan_failed,
+    on_studies_scanned,
+    on_superseded_scan_failed,
+    snapshot_tab_clinical_memory,
+    study_projection,
+)
+from echo_personal_tool.application.controller.temporal_fusion_outcomes import (
+    clear_fusion_state,
+    maybe_start_temporal_fusion,
+    on_neighbor_segment_finished,
+    try_complete_temporal_fusion,
+)
 from echo_personal_tool.application.decode_gate import DecodeGate, DecodePriority, cancel_request
 from echo_personal_tool.application.frame_access import FrameAccess
 from echo_personal_tool.application.fusion_delivery import (
     begin_assist_request,
-    begin_fusion_run,
-    finish_assist_request,
-    finish_fusion_run,
     observe_publication_owners,
 )
-from echo_personal_tool.application.fusion_jobs import AssistTicket, FusionTicket, finalize_fused_contour
+from echo_personal_tool.application.fusion_jobs import AssistTicket, FusionTicket
 from echo_personal_tool.application.segmentation_delivery import connect_segmentation
 from echo_personal_tool.application.state_manager import StateManager
 from echo_personal_tool.application.study_measurement_session import (
     StudyMeasurementData,
     contours_for_instance,
 )
-from echo_personal_tool.application.tab_clinical_memory import TabClinicalMemory, adopt_loaded_bsa
+from echo_personal_tool.application.tab_clinical_memory import TabClinicalMemory
 from echo_personal_tool.application.thumbnail_queue_coordinator import ThumbnailQueueCoordinator
 from echo_personal_tool.application.thumbnail_scheduler import (
     ThumbnailPriority,
@@ -127,10 +155,6 @@ from echo_personal_tool.application.workers.onnx_worker import OnnxWorker
 from echo_personal_tool.application.workers.scan_worker import ScanWorker
 from echo_personal_tool.application.workers.thumbnail_loader_worker import ThumbnailLoaderWorker
 from echo_personal_tool.application.workers.video_decode_worker import VideoDecodeWorker
-from echo_personal_tool.domain.calculations.lvef_simpson import (
-    _contour_arc_span_px,
-    explain_lv_auto_reject_reason,
-)
 from echo_personal_tool.domain.calculators.models import CalculationsSnapshot
 from echo_personal_tool.domain.models import (
     Contour,
@@ -157,25 +181,14 @@ from echo_personal_tool.domain.models.stress_echo import StressEchoAssessment
 from echo_personal_tool.domain.models.viewer_state import ViewerState
 from echo_personal_tool.domain.ports import IOnnxSegmenter
 from echo_personal_tool.domain.protocols import StudyProjection
-from echo_personal_tool.domain.services.contour_geometry import apex_point
 from echo_personal_tool.domain.services.doppler_freshness import DopplerBasis
-from echo_personal_tool.domain.services.lv_temporal_fusion import compute_window
 from echo_personal_tool.domain.services.segment_roi import echonet_crop_mode_for_media
-from echo_personal_tool.domain.services.segmentation_service import (
-    closed_polygon_to_open_arc,
-    exclude_papillary_concavities,
-    mask_to_contour,
-    papillary_mask_cleanup,
-    smooth_contour,
-)
 from echo_personal_tool.domain.services.simpson_freshness import SimpsonBasis
-from echo_personal_tool.domain.services.study_projection import build_study_projection
 from echo_personal_tool.infrastructure.dicom_annotation_serializer import read_annotations_from_dicom
-from echo_personal_tool.infrastructure.i18n import tr, tr_plural
+from echo_personal_tool.infrastructure.i18n import tr
 from echo_personal_tool.infrastructure.safe_diagnostics import log_boundary_failure
 from echo_personal_tool.infrastructure.system_profiler import PlaybackConfig
 from echo_personal_tool.infrastructure.video_reader import VideoReader
-from echo_personal_tool.keyboard_shortcuts import shortcut_label
 
 #: Static UI-safe message for a failed MP4 metadata probe (QH-4a ER-08):
 #: the raw reader exception may carry a path or codec payload.
@@ -521,119 +534,25 @@ class AppController(QObject):
         *,
         clinical_memory: TabClinicalMemory | None = None,
     ) -> bool:
-        """Load pre-scanned studies (skip ScanWorker); ``False`` means the flush refused it."""
-        if not self.measurement_persistence.flush():
-            self.status_message.emit(tr("persistence.blocked_navigation"))
-            self.persistence_blocked.emit()
-            return False
-        self._begin_study_switch()
-        self._reset_thumbnail_queue()
-        n_inst = sum(len(s.instances) for st in studies for s in st.series)
-        logger.info("[CTRL] load_pre_scanned_studies: %d studies, %d instances", len(studies), n_inst)
-        self._current_study_uid = None
-        self._study_metrics_auto_filled = False
-        self._studies = studies
-        self.status_message.emit(tr_plural("status.studies_loaded", len(studies)))
-        self._restore_measurement_studies(clinical_memory)
-        return True
+        return load_pre_scanned_studies(self, studies, clinical_memory=clinical_memory)
 
     def snapshot_tab_clinical_memory(self) -> TabClinicalMemory | None:
-        """Park the active tab's typed values; ``None`` when disk is the authority."""
-        if self.measurement_persistence.enabled:
-            return None
-        return TabClinicalMemory.capture(
-            self._measurement_session,
-            self._calculator_inputs,
-            (study.study_uid for study in self._studies),
-            dict(self._frame_time_overrides),
-            self._strain_studies,
-        )
+        return snapshot_tab_clinical_memory(self)
 
     def _begin_study_switch(self) -> None:
-        analysis_jobs_of(self).invalidate()
-        segmentation_jobs_of(self).invalidate()
-        assist_jobs_of(self).invalidate()  # fusion is revoked by _clear_fusion_state below
-        self._segment_in_progress = False
-        self._cache_retained_studies = tuple(self._studies)
-        self._study_load_generation += 1
-        self._study_switching = True
-        self._current_instance = None
-        self._state_manager.set_playing(False)
-        self._clear_fusion_state()
-        self._strain_studies.clear()
-        self._frame_time_overrides.clear()
-        self._calculator_inputs.clear()
-        if self.measurement_persistence.enabled:
-            self.persistence_status.emit("loading")
+        return begin_study_switch(self)
 
     def _restore_measurement_studies(self, clinical_memory: TabClinicalMemory | None = None) -> None:
-        self._measurement_session.clear()
-        if clinical_memory is not None and not self.measurement_persistence.enabled:
-            clinical_memory.restore_into(self._measurement_session, self._calculator_inputs)
-            self._frame_time_overrides = dict(clinical_memory.frame_time_overrides)
-            self._strain_studies = dict(clinical_memory.strain_studies)
-        generation = self._study_load_generation
-        studies = list(self._studies)
-
-        def ready() -> None:
-            if generation != self._study_load_generation:
-                return
-            adopt_loaded_bsa(self.measurement_persistence.loaded, self._measurement_session, self._calculator_inputs)
-            # The gallery's first selection must not flush the previous viewer's
-            # annotations into the new store (or under a fallback Series UID).
-            self._state_manager.clear_instance(emit=False)
-            self._study_switching = False
-            self.studies_loaded.emit(studies)
-            self._cache_retained_studies = ()
-
-        self.measurement_persistence.load(studies, ready)
+        return restore_measurement_studies(self, clinical_memory)
 
     def _on_persisted_measurements_restored(self, study_uid: str) -> None:
-        """Hydrate persisted manual overrides before any calculator recompute.
-
-        A legacy record carries no entries, which deliberately clears an old
-        in-memory override instead of guessing a default.  The DTO's input id,
-        canonical unit/bounds and manual origin were checked by the codec before
-        this signal was emitted.
-        """
-        data = self._measurement_session.get(study_uid)
-        self._calculator_inputs.restore_manual(
-            study_uid,
-            {entry.input_id: entry.value for entry in data.manual_calculator_inputs},
-        )
-        if not self._study_switching and study_uid == self._resolve_study_uid():
-            self._recompute_measurements()
+        return on_persisted_measurements_restored(self, study_uid)
 
     def set_measurement_persistence_enabled(self, enabled: bool) -> None:
-        """Runtime toggle from the Settings dialog — applies without a restart.
-
-        Disabling stops tracking (the caller settles unsaved edits first, see
-        MainWindow); enabling reads the saved records of already open studies
-        into the persistence contexts without touching the live session — a
-        record found this way raises a RAM-vs-disk resolution.
-        """
-        persistence = self.measurement_persistence
-        if persistence.enabled == enabled:
-            return
-        if not enabled:
-            persistence.disable()
-            return
-        persistence.enable()
-        if self._studies:
-            self._adopt_open_studies_for_persistence()
+        return set_measurement_persistence_enabled(self, enabled)
 
     def _adopt_open_studies_for_persistence(self) -> None:
-        generation = self._study_load_generation
-        studies = list(self._studies)
-
-        def ready() -> None:
-            if generation != self._study_load_generation:
-                return
-            conflicts = sorted(self.measurement_persistence.restore_conflicts)
-            if conflicts:
-                self.persistence_conflict.emit(conflicts)
-
-        self.measurement_persistence.load(studies, ready, restore=set())
+        return adopt_open_studies_for_persistence(self)
 
     def resolve_persistence_conflict(self, load_saved: bool) -> None:
         """User decision for open studies that have both a live session and a saved record."""
@@ -643,48 +562,13 @@ class AppController(QObject):
             self.measurement_persistence.adopt_conflicts()
 
     def _on_studies_scanned(self, studies: Iterable[StudyMetadata]) -> None:
-        self._studies = list(studies)
-        count = len(self._studies)
-        n_inst = sum(len(s.instances) for st in self._studies for s in st.series)
-        logger.info("[CTRL] _on_studies_scanned: %d studies, %d instances", count, n_inst)
-        elapsed_ms = (perf_counter() - self._scan_started_at) * 1000.0 if self._scan_started_at is not None else None
-        if elapsed_ms is None:
-            logger.info("scan_done studies=%d", count)
-        else:
-            logger.info("scan_done studies=%d duration_ms=%.2f", count, elapsed_ms)
-        self._scan_started_at = None
-        self.status_message.emit(tr_plural("status.studies_loaded", count))
-        self._restore_measurement_studies()
+        return on_studies_scanned(self, studies)
 
     def _on_scan_failed(self, message: str) -> None:
-        self._cache_retained_studies = ()
-        self._study_switching = False
-        self._current_instance = self._state_manager.snapshot.instance
-        self._current_study_uid = self._resolve_study_uid()
-        if self.measurement_persistence.enabled:
-            # The scan itself failed; "source" would blame the study sources instead.
-            self.persistence_status.emit("scan")
-        elapsed_ms = (perf_counter() - self._scan_started_at) * 1000.0 if self._scan_started_at is not None else None
-        if elapsed_ms is None:
-            logger.warning("scan_failed")
-        else:
-            logger.warning("scan_failed duration_ms=%.2f", elapsed_ms)
-        self._scan_started_at = None
-        self.status_message.emit(tr("status.scan_failed", message=message))
-        self.scan_failed.emit(message)
+        return on_scan_failed(self, message)
 
     def _on_superseded_scan_failed(self, message: str) -> None:
-        """A scan that lost its generation slot failed.
-
-        The controller's live state belongs to the load that superseded it
-        (the tab the user switched to), so unlike ``_on_scan_failed`` this
-        path must not touch ``_study_switching``/persistence bookkeeping —
-        it only reports the failure so the waiting tab drops its «loading»
-        mark (D-29 parallel tabs).
-        """
-        logger.warning("scan_failed (superseded): %s", message)
-        self.status_message.emit(tr("status.scan_failed", message=message))
-        self.scan_failed_background.emit(message)
+        return on_superseded_scan_failed(self, message)
 
     def load_instance(self, instance: InstanceMetadata, frame_index: int = 0) -> None:
         if self._study_switching:
@@ -1098,28 +982,7 @@ class AppController(QObject):
         return phase in {"ED", "ES"} and view.upper() == "A4C"
 
     def accept_ai_contour_review(self, view: str, phase: str) -> bool:
-        target_view = view.upper()
-        target_phase = phase.upper()
-        updated_contours: list[Contour] = []
-        found = False
-        for contour in self._state_manager.snapshot.contours:
-            if (
-                contour.source == "ai"
-                and contour.review_pending
-                and contour.view.upper() == target_view
-                and contour.phase.upper() == target_phase
-            ):
-                updated_contours.append(dataclasses.replace(contour, review_pending=False))
-                found = True
-            else:
-                updated_contours.append(contour)
-        if not found:
-            return False
-        self._clear_fusion_state()
-        self.on_contours_changed(updated_contours)
-        training_archive_runtime.confirm_archive(self)
-        self.status_message.emit(tr("app.contour_accepted", target_view=target_view, target_phase=target_phase))
-        return True
+        return accept_ai_contour_review(self, view, phase)
 
     def save_gold_annotation(self, *, phase: str, frame_index: int, chamber: str = "LV") -> None:
         """Save the accepted contour on the given frame as gold annotation."""
@@ -1139,30 +1002,10 @@ class AppController(QObject):
         frame_index: int,
         view: str = "A4C",
     ) -> bool:
-        if contour.chamber != chamber or contour.view != view or contour.phase != phase:
-            return False
-        if contour.review_pending:
-            return False
-        if contour.frame_index is not None and contour.frame_index != frame_index:
-            return False
-        return True
+        return gold_contour_matches(contour, chamber=chamber, phase=phase, frame_index=frame_index, view=view)
 
     def _clear_fusion_state(self) -> None:
-        """Clear temporal fusion state after accept/discard/instance change."""
-        fusion_jobs_of(self).invalidate()  # late neighbor results cannot resume the run
-        self._fusion_in_progress = False
-        self._fusion_config = None
-        self._fusion_anchor_frame = -1
-        self._fusion_phase = None
-        self._fusion_view = "A4C"
-        self._fusion_chamber = "LV"
-        self._fusion_instance_path = None
-        self._fusion_original_shape = (0, 0)
-        self._fusion_masks = {}
-        self._fusion_contours = {}
-        self._fusion_window = []
-        self._fusion_processed = set()
-        self._fusion_result = None
+        return clear_fusion_state(self)
 
     def request_auto_segment(
         self,
@@ -1322,22 +1165,7 @@ class AppController(QObject):
         return clear_manual_calibration(self)
 
     def reset_measurements_and_calibration(self) -> None:
-        if self._study_switching:
-            return
-        study_uid = self._resolve_study_uid()
-        analysis_jobs_of(self).invalidate()
-        segmentation_jobs_of(self).invalidate()
-        assist_jobs_of(self).invalidate()
-        self._clear_fusion_state()  # a pending fusion must not publish into the reset document
-        self._study_load_generation += 1  # invalidate pending analysis results after an explicit reset
-        self.measurement_persistence.barrier(study_uid)
-        self._measurement_session.reset_measurements(study_uid)
-        training_archive_runtime.reset_archive(self, study_uid)
-        self._strain_studies.pop(study_uid, None)
-        self._calculator_inputs.clear_study(study_uid)
-        self._state_manager.reset_measurement_inputs()
-        self._recompute_measurements()
-        self.status_message.emit(tr("status.measurements_reset"))
+        return reset_measurements_and_calibration(self)
 
     def _playback_interval_ms(self, state: ViewerState | None = None) -> int:
         snapshot = state if state is not None else self._state_manager.snapshot
@@ -1466,26 +1294,8 @@ class AppController(QObject):
         protocol_id: str = "",
         authored: frozenset[str] = frozenset(),
     ) -> StudyProjection:
-        """Проекция исследования (S-11) по текущему снимку (спека TP §8.6).
-
-        Строится по study-wide снимку — тому же, что читает отчёт.  ``clip_modes``
-        и ``clip_view`` описывают открытую вкладку (тонкий адаптер вьюера,
-        ``presentation.viewer_clip_context``): их знает только вьюер, поэтому
-        контроллер принимает их параметром, а не читает сам.  ``protocol_id`` и
-        ``authored`` помечают ключи, заработанные активным протоколом
-        (``ProtocolRunner.authored_keys``): они получают ``origin`` протокола и
-        шаг считается выполненным (S-11), а не «из другого протокола».
-
-        Без аргументов (сигнал ``study_projection_changed``) проекция несёт
-        только значения и незакрытые требования снимка.
-        """
-        snapshot = self.compute_study_snapshot()
-        return build_study_projection(
-            snapshot or MeasurementSnapshot(),
-            protocol_id=protocol_id,
-            authored=authored,
-            clip_modes=clip_modes,
-            clip_view=clip_view,
+        return study_projection(
+            self, clip_modes=clip_modes, clip_view=clip_view, protocol_id=protocol_id, authored=authored
         )
 
     def _schedule_study_projection_changed(self) -> None:
@@ -2569,7 +2379,7 @@ class AppController(QObject):
         tuple[tuple[float, float], tuple[float, float]],
         tuple[float, float],
     ]:
-        return open_arc_from_cleaned_mask(cleaned_mask, original_shape=original_shape, view=view)
+        return open_arc_from_cleaned_mask(self, cleaned_mask, original_shape=original_shape, view=view)
 
     def _auto_segment_context_matches(
         self,
@@ -2594,121 +2404,7 @@ class AppController(QObject):
         original_shape: tuple[int, int],
         mask: object,
     ) -> None:
-        self._segment_in_progress = False
-        if not self._auto_segment_context_matches(instance_path, frame_index):
-            return
-        if not isinstance(mask, np.ndarray):
-            return
-
-        cleaned_mask = papillary_mask_cleanup(mask, phase=phase)
-        if int(np.count_nonzero(cleaned_mask)) < 80:
-            self.status_message.emit(tr("app.segmentation_mask_too_small"))
-            return
-
-        is_cine = self._current_instance is not None and self._current_instance.media_format != "dicom"
-
-        try:
-            open_points, annulus, apex = self._open_arc_from_cleaned_mask(
-                cleaned_mask,
-                original_shape=original_shape,
-                view=view,
-            )
-        except ValueError:
-            closed_points = smooth_contour(
-                mask_to_contour(cleaned_mask, original_shape),
-                num_nodes=32,
-            )
-            if not closed_points:
-                self.status_message.emit(tr("app.segmentation_no_contour"))
-                return
-            try:
-                open_points, annulus = closed_polygon_to_open_arc(closed_points, view_hint=view)
-            except ValueError:
-                self.status_message.emit(tr("app.segmentation_open_arc_fail"))
-                return
-            apex = apex_point(open_points, annulus)
-
-        refined_points = exclude_papillary_concavities(open_points, annulus, apex, phase=phase)
-
-        should_refine = (
-            self._should_auto_refine_after_segment("a2c_inference")
-            if view.upper() == "A2C"
-            else self._should_auto_refine_after_segment()
-        )
-        if self._current_frame_pixels is not None and should_refine:
-            from echo_personal_tool.domain.services.mbs_lite_service import refine_open_arc_contour
-
-            instance_uid = self._current_instance.sop_instance_uid if self._current_instance is not None else None
-            draft = Contour(
-                phase=phase,
-                view=view,
-                chamber=chamber,
-                mitral_annulus=annulus,
-                apex_landmark=apex,
-                points=refined_points,
-                source="ai",
-                num_nodes=len(refined_points),
-                frame_index=frame_index,
-                sop_instance_uid=instance_uid,
-            )
-            refined, _ = refine_open_arc_contour(self._current_frame_pixels, draft, cine=is_cine)
-            refined_points = list(refined.points)
-            if refined.mitral_annulus is not None:
-                annulus = refined.mitral_annulus
-            if refined.apex_landmark is not None:
-                apex = refined.apex_landmark
-
-        instance_uid = self._current_instance.sop_instance_uid if self._current_instance is not None else None
-        contour = Contour(
-            phase=phase,
-            view=view,
-            chamber=chamber,
-            mitral_annulus=annulus,
-            apex_landmark=apex,
-            points=refined_points,
-            source="ai",
-            num_nodes=len(refined_points),
-            frame_index=frame_index,
-            sop_instance_uid=instance_uid,
-            review_pending=True,
-            refine_step=0,
-            refine_locked_indices=(),
-        )
-        pixel_spacing, _ = self._resolve_pixel_spacing(self._state_manager.snapshot)
-        reject_reason = explain_lv_auto_reject_reason(contour, pixel_spacing)
-        if reject_reason is not None:
-            mask_px = int(np.count_nonzero(cleaned_mask))
-            arc_px = _contour_arc_span_px(contour)
-            self.status_message.emit(tr("app.segmentation_reject", reason=reject_reason, mask=mask_px, arc=arc_px))
-            return
-
-        review_status = tr(
-            "app.ai_review_prompt",
-            view=view,
-            phase=phase,
-            refine_key=shortcut_label("refine_contour"),
-            accept_key=shortcut_label("finish_tool"),
-        )
-        contours = [
-            existing
-            for existing in self._state_manager.snapshot.contours
-            if not (existing.phase == phase and existing.view == view and existing.chamber == chamber)
-        ]
-        contours.append(contour)
-        self.status_message.emit(review_status)
-        self.on_contours_changed(contours)
-
-        # Temporal fusion: after showing center contour, queue neighbors
-        self._maybe_start_temporal_fusion(
-            phase=phase,
-            view=view,
-            chamber=chamber,
-            instance_path=instance_path,
-            frame_index=frame_index,
-            original_shape=original_shape,
-            mask=mask,
-            center_contour=contour,
-        )
+        return on_auto_segment_finished(self, phase, view, chamber, instance_path, frame_index, original_shape, mask)
 
     def _on_auto_segment_failed(
         self,
@@ -2718,10 +2414,7 @@ class AppController(QObject):
     ) -> None:
         # OnnxWorker emits only a static failure code; its boundary log carries
         # the allowlisted operation/category, not the exception message.
-        self._segment_in_progress = False
-        if not self._auto_segment_context_matches(instance_path, frame_index):
-            return
-        self.status_message.emit(tr("app.segmentation_unavailable"))
+        return on_auto_segment_failed(self, instance_path, frame_index, _code)
 
     def _on_auto_segment_timed_out(self, instance_path: Path | None, frame_index: int) -> None:
         logger.warning("[LA-APP] auto-segmentation timed out")
@@ -2796,22 +2489,7 @@ class AppController(QObject):
         )
 
     def _la_segmenter_available(self) -> bool:
-        """Check if LA ONNX model is available."""
-        bound = services_of(self)
-        if bound is not None and not bound.capabilities.ai_segmentation:
-            return False
-        from echo_personal_tool.infrastructure.onnx_engine import (
-            _default_models_dir,
-            _load_manifest,
-            _resolve_model_path,
-        )
-
-        models_dir = bound.paths.models_dir if bound is not None else _default_models_dir()
-        manifest = _load_manifest(models_dir)
-        if manifest is None:
-            return False
-        path = _resolve_model_path(models_dir, manifest, manifest_section="la_inference")
-        return path is not None and path.is_file()
+        return la_segmenter_available(self)
 
     def _on_la_auto_segment_finished(
         self,
@@ -2823,125 +2501,7 @@ class AppController(QObject):
         original_shape: tuple[int, int],
         mask: object,
     ) -> None:
-        """Post-inference: LA mask → contour → refine → reject gate → review."""
-        logger.debug(
-            "[LA-APP] segmentation finished: phase=%s chamber=%s mask_type=%s frame=%d",
-            phase,
-            chamber,
-            type(mask).__name__,
-            frame_index,
-        )
-        from echo_personal_tool.domain.services.la_segmentation_service import (
-            explain_la_auto_reject_reason,
-            la_mask_boundary_to_open_arc,
-            la_mask_to_contour,
-        )
-
-        self._segment_in_progress = False
-        if not self._auto_segment_context_matches(instance_path, frame_index):
-            return
-        if not isinstance(mask, np.ndarray):
-            return
-
-        mask_pixels = int(np.count_nonzero(mask))
-        if mask_pixels < 80:
-            self.status_message.emit(tr("app.segmentation_mask_too_small"))
-            return
-
-        try:
-            open_points, annulus, apex = la_mask_to_contour(mask, num_nodes=32)
-        except ValueError:
-            self.status_message.emit(tr("app.segmentation_no_contour"))
-            return
-
-        # Optional auto-refine (LA-specific active contour with mask prior)
-        if self._current_frame_pixels is not None and self._should_auto_refine_after_segment(
-            manifest_section="la_inference",
-        ):
-            from echo_personal_tool.domain.services.mbs_lite_service import refine_open_arc_contour
-
-            instance_uid = self._current_instance.sop_instance_uid if self._current_instance is not None else None
-            draft = Contour(
-                phase=phase,
-                view=view,
-                chamber=chamber,
-                mitral_annulus=annulus,
-                apex_landmark=apex,
-                points=open_points,
-                source="ai",
-                num_nodes=32,
-                frame_index=frame_index,
-                sop_instance_uid=instance_uid,
-            )
-            mask_boundary = la_mask_boundary_to_open_arc(mask, annulus[0], annulus[1], apex, num_nodes=32)
-            refined, _ = refine_open_arc_contour(
-                self._current_frame_pixels,
-                draft,
-                cine=False,
-                mask_prior=mask_boundary,
-            )
-            open_points = list(refined.points)
-            if refined.mitral_annulus is not None:
-                annulus = refined.mitral_annulus
-            if refined.apex_landmark is not None:
-                apex = refined.apex_landmark
-
-        instance_uid = self._current_instance.sop_instance_uid if self._current_instance is not None else None
-        contour = Contour(
-            phase=phase,
-            view=view,
-            chamber=chamber,
-            mitral_annulus=annulus,
-            apex_landmark=apex,
-            points=open_points,
-            source="ai",
-            num_nodes=32,
-            frame_index=frame_index,
-            sop_instance_uid=instance_uid,
-            review_pending=True,
-            refine_step=0,
-            refine_locked_indices=(),
-        )
-
-        pixel_spacing, _ = self._resolve_pixel_spacing(self._state_manager.snapshot)
-        reject_reason = explain_la_auto_reject_reason(
-            contour,
-            pixel_spacing,
-            mask_pixels=mask_pixels,
-            mask=mask,
-            roi_xyxy=self._last_segment_roi_xyxy,
-        )
-        if reject_reason is not None:
-            self.status_message.emit(tr("app.segmentation_reject", reason=reject_reason, mask=mask_pixels, arc=0))
-            return
-
-        review_status = tr(
-            "app.ai_review_prompt",
-            view=view,
-            phase=phase,
-            refine_key=shortcut_label("refine_contour"),
-            accept_key=shortcut_label("finish_tool"),
-        )
-        contours = [
-            existing
-            for existing in self._state_manager.snapshot.contours
-            if not (existing.phase == phase and existing.view == view and existing.chamber == chamber)
-        ]
-        contours.append(contour)
-        self.status_message.emit(review_status)
-        self.on_contours_changed(contours)
-
-        # Temporal fusion: after showing center contour, queue neighbors
-        self._maybe_start_temporal_fusion(
-            phase=phase,
-            view=view,
-            chamber=chamber,
-            instance_path=instance_path,
-            frame_index=frame_index,
-            original_shape=original_shape,
-            mask=mask,
-            center_contour=contour,
-        )
+        return on_la_auto_segment_finished(self, phase, view, chamber, instance_path, frame_index, original_shape, mask)
 
     # ── LA Assist for Manual Contour ────────────────────────────────────
 
@@ -3026,32 +2586,15 @@ class AppController(QObject):
         user_apex: tuple[float, float],
         frame_index: int,
     ) -> None:
-        """Handle LA inference result for manual contour assist (#552).
-
-        ``OnnxWorker`` emits the mask ndarray directly (the legacy ``{'mask': ...}`` dict
-        this handler used to expect made the whole assist path dead code — #609 recorded
-        the contract mismatch and left it out of that slice). The single-use ticket
-        admits exactly one terminal delivery of the newest request against an unchanged
-        document/frame context; anything stale keeps the drawn contour untouched.
-        """
-        from echo_personal_tool.domain.services.la_segmentation_service import build_la_assist_contour
-
-        if finish_assist_request(self, ticket) is not True:
-            return
-
-        mask = payload.get("mask") if isinstance(payload, dict) else payload
-        contour = build_la_assist_contour(
-            mask,
+        return on_la_assist_finished(
+            self,
+            payload,
+            ticket=ticket,
             user_septal=user_septal,
             user_lateral=user_lateral,
             user_apex=user_apex,
             frame_index=frame_index,
         )
-        if contour is None:
-            return  # Fallback: keep geometric ellipse
-        logger.debug("[LA-ASSIST] assisted contour ready with %d points", len(contour.points))
-        # Emit for viewer to pick up
-        self.la_assist_contour_ready.emit(contour)
 
     # ── Temporal Fusion ──────────────────────────────────────────────────
 
@@ -3067,42 +2610,17 @@ class AppController(QObject):
         mask: np.ndarray,
         center_contour: Contour,
     ) -> None:
-        """After center segment, queue neighbors if temporal fusion enabled."""
-        config = self._resolve_temporal_fusion_config()
-        if config is None:
-            return
-        if self._current_instance is None:
-            return
-        total = self._current_instance.number_of_frames
-        if total <= 1:
-            return
-
-        window = compute_window(frame_index, total, config.window)
-        neighbors = [i for i in window if i != frame_index]
-        if not neighbors:
-            return
-
-        self._fusion_in_progress = True
-        self._fusion_config = config
-        self._fusion_anchor_frame = frame_index
-        self._fusion_phase = phase
-        self._fusion_view = view
-        self._fusion_chamber = chamber
-        self._fusion_instance_path = instance_path
-        self._fusion_original_shape = original_shape
-        self._fusion_masks = {frame_index: mask}
-        self._fusion_contours = {frame_index: center_contour}
-        self._fusion_window = window
-        self._fusion_processed = {frame_index}  # anchor already done
-        self._fusion_result = None
-        # One publication ticket per run (#552): a newer run supersedes the older one,
-        # so late callbacks of a superseded run cannot contaminate the current one.
-        ticket = begin_fusion_run(self, anchor_frame=frame_index, window=tuple(window), original_shape=original_shape)
-
-        self.status_message.emit(tr_plural("status.temporal_fusion_started", len(neighbors)))
-
-        for neighbor_idx in neighbors:
-            self._queue_neighbor_segment(neighbor_idx, phase, view, chamber, instance_path, ticket)
+        return maybe_start_temporal_fusion(
+            self,
+            phase=phase,
+            view=view,
+            chamber=chamber,
+            instance_path=instance_path,
+            frame_index=frame_index,
+            original_shape=original_shape,
+            mask=mask,
+            center_contour=center_contour,
+        )
 
     def _queue_neighbor_segment(
         self,
@@ -3236,63 +2754,17 @@ class AppController(QObject):
         original_shape: tuple[int, int],
         ticket: FusionTicket,
     ) -> None:
-        """Neighbor ONNX finished — store mask and contour, try fusion."""
-        if not fusion_jobs_of(self).owns(ticket):
-            # A superseded/revoked run: its masks must never reach the current run.
-            return
-        if not isinstance(mask, np.ndarray):
-            self._on_neighbor_segment_failed(neighbor_idx, ticket=ticket)
-            return
-
-        is_la = chamber.upper() == "LA"
-        if is_la:
-            from echo_personal_tool.domain.services.la_segmentation_service import la_mask_to_contour
-
-            try:
-                open_points, annulus, apex = la_mask_to_contour(mask, num_nodes=32)
-            except ValueError:
-                self._on_neighbor_segment_failed(neighbor_idx, ticket=ticket)
-                return
-            refined_points = open_points
-        else:
-            cleaned_mask = papillary_mask_cleanup(mask, phase=phase)
-            if int(np.count_nonzero(cleaned_mask)) < 80:
-                self._on_neighbor_segment_failed(neighbor_idx, ticket=ticket)
-                return
-
-            try:
-                open_points, annulus, apex = self._open_arc_from_cleaned_mask(
-                    cleaned_mask,
-                    original_shape=original_shape,
-                    view=view,
-                )
-            except ValueError:
-                self._on_neighbor_segment_failed(neighbor_idx, ticket=ticket)
-                return
-            refined_points = exclude_papillary_concavities(open_points, annulus, apex, phase=phase)
-
-        instance_uid = self._current_instance.sop_instance_uid if self._current_instance is not None else None
-        contour = Contour(
+        return on_neighbor_segment_finished(
+            self,
+            mask,
             phase=phase,
             view=view,
             chamber=chamber,
-            mitral_annulus=annulus,
-            apex_landmark=apex,
-            points=refined_points,
-            source="ai",
-            num_nodes=len(refined_points),
-            frame_index=neighbor_idx,
-            sop_instance_uid=instance_uid,
+            instance_path=instance_path,
+            neighbor_idx=neighbor_idx,
+            original_shape=original_shape,
+            ticket=ticket,
         )
-
-        self._fusion_masks[neighbor_idx] = mask
-        self._fusion_contours[neighbor_idx] = contour
-        self._fusion_processed.add(neighbor_idx)
-
-        done = len(self._fusion_processed)
-        self.status_message.emit(tr("status.temporal_fusion_progress", done=done, total=len(self._fusion_window)))
-
-        self._try_complete_temporal_fusion(ticket)
 
     def _on_neighbor_segment_failed(self, neighbor_idx: int, *, ticket: FusionTicket) -> None:
         """Neighbor segment failed — mark processed and try fusion."""
@@ -3304,100 +2776,7 @@ class AppController(QObject):
         self._try_complete_temporal_fusion(ticket)
 
     def _try_complete_temporal_fusion(self, ticket: FusionTicket) -> None:
-        """If all window frames processed (or enough valid), run fusion.
-
-        Early-exit: if ≥3 valid frames (including anchor) have completed,
-        proceed without waiting for remaining frames (spec §1 partial fusion).
-        """
-        if not self._fusion_in_progress:
-            return
-
-        expected = len(self._fusion_window)
-        processed = len(self._fusion_processed)
-        valid = len(self._fusion_masks)  # successful segments
-
-        # Full completion
-        if processed >= expected:
-            pass
-        # Early-exit: ≥3 valid frames completed (anchor + ≥2 neighbors)
-        elif valid >= 3 and processed >= 3:
-            pass
-        else:
-            return
-
-        self._fusion_in_progress = False
-        config = self._fusion_config
-        if config is None:
-            return
-
-        # Single-use publication ticket (#552): the run publishes only while the
-        # document, study generation, SOP, calibration and contours still match the
-        # basis it began with. Any decision consumes the ticket — a stale or
-        # superseded run is dropped, not published.
-        if finish_fusion_run(self, ticket) is not True:
-            self._clear_fusion_state()
-            return
-
-        anchor = self._fusion_anchor_frame
-        center_mask = self._fusion_masks.get(anchor)
-        center_contour = self._fusion_contours.get(anchor)
-        if center_mask is None or center_contour is None:
-            return
-
-        neighbor_masks = {i: m for i, m in self._fusion_masks.items() if i != anchor}
-        neighbor_contours = {i: c for i, c in self._fusion_contours.items() if i != anchor}
-
-        # Fuse, optionally refine on the anchor frame (only while it is still the
-        # displayed one — refining against a frame the user has scrolled to would
-        # move the contour) and quality-gate the result. Publication stays behind
-        # the ticket decision above.
-        result, fused_contour = finalize_fused_contour(
-            center_mask=center_mask,
-            center_contour=center_contour,
-            neighbor_masks=neighbor_masks,
-            neighbor_contours=neighbor_contours,
-            anchor_frame=anchor,
-            phase=self._fusion_phase or "ED",
-            config=config,
-            original_shape=self._fusion_original_shape,
-            chamber=self._fusion_chamber,
-            refine_pixels=(
-                self._current_frame_pixels
-                if self._current_frame_pixels is not None
-                and self._loaded_frame_index == anchor
-                and self._should_auto_refine_after_segment()
-                else None
-            ),
-            refine_is_cine=self._current_instance is not None and self._current_instance.media_format != "dicom",
-            instance_pixel_spacing=getattr(self._current_instance, "pixel_spacing", None),
-        )
-
-        self._fusion_result = result
-
-        contours = [
-            existing
-            for existing in self._state_manager.snapshot.contours
-            if not (
-                existing.phase == fused_contour.phase
-                and existing.view == fused_contour.view
-                and existing.chamber == fused_contour.chamber
-            )
-        ]
-        contours.append(fused_contour)
-        self.on_contours_changed(contours)
-
-        self.status_message.emit(
-            tr(
-                "status.temporal_fusion_complete",
-                used=result.frames_used,
-                requested=result.frames_requested,
-            )
-        )
-
-        # Release fusion intermediate data to free memory
-        self._fusion_masks.clear()
-        self._fusion_contours.clear()
-        self._fusion_processed.clear()
+        return try_complete_temporal_fusion(self, ticket)
 
     # ── Speckle Tracking ──────────────────────────────────────────────────
 
