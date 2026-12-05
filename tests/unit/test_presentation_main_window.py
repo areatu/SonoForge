@@ -106,8 +106,6 @@ def main_window(mock_controller, tmp_path, qtbot):
     # close() alone retains the C++ tree through signal cycles. A subsequent
     # app-wide theme change then repolishes every old window and can time out.
     qtbot.addWidget(w)
-    # These tests exercise study tools/protocols, not the empty-tab welcome surface.
-    select_welcome_surface(w, False)
     return w
 
 
@@ -488,6 +486,7 @@ class TestSlotAssembly:
 
         from echo_personal_tool.presentation.layout.presets import PRESET_MIRRORED
 
+        select_welcome_surface(main_window, False)
         main_window._on_layout_preset_selected(PRESET_MIRRORED)
 
         gallery = main_window._gallery
@@ -511,28 +510,35 @@ class TestSlotAssembly:
         assert column_index >= 0
         assert main_window._content_layout.stretch(column_index) == 1
 
-    def test_classic_left_gallery_compacts_at_1366_physical_pixels(self, main_window, monkeypatch):
-        """The classic grid yields width on 1366 px displays at 100 % and 150 % DPI."""
+    @pytest.mark.parametrize(
+        ("logical_width", "dpr", "compact"),
+        ((1366, 1.0, True), (911, 1.5, True), (1920, 1.0, False)),
+    )
+    def test_classic_left_gallery_compacts_at_1366_physical_pixels(
+        self, main_window, monkeypatch, logical_width, dpr, compact
+    ):
+        """Launch the loaded workspace at the target screen width and scale."""
         from PySide6.QtWidgets import QApplication
 
         from echo_personal_tool.presentation.layout.presets import PRESET_CLASSIC
 
         main_window._layout_document = replace(main_window._layout_document, preset=PRESET_CLASSIC)
-        main_window._rebuild_layout()
+        monkeypatch.setattr(main_window, "devicePixelRatioF", lambda: dpr, raising=False)
+        # Set the screen geometry before mounting study tools, as on startup.
+        # Merely replacing devicePixelRatioF on an already shown large window
+        # is not a DPI-change event: its previous gallery minimum still applies.
+        main_window.resize(logical_width, round(768 / dpr))
+        select_welcome_surface(main_window, False)
+        main_window.show()
+        QApplication.instance().processEvents()
         gallery = main_window._gallery
 
-        for logical_width, dpr, compact in ((1366, 1.0, True), (911, 1.5, True), (1920, 1.0, False)):
-            monkeypatch.setattr(main_window, "devicePixelRatioF", lambda value=dpr: value, raising=False)
-            main_window.resize(logical_width, round(768 / dpr))
-            main_window.show()
-            QApplication.instance().processEvents()
-
-            assert main_window.width() == logical_width
-            assert gallery._horizontal_mode is compact
-            assert gallery._compact_horizontal_mode is compact
-            if compact:
-                expected_width = gallery.cell_width() + 2 * gallery.spacing() + 2 * gallery.frameWidth()
-                assert gallery.minimumWidth() == gallery.maximumWidth() == expected_width
+        assert main_window.width() == logical_width
+        assert gallery._horizontal_mode is compact
+        assert gallery._compact_horizontal_mode is compact
+        if compact:
+            expected_width = gallery.cell_width() + 2 * gallery.spacing() + 2 * gallery.frameWidth()
+            assert gallery.minimumWidth() == gallery.maximumWidth() == expected_width
 
     def test_tool_buttons_rail_takes_no_side_slot(self, main_window):
         """UI-2 PR-2: the rail is a button placement, not a slot — it never
@@ -1703,6 +1709,7 @@ class TestProtocolUi:
     def _start(main_window, protocol_id: str = "lv_linear") -> None:
         from echo_personal_tool.domain.protocols import StudyProjection
 
+        select_welcome_surface(main_window, False)
         main_window._controller.study_projection.return_value = StudyProjection()
         main_window.protocol.select(protocol_id)
 
@@ -1763,6 +1770,7 @@ class TestUaProtocolAcceptance:
 
     @staticmethod
     def _shown(main_window, qtbot) -> None:
+        select_welcome_surface(main_window, False)
         main_window.resize(1280, 800)
         main_window.show()
         qtbot.waitExposed(main_window)
