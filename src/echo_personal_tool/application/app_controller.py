@@ -558,7 +558,7 @@ class AppController(QObject):
     def _on_superseded_scan_failed(self, message: str) -> None:
         return on_superseded_scan_failed(self, message)
 
-    def load_instance(self, instance: InstanceMetadata, frame_index: int = 0):
+    def load_instance(self, instance: InstanceMetadata, frame_index: int = 0) -> None:
         return load_instance(
             self,
             instance,
@@ -615,7 +615,7 @@ class AppController(QObject):
             return
         self.frame_load_failed.emit("Series not found in study")
 
-    def _detect_leading_static_from_cache(self, path: Path, total: int):
+    def _detect_leading_static_from_cache(self, path: Path, total: int) -> int:
         return detect_leading_static_from_cache(self, path, total)
 
     def _ensure_leading_static_scanned(self) -> None:
@@ -634,7 +634,7 @@ class AppController(QObject):
         leading = self._detect_leading_static_from_cache(path, total)
         self._leading_static_frames[path] = leading
 
-    def _prefetch_leading_scan_frames(self, path: Path, total: int):
+    def _prefetch_leading_scan_frames(self, path: Path, total: int) -> None:
         return prefetch_leading_scan_frames(self, path, total, frame_loader_worker_cls=FrameLoaderWorker)
 
     def _on_leading_scan_batch_loaded(self, request_id: int, path: Path, total: int, frames: list) -> None:
@@ -663,7 +663,7 @@ class AppController(QObject):
             current = self._state_manager.snapshot.current_frame_index
             self._prefetch_playback_buffer(current)
 
-    def set_playing(self, is_playing: bool):
+    def set_playing(self, is_playing: bool) -> None:
         return set_playing(self, is_playing)
 
     def toggle_playback(self) -> None:
@@ -751,7 +751,9 @@ class AppController(QObject):
     def _clear_fusion_state(self) -> None:
         return clear_fusion_state(self)
 
-    def request_auto_segment(self, *, phase: str | None = None, view: str | None = None, chamber: str | None = None):
+    def request_auto_segment(
+        self, *, phase: str | None = None, view: str | None = None, chamber: str | None = None
+    ) -> None:
         return request_auto_segment(self, phase=phase, view=view, chamber=chamber, onnx_worker_cls=OnnxWorker)
 
     def on_doppler_markers_changed(self, dto: object) -> None:
@@ -920,7 +922,7 @@ class AppController(QObject):
         finally:
             self._advancing_frame = False
 
-    def _on_state_changed(self, state: object):
+    def _on_state_changed(self, state: object) -> None:
         return on_state_changed(self, state)
 
     def _resolve_pixel_spacing(
@@ -1062,10 +1064,10 @@ class AppController(QObject):
     def record_heart_rate_estimate(self, bpm: float, method: str) -> None:
         return record_heart_rate_estimate(self, bpm, method)
 
-    def _request_frame_if_needed(self, state: ViewerState):
+    def _request_frame_if_needed(self, state: ViewerState) -> None:
         return request_frame_if_needed(self, state, frame_loader_worker_cls=FrameLoaderWorker)
 
-    def _start_scroll_target_load(self, target: int, *, scroll: bool = False):
+    def _start_scroll_target_load(self, target: int, *, scroll: bool = False) -> None:
         return start_scroll_target_load(self, target, scroll=scroll, frame_loader_worker_cls=FrameLoaderWorker)
 
     def _mark_scroll_active(self) -> None:
@@ -1081,7 +1083,7 @@ class AppController(QObject):
         self._scroll_active = False
         self.scroll_settled.emit()
 
-    def _maybe_start_scroll_neighbors(self, center: int):
+    def _maybe_start_scroll_neighbors(self, center: int) -> None:
         return maybe_start_scroll_neighbors(self, center, frame_loader_worker_cls=FrameLoaderWorker)
 
     def _format_doppler_summary(self, dto: DopplerMeasurementDTO) -> str:
@@ -1110,7 +1112,7 @@ class AppController(QObject):
             max(1, self._frame_cache.capacity_frames() - 1),
         )
 
-    def _prefetch_playback_buffer(self, center: int):
+    def _prefetch_playback_buffer(self, center: int) -> None:
         return prefetch_playback_buffer(self, center, frame_loader_worker_cls=FrameLoaderWorker)
 
     def _prefetch_timeout_sec(self) -> float:
@@ -1144,7 +1146,7 @@ class AppController(QObject):
             target = min(target, total)
         return max(1, target)
 
-    def _tune_playback_cache(self, want_frames: int):
+    def _tune_playback_cache(self, want_frames: int) -> None:
         return tune_playback_cache(self, want_frames)
 
     def _min_prefetch_batch(self) -> int:
@@ -1191,7 +1193,7 @@ class AppController(QObject):
         elif ema > interval_ms and self._adaptive_batch_size > self._min_prefetch_batch():
             self._adaptive_batch_size -= 1
 
-    def _on_prefetch_batch_loaded(self, request_id: int, path: Path, frames: list):
+    def _on_prefetch_batch_loaded(self, request_id: int, path: Path, frames: list) -> None:
         return on_prefetch_batch_loaded(self, request_id, path, frames)
 
     def _on_prefetch_failed(self, request_id: int, message: str) -> None:
@@ -1202,15 +1204,15 @@ class AppController(QObject):
         self._prefetch_cooldown_until = perf_counter() + 5.0
         self.status_message.emit(tr("status.prefetch_failed", message=message))
 
-    def _advance_playback(self):
+    def _advance_playback(self) -> None:
         return advance_playback(
             self,
         )
 
-    def _on_frame_loaded(self, request_id: int, path: Path, frame_index: int, pixels: np.ndarray):
+    def _on_frame_loaded(self, request_id: int, path: Path, frame_index: int, pixels: np.ndarray) -> None:
         return on_frame_loaded(self, request_id, path, frame_index, pixels)
 
-    def _on_scroll_target_loaded(self, request_id: int, path: Path, frames: list):
+    def _on_scroll_target_loaded(self, request_id: int, path: Path, frames: list) -> None:
         return on_scroll_target_loaded(self, request_id, path, frames)
 
     def _on_scroll_neighbors_loaded(
@@ -1250,16 +1252,16 @@ class AppController(QObject):
                 self._current_frame_pixels = pixels
                 self.frame_loaded.emit(pixels)
 
-    def _on_frame_load_failed(self, request_id: int, message: str):
+    def _on_frame_load_failed(self, request_id: int, message: str) -> None:
         return on_frame_load_failed(self, request_id, message)
 
-    def _on_first_frame_ready(self, request_id: int, path: Path, first_frame: object):
+    def _on_first_frame_ready(self, request_id: int, path: Path, first_frame: object) -> None:
         return on_first_frame_ready(self, request_id, path, first_frame)
 
-    def _on_dicom_decoded(self, request_id: int, path: Path, frames: object):
+    def _on_dicom_decoded(self, request_id: int, path: Path, frames: object) -> None:
         return on_dicom_decoded(self, request_id, path, frames)
 
-    def _on_dicom_decode_failed(self, request_id: int, message: str):
+    def _on_dicom_decode_failed(self, request_id: int, message: str) -> None:
         return on_dicom_decode_failed(self, request_id, message)
 
     def _emit_cached_frame(self, frame_index: int) -> bool:
@@ -1367,7 +1369,7 @@ class AppController(QObject):
 
     # ── LA Auto Segment ────────────────────────────────────────────────
 
-    def request_la_auto_segment(self):
+    def request_la_auto_segment(self) -> None:
         return request_la_auto_segment(self, onnx_worker_cls=OnnxWorker)
 
     def _la_segmenter_available(self) -> bool:
@@ -1394,7 +1396,7 @@ class AppController(QObject):
         user_septal: tuple[float, float],
         user_lateral: tuple[float, float],
         user_apex: tuple[float, float],
-    ):
+    ) -> None:
         return request_la_assist_for_manual(
             self,
             frame_index=frame_index,
@@ -1452,7 +1454,7 @@ class AppController(QObject):
 
     def _queue_neighbor_segment(
         self, neighbor_idx: int, phase: str, view: str, chamber: str, instance_path: Path | None, ticket: FusionTicket
-    ):
+    ) -> None:
         return queue_neighbor_segment(
             self, neighbor_idx, phase, view, chamber, instance_path, ticket, frame_loader_worker_cls=FrameLoaderWorker
         )
@@ -1467,7 +1469,7 @@ class AppController(QObject):
         instance_path: Path | None,
         neighbor_idx: int,
         ticket: FusionTicket,
-    ):
+    ) -> None:
         return on_neighbor_frame_loaded(
             self,
             pixels,
@@ -1527,7 +1529,7 @@ class AppController(QObject):
         manual_ed: int | None = None,
         manual_es: int | None = None,
         view: str = "A4C",
-    ):
+    ) -> None:
         return run_speckle_tracking(
             self,
             contour,

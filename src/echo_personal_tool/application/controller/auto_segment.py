@@ -37,7 +37,7 @@ def request_auto_segment(
     view: str | None = None,
     chamber: str | None = None,
     onnx_worker_cls: type = OnnxWorker,
-):
+) -> None:
     if self._segment_in_progress:
         self.status_message.emit(tr("status.segmentation_in_progress"))
         return
@@ -90,7 +90,7 @@ def request_auto_segment(
 
 
 # ── seam 149: request_la_auto_segment ───────────────────────────────
-def request_la_auto_segment(self: Any, onnx_worker_cls: type = OnnxWorker):
+def request_la_auto_segment(self: Any, onnx_worker_cls: type = OnnxWorker) -> None:
     """Request LA auto-segmentation on the current A4C ES frame."""
     logger.debug("[LA-APP] request_la_auto_segment called")
 
@@ -161,7 +161,7 @@ def request_la_assist_for_manual(
     user_lateral: tuple[float, float],
     user_apex: tuple[float, float],
     onnx_worker_cls: type = OnnxWorker,
-):
+) -> None:
     """Run LA inference to assist manual contour placement.
 
     Blends AI-derived landmarks with user-provided ones, then
@@ -236,7 +236,7 @@ def queue_neighbor_segment(
     instance_path: Path | None,
     ticket: FusionTicket,
     frame_loader_worker_cls: type = FrameLoaderWorker,
-):
+) -> None:
     """Load frame at neighbor_idx and segment it."""
     if self._current_instance is None:
         return
@@ -288,7 +288,7 @@ def on_neighbor_frame_loaded(
     neighbor_idx: int,
     ticket: FusionTicket,
     onnx_worker_cls: type = OnnxWorker,
-):
+) -> None:
     """Got neighbor frame pixels — segment them."""
     if not fusion_jobs_of(self).owns(ticket):
         # A superseded/revoked run: switching studies or starting a new run

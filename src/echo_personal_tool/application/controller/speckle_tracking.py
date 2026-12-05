@@ -38,7 +38,7 @@ def run_speckle_tracking(
     manual_ed: int | None = None,
     manual_es: int | None = None,
     view: str = "A4C",
-):
+) -> None:
     """Launch speckle tracking on current CINE frames."""
     from echo_personal_tool.application.workers.speckle_worker import (
         SpeckleTrackingWorker,

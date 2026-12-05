@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 
 # ── seam 146: set_playing ───────────────────────────────
-def set_playing(self: Any, is_playing: bool):
+def set_playing(self: Any, is_playing: bool) -> None:
     if is_playing:
         self._invalidate_prefetch()
         if self._current_instance is not None and self._current_instance.path is not None:
@@ -84,7 +84,7 @@ def set_playing(self: Any, is_playing: bool):
 
 
 # ── seam 146: _advance_playback ───────────────────────────────
-def advance_playback(self: Any):
+def advance_playback(self: Any) -> None:
     _t0 = perf_counter() if _FREEZE_DIAG else 0
     # Taken before any rendering: every frame emitted by this tick stamps
     # _last_frame_shown_at with it, so _reschedule_playback_timer() subtracts the work
@@ -230,7 +230,7 @@ def advance_playback(self: Any):
 
 
 # ── seam 146: _on_state_changed ───────────────────────────────
-def on_state_changed(self: Any, state: object):
+def on_state_changed(self: Any, state: object) -> None:
     if not isinstance(state, ViewerState):
         return
     analysis_jobs_of(self).observe_state(
@@ -260,7 +260,7 @@ def on_state_changed(self: Any, state: object):
 
 
 # ── seam 146: _on_frame_loaded ───────────────────────────────
-def on_frame_loaded(self: Any, request_id: int, path: Path, frame_index: int, pixels: np.ndarray):
+def on_frame_loaded(self: Any, request_id: int, path: Path, frame_index: int, pixels: np.ndarray) -> None:
     if request_id != self._pending_load_id:
         if _FREEZE_DIAG:
             _diag_log.warning(
@@ -283,7 +283,7 @@ def on_frame_loaded(self: Any, request_id: int, path: Path, frame_index: int, pi
 
 
 # ── seam 146: _on_frame_load_failed ───────────────────────────────
-def on_frame_load_failed(self: Any, request_id: int, message: str):
+def on_frame_load_failed(self: Any, request_id: int, message: str) -> None:
     if _FREEZE_DIAG:
         _diag_log.warning(
             "[load_failed] req=%d pending=%d scroll=%d",
@@ -311,7 +311,7 @@ def on_frame_load_failed(self: Any, request_id: int, message: str):
 
 
 # ── seam 146: _on_first_frame_ready ───────────────────────────────
-def on_first_frame_ready(self: Any, request_id: int, path: Path, first_frame: object):
+def on_first_frame_ready(self: Any, request_id: int, path: Path, first_frame: object) -> None:
     """Show first frame immediately; store in cache for lazy scroll loading."""
     if request_id != self._pending_decode_id:
         return
@@ -339,7 +339,7 @@ def on_first_frame_ready(self: Any, request_id: int, path: Path, first_frame: ob
 
 
 # ── seam 146: _on_scroll_target_loaded ───────────────────────────────
-def on_scroll_target_loaded(self: Any, request_id: int, path: Path, frames: list):
+def on_scroll_target_loaded(self: Any, request_id: int, path: Path, frames: list) -> None:
     if request_id != self._scroll_load_id:
         if _FREEZE_DIAG:
             _diag_log.warning(
@@ -390,7 +390,7 @@ def on_scroll_target_loaded(self: Any, request_id: int, path: Path, frames: list
 
 
 # ── seam 146: _on_dicom_decoded ───────────────────────────────
-def on_dicom_decoded(self: Any, request_id: int, path: Path, frames: object):
+def on_dicom_decoded(self: Any, request_id: int, path: Path, frames: object) -> None:
     if request_id != self._pending_decode_id:
         return
     if self._current_instance is None:
@@ -443,7 +443,7 @@ def on_dicom_decoded(self: Any, request_id: int, path: Path, frames: object):
 
 
 # ── seam 146: _on_prefetch_batch_loaded ───────────────────────────────
-def on_prefetch_batch_loaded(self: Any, request_id: int, path: Path, frames: list):
+def on_prefetch_batch_loaded(self: Any, request_id: int, path: Path, frames: list) -> None:
     if self._current_instance is None or self._current_instance.path != path:
         return
     is_current = request_id == self._prefetch_load_id
@@ -496,7 +496,7 @@ def on_prefetch_batch_loaded(self: Any, request_id: int, path: Path, frames: lis
 
 
 # ── seam 146: _detect_leading_static_from_cache ───────────────────────────────
-def detect_leading_static_from_cache(self: Any, path: Path, total: int):
+def detect_leading_static_from_cache(self: Any, path: Path, total: int) -> int:
     """How many frames at the start of the cine are visually identical to frame 0.
 
     Runs on the main thread when Play is pressed, so it is sampled (see
@@ -532,7 +532,7 @@ def detect_leading_static_from_cache(self: Any, path: Path, total: int):
 
 
 # ── seam 146: _on_dicom_decode_failed ───────────────────────────────
-def on_dicom_decode_failed(self: Any, request_id: int, message: str):
+def on_dicom_decode_failed(self: Any, request_id: int, message: str) -> None:
     if request_id != self._pending_decode_id:
         return
     self._pending_decode_id = 0
@@ -549,7 +549,7 @@ def on_dicom_decode_failed(self: Any, request_id: int, message: str):
 
 
 # ── seam 146: _tune_playback_cache ───────────────────────────────
-def tune_playback_cache(self: Any, want_frames: int):
+def tune_playback_cache(self: Any, want_frames: int) -> None:
     """Size the frame cache budget and window for the loaded cine's prefetch target.
 
     Never exceed the RAM share taken at startup; widen eviction with the budget.

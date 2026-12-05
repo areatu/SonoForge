@@ -42,7 +42,7 @@ def load_instance(
     dicom_decode_worker_cls: type = DicomDecodeWorker,
     video_decode_worker_cls: type = VideoDecodeWorker,
     video_reader_cls: type = VideoReader,
-):
+) -> None:
     if self._study_switching:
         return
     if instance.path is None:

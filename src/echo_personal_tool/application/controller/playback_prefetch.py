@@ -29,7 +29,9 @@ logger = logging.getLogger(__name__)
 
 
 # ── seam 147: _prefetch_leading_scan_frames ───────────────────────────────
-def prefetch_leading_scan_frames(self: Any, path: Path, total: int, frame_loader_worker_cls: type = FrameLoaderWorker):
+def prefetch_leading_scan_frames(
+    self: Any, path: Path, total: int, frame_loader_worker_cls: type = FrameLoaderWorker
+) -> None:
     scan_count = min(8, total)
     batch = [i for i in range(scan_count) if not self._frame_cache.is_loaded(i)]
     if not batch:
@@ -62,7 +64,7 @@ def prefetch_leading_scan_frames(self: Any, path: Path, total: int, frame_loader
 
 
 # ── seam 147: _request_frame_if_needed ───────────────────────────────
-def request_frame_if_needed(self: Any, state: ViewerState, frame_loader_worker_cls: type = FrameLoaderWorker):
+def request_frame_if_needed(self: Any, state: ViewerState, frame_loader_worker_cls: type = FrameLoaderWorker) -> None:
     if self._current_instance is None or self._current_instance.path is None:
         return
     if self._current_instance.media_format in ("dicom", "mp4"):
@@ -156,7 +158,7 @@ def request_frame_if_needed(self: Any, state: ViewerState, frame_loader_worker_c
 # ── seam 147: _start_scroll_target_load ───────────────────────────────
 def start_scroll_target_load(
     self: Any, target: int, *, scroll: bool = False, frame_loader_worker_cls: type = FrameLoaderWorker
-):
+) -> None:
     if self._current_instance is None or self._current_instance.path is None:
         return
     if scroll and not self._state_manager.snapshot.is_playing:
@@ -201,7 +203,7 @@ def start_scroll_target_load(
 
 
 # ── seam 147: _maybe_start_scroll_neighbors ───────────────────────────────
-def maybe_start_scroll_neighbors(self: Any, center: int, frame_loader_worker_cls: type = FrameLoaderWorker):
+def maybe_start_scroll_neighbors(self: Any, center: int, frame_loader_worker_cls: type = FrameLoaderWorker) -> None:
     if self._state_manager.snapshot.is_playing:
         return
     if self._current_instance is None or self._current_instance.path is None:
@@ -277,7 +279,7 @@ def maybe_start_scroll_neighbors(self: Any, center: int, frame_loader_worker_cls
 
 
 # ── seam 147: _prefetch_playback_buffer ───────────────────────────────
-def prefetch_playback_buffer(self: Any, center: int, frame_loader_worker_cls: type = FrameLoaderWorker):
+def prefetch_playback_buffer(self: Any, center: int, frame_loader_worker_cls: type = FrameLoaderWorker) -> None:
     if self._current_instance is None or self._current_instance.path is None:
         return
     if not self._state_manager.snapshot.is_playing:
