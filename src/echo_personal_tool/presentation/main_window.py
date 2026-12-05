@@ -3047,17 +3047,10 @@ class MainWindow(QMainWindow):
                     return
 
     def _set_start_page_visible(self, visible: bool) -> None:
-        """Select the welcome page only while the main viewer surface owns a slot."""
-        if self._viewer_stack.indexOf(self._start_page) < 0 or self._viewer_stack.indexOf(self._viewer) < 0:
-            return
-        if self._ctmr.is_active:
-            # A CT/MR stack is a real content surface, never the welcome page.
-            self._ctmr.show_stack_viewer()
-            return
-        if visible:
-            self._refresh_start_page_recents()
-        target = self._start_page if visible else self._viewer
-        self._viewer_stack.setCurrentWidget(target)
+        """Empty tabs use the full surface; loaded tabs restore the workspace."""
+        from echo_personal_tool.presentation.window.welcome_surface import select_welcome_surface
+
+        select_welcome_surface(self, visible)
 
     def _sync_ctmr_surface(self) -> None:
         """Re-evaluate the CT/MR surface for the currently active tab."""

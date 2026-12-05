@@ -14,6 +14,8 @@ from time import perf_counter
 
 import pytest
 
+from echo_personal_tool.presentation.window.welcome_surface import select_welcome_surface
+
 pytestmark = pytest.mark.gui
 
 
@@ -50,6 +52,7 @@ from echo_personal_tool.presentation.main_window import MainWindow  # noqa: E402
 def _window(qtbot, *, v1: str = "", v2: str = "") -> MainWindow:
     prefs = UserPreferences(layout_state_json=v1, layout_state_v2_json=v2)
     window = MainWindow(controller=AppController(), user_preferences=prefs)
+    select_welcome_surface(window, False)
     qtbot.addWidget(window)
     window.resize(1280, 800)
     window.show()

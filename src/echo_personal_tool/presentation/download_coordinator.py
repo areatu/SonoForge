@@ -40,6 +40,7 @@ from echo_personal_tool.application.server_io import (
 from echo_personal_tool.application.tab_session import TAB_ORIGIN_FOLDER, TAB_ORIGIN_SERVER
 from echo_personal_tool.application.user_preferences import SESSION_SOURCE_FOLDER, SESSION_SOURCE_SERVER
 from echo_personal_tool.domain.models.metadata import StudyMetadata
+from echo_personal_tool.presentation.busy_indicator import preparing_dialog
 from echo_personal_tool.presentation.orthanc_study_dialog import OrthancStudyDialog
 from echo_personal_tool.presentation.tab_coordinator import TabCoordinator
 from echo_personal_tool.presentation.viewer_widget import ViewerWidget
@@ -215,17 +216,18 @@ class DownloadCoordinator:
             and persistence.store.get(study.study_uid).has_measurements
         }
         persistence_enabled = bool(window._user_preferences.measurement_persistence_enabled)
-        dialog = OrthancStudyDialog(
-            client,
-            self._cache,
-            _dialog_parent(window),
-            server_settings=settings,
-            query_service=query_service,
-            retrieve_service=retrieve_service,
-            preselect_study_uid=preselect_study_uid,
-            completion_persistence=persistence_enabled,
-            live_measurement_keys=live_keys,
-        )
+        with preparing_dialog(_dialog_parent(window)):
+            dialog = OrthancStudyDialog(
+                client,
+                self._cache,
+                _dialog_parent(window),
+                server_settings=settings,
+                query_service=query_service,
+                retrieve_service=retrieve_service,
+                preselect_study_uid=preselect_study_uid,
+                completion_persistence=persistence_enabled,
+                live_measurement_keys=live_keys,
+            )
         if persistence_enabled:
             persistence.list_saved_records(
                 lambda listing: (

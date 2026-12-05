@@ -29,8 +29,12 @@
 ## Unreleased
 
 - `fix(prefs)`: окно настроек снимает ButtonFeedback-оверлеи при любом закрытии, редактор бланка — bound-слоты вместо лямбд; teardown GUI-теста без SIGSEGV воркера. ([полностью](changelog.d/017-fix-prefs-dialog-teardown.md))
+
 - `refactor(arch)`: #752 — non-worker seams 136–140 из `AppController`: study switching, persistence, LV/LA outcomes и temporal fusion; worker patch-точки сохранены. ([полностью](changelog.d/016-refactor-arch-752.md))
+
+- `feat(ui)`: компактная стартовая страница с выбором источника и историей папок; рабочие панели скрыты до открытия исследования. ([полностью](changelog.d/015-feat-compact-start-page.md))
 - `feat(ml)`: #418 — вариант B «модель едет к данным»: headless-прогон авто-ФВ и авто-вида по папке DICOM, отчёты только из агрегатов, `ef_validation` считает отказы и пишет копию без путей. ([полностью](changelog.d/015-feat-ml-model-to-data-418.md))
+- `feat(ui)`: добавлены индикаторы ожидания при декодировании, загрузке исследований и подготовке тяжёлых диалогов; предложен компактный splash screen 480 × 280 DIP. ([полностью](changelog.d/014-feat-waiting-feedback-splash-proposal.md))
 - `feat(security)`: профиль экспорта DICOM «для передачи в датасет» по PS3.15 (Basic Profile + Retain Patient Characteristics, новые UID на экспорт, `PatientIdentityRemoved = YES`). ([полностью](changelog.d/014-feat-security-ps315-dataset-profile.md))
 - `fix(ui)`: исправлены двойной клик и сглаживание контуров в «Демонстрационной анатомии», сквозной регистронезависимый поиск инструментов, радиальное меню с настройкой «Ещё…» (`2D`, `M`, `Doppler`, `УЗИ`) и автопереход «ЛЖ-диастола» → «КСР ЛЖ» в М-режиме. ([полностью](changelog.d/013-fix-ui-workflow-radial-mmode.md))
 - `fix(ui)`: исправлены 10 замечаний по калиперу, калибровке Samsung RS85 и `.mp4`, блоку «Рост · Вес · ППТ», счётчику недавних исследований, PACS, диалогу папок, Win10-рамке и учебному режиму анатомии. ([полностью](changelog.d/012-fix-ui-clinical-qa.md))

@@ -26,6 +26,8 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication, QMenu, QToolButton, QWidget
 
+from echo_personal_tool.presentation.window.welcome_surface import select_welcome_surface
+
 pytestmark = pytest.mark.gui
 
 pytest.importorskip("pytestqt")
@@ -1233,6 +1235,7 @@ def _show_study_in_start_tab(window) -> None:
     studies = [StudyMetadata(study_uid="study.presenter", study_datetime=datetime(2026, 10, 1), series=(series,))]
     loaded = window._finish_tab_load(studies)
     window._after_tab_loaded(loaded, studies)
+    select_welcome_surface(window, False)
 
 
 class TestFullscreenKiosk:
