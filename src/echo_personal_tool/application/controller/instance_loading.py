@@ -90,9 +90,7 @@ def load_instance(
             return
 
     self._frame_cache.clear()
-    # DicomSession.open() (inside DicomDecodeWorker.run()) releases stale
-    # sessions on its worker thread: no main-thread blocking, and no race
-    # that could release_heavy() a session during frame decode.
+    # DicomDecodeWorker releases stale sessions on its own thread, never during another decode.
     self._last_pinned_frame = None
     self._loaded_source_path = None
     self._loaded_frame_index = None
@@ -157,6 +155,7 @@ def load_instance(
         self._decode_request_id += 1
         self._pending_decode_id = self._decode_request_id
         self._pending_emit_after_decode = True
+        self.decode_started.emit()
     else:
         self._state_manager.emit_state()
         self._pending_emit_after_decode = False
