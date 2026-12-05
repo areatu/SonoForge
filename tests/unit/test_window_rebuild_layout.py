@@ -329,12 +329,12 @@ def test_single_view_does_not_rebalance(_patch) -> None:
     assert _patch.shots == []
 
 
-def test_welcome_mount_short_circuits_workstation_without_saving_preferences(_patch, monkeypatch):
+def test_welcome_mount_short_circuits_workstation_and_saves_unchanged_document(_patch, monkeypatch):
     w = FakeWindow(has_study=False)
     monkeypatch.setattr(rebuild_layout, "mount_welcome_surface", lambda owner: owner is w)
     rebuild_layout.rebuild_layout(w)
     names = [entry[0] for entry in w.log]
     assert "_release_content_layout" in names
     assert "_sync_gallery_mode" not in names
-    assert "_save_layout_state" not in names
+    assert "_save_layout_state" in names
     assert names[-1] == "setUpdatesEnabled"

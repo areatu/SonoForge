@@ -86,3 +86,50 @@ def test_failed_load_restores_full_welcome(make_main_window, qtbot, tmp_path, mo
     assert win.findChild(StartPage).isVisible()
     assert not win.findChild(ThumbnailGalleryWidget).isVisible()
     assert win.findChild(QStackedWidget, "viewerStack").currentWidget() is win.findChild(StartPage)
+
+
+def test_folder_context_remove_updates_history_and_visible_list(qtbot, tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from echo_personal_tool.presentation import start_page_compact
+    from echo_personal_tool.presentation.start_page_compact import FolderDelegate, folder_menu
+
+    store = RecentStore(entries=[RecentFolder(str(tmp_path / "first")), RecentFolder(str(tmp_path / "second"))])
+    page = StartPage(recent_store=store, profile_name="full")
+    qtbot.addWidget(page)
+    listing = page.findChild(QListWidget, "startPageRecentPlacesList")
+    assert isinstance(listing.itemDelegate(), FolderDelegate)
+    remove, location = object(), object()
+    menu = Mock()
+    menu.addAction.side_effect = [remove, location]
+    menu.exec.return_value = remove
+    monkeypatch.setattr(start_page_compact, "QMenu", lambda parent: menu)
+    folder_menu(page, listing.visualItemRect(listing.item(0)).center())
+    assert [entry.path for entry in store.entries()] == [str(tmp_path / "second")]
+    assert listing.count() == 1
+    assert listing.item(0).toolTip() == str(tmp_path / "second")
+
+
+def test_layout_selected_on_welcome_is_saved_without_revealing_tools(make_main_window):
+    from PySide6.QtWidgets import QMenu
+
+    from echo_personal_tool.infrastructure.user_preferences import UserPreferences
+    from echo_personal_tool.presentation.layout.presets import PRESET_FILMSTRIP, LayoutConfigV2
+
+    preferences = UserPreferences()
+    window = make_main_window(user_preferences=preferences)
+    window.show()
+    menu = window.findChild(QMenu, "appMenuLayout")
+    preset = next(action for action in menu.actions() if action.data() == ("preset", PRESET_FILMSTRIP))
+    preset.trigger()
+    tools_menu = menu.findChild(QMenu, "layoutToolButtonsMenu")
+    rail = next(action for action in tools_menu.actions() if action.data() == ("tool_buttons", "rail"))
+    rail.trigger()
+    saved = preferences.layout_state_v2_json
+    assert LayoutConfigV2.from_json(saved) == LayoutConfigV2(preset=PRESET_FILMSTRIP, tool_buttons="rail")
+    assert window.findChild(StartPage).isVisible()
+    assert not window.findChild(ToolPanel).isVisible()
+    select_welcome_surface(window, False)
+    assert window.findChild(ToolPanel) is not None
+    select_welcome_surface(window, True)
+    assert preferences.layout_state_v2_json == saved

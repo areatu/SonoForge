@@ -12,6 +12,7 @@ import pytest
 
 from echo_personal_tool.application.frame_cache import FrameCacheStatus
 from echo_personal_tool.infrastructure.i18n import tr
+from echo_personal_tool.presentation.window.welcome_surface import select_welcome_surface
 
 pytestmark = pytest.mark.gui
 
@@ -105,6 +106,8 @@ def main_window(mock_controller, tmp_path, qtbot):
     # close() alone retains the C++ tree through signal cycles. A subsequent
     # app-wide theme change then repolishes every old window and can time out.
     qtbot.addWidget(w)
+    # These tests exercise study tools/protocols, not the empty-tab welcome surface.
+    select_welcome_surface(w, False)
     return w
 
 

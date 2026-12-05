@@ -16,6 +16,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from echo_personal_tool.presentation.window.welcome_surface import select_welcome_surface
+
 pytestmark = pytest.mark.gui
 
 from PySide6.QtCore import Qt
@@ -58,6 +60,7 @@ def _window(qtbot):
     qtbot.waitExposed(window)
     window._viewer._current_frame = np.full((160, 200), 60, dtype=np.uint8)
     window._has_loaded_study = True
+    select_welcome_surface(window, False)
     window._refresh_tool_buttons()
     return window
 

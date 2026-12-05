@@ -45,6 +45,10 @@ def rebuild_layout(w: Any) -> None:
         w._teardown_bottom_gallery()
         w._clear_splitter(w._content_splitter)
         if mount_welcome_surface(w):
+            # Persist the chosen document, never geometry from the empty surface.
+            # Layout-menu changes must survive a restart even before a study opens.
+            w.statusBar().setVisible(document.status_bar_visible)
+            w._save_layout_state()
             return
         w._sync_gallery_mode(plan)
 

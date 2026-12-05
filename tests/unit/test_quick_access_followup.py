@@ -123,7 +123,7 @@ def test_patient_metric_editors_are_compact_instead_of_stretched(qtbot):
         assert spin.minimumWidth() == spin.maximumWidth()
 
 
-def test_long_continue_caption_wraps_without_truncating_the_action(qtbot, tmp_path):
+def test_long_continue_target_does_not_reveal_removed_action(qtbot, tmp_path):
     from echo_personal_tool.presentation.start_page import StartPage
 
     folder = tmp_path / ("Long study name " * 8)
@@ -137,9 +137,8 @@ def test_long_continue_caption_wraps_without_truncating_the_action(qtbot, tmp_pa
     button = page.continue_button
     assert folder.name in button.text()
     assert button.accessibleName() == button.text()
-    assert button.height() >= 44
-    assert button._caption.wordWrap()
-    assert button._caption.width() < page._sidebar.width()
+    assert not button.isVisible()
+    assert page.open_folder_button.isVisible()
 
 
 def test_labelled_toolbar_allocates_space_for_both_icon_and_full_caption(qtbot):
