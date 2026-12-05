@@ -204,7 +204,10 @@ class EmptyTabPlaceholder(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        from echo_personal_tool.presentation.busy_indicator import BusySpinner
+
         self.setObjectName("emptyTabPlaceholder")
+        self._spinner = BusySpinner(self)
         self._title = QLabel(self)
         self._title.setObjectName("emptyTabTitle")
         self._title.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -215,6 +218,7 @@ class EmptyTabPlaceholder(QWidget):
         self._hint.setWordWrap(True)
         layout = QVBoxLayout(self)
         layout.addStretch(1)
+        layout.addWidget(self._spinner, alignment=Qt.AlignmentFlag.AlignHCenter)
         layout.addWidget(self._title)
         layout.addWidget(self._hint)
         layout.addStretch(1)

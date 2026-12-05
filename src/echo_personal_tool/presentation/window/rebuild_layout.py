@@ -18,10 +18,12 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from echo_personal_tool.presentation.focus_mode import focus_plan
 from echo_personal_tool.presentation.layout.presets import SLOT_PANES, SLOT_RAIL, SLOT_SPLIT, slot_plan
+from echo_personal_tool.presentation.window.welcome_surface import mount_welcome_surface, restore_window_activation
 
 
 def rebuild_layout(w: Any) -> None:
     """Assemble the content row from the slot table (spec §8.1: no flag branches)."""
+    was_active = w.isActiveWindow()
     document = w._layout_document
     multiview = w._multiview_mode
     # the focus view is a tab-scoped overlay over the chosen preset,
@@ -42,6 +44,12 @@ def rebuild_layout(w: Any) -> None:
         w._release_content_layout()
         w._teardown_bottom_gallery()
         w._clear_splitter(w._content_splitter)
+        if mount_welcome_surface(w):
+            # Persist the chosen document, never geometry from the empty surface.
+            # Layout-menu changes must survive a restart even before a study opens.
+            w.statusBar().setVisible(document.status_bar_visible)
+            w._save_layout_state()
+            return
         w._sync_gallery_mode(plan)
 
         if SLOT_RAIL in (plan.left, plan.right):
@@ -147,6 +155,8 @@ def rebuild_layout(w: Any) -> None:
         w._save_layout_state()
     finally:
         w._content_widget.setUpdatesEnabled(True)
+        if was_active:
+            QTimer.singleShot(0, lambda: restore_window_activation(w))
     if w._mmode_active and not multiview:
         w._sync_mmode_surface_visibility()
     elif w._mmode_vertical_splitter is not None:

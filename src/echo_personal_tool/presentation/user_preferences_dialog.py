@@ -83,6 +83,7 @@ from echo_personal_tool.application.user_preferences import (
     save_user_preferences,
 )
 from echo_personal_tool.keyboard_shortcuts import shortcut_label
+from echo_personal_tool.presentation.busy_indicator import preparing_dialog
 from echo_personal_tool.presentation.display_formats import format_storage_bytes
 from echo_personal_tool.presentation.layout.layout_settings import LayoutSettingsWidget
 from echo_personal_tool.presentation.layout.presets import resolve_document
@@ -419,14 +420,15 @@ def show_user_preferences_dialog(
 ) -> bool:
     from echo_personal_tool.presentation.ui_animations import exec_animated
 
-    dialog = UserPreferencesDialog(
-        parent,
-        on_apply=on_apply,
-        orthanc_cache=orthanc_cache,
-        protected_cache_sessions=protected_cache_sessions,
-        measurement_storage_action=measurement_storage_action,
-        initial_tab=initial_tab,
-    )
+    with preparing_dialog(parent):
+        dialog = UserPreferencesDialog(
+            parent,
+            on_apply=on_apply,
+            orthanc_cache=orthanc_cache,
+            protected_cache_sessions=protected_cache_sessions,
+            measurement_storage_action=measurement_storage_action,
+            initial_tab=initial_tab,
+        )
     return exec_animated(dialog) == QDialog.DialogCode.Accepted
 
 

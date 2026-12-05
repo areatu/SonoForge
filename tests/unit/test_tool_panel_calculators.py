@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from echo_personal_tool.presentation.window.welcome_surface import select_welcome_surface
+
 pytestmark = pytest.mark.gui
 
 from PySide6.QtWidgets import QApplication
@@ -263,6 +265,7 @@ def test_manual_rap_real_window_edit_restart_and_clear(tmp_path, qtbot) -> None:
     first = controller_for_disk()
     first_window = MainWindow(controller=first, user_preferences=preferences)
     qtbot.addWidget(first_window)
+    select_welcome_surface(first_window, False)
     wait_for_load(first)
     first_window._tool_panel.set_calculations(evaluate(resolve_study_inputs(doppler=None, manual={})), has_study=True)
     first_window.show()
@@ -291,6 +294,7 @@ def test_manual_rap_real_window_edit_restart_and_clear(tmp_path, qtbot) -> None:
     assert restarted._calculator_inputs.manual(uid) == {"rap": 8.0}
     restarted_window = MainWindow(controller=restarted, user_preferences=preferences)
     qtbot.addWidget(restarted_window)
+    select_welcome_surface(restarted_window, False)
     restarted_window._tool_panel.set_calculations(
         evaluate(resolve_study_inputs(doppler=None, manual=restarted._calculator_inputs.manual(uid))),
         has_study=True,
