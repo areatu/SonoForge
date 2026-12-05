@@ -28,6 +28,7 @@
 
 ## Unreleased
 
+- `refactor(arch)`: #97919 — AppController < 1500/2000 строк и выпущен из size-базы (швы 146–150): 24 метода → `controller/*` листья, worker-классы разрешаются в момент вызова, monkeypatch-швы сохранены. ([полностью](changelog.d/018-refactor-arch-97919.md))
 - `fix(prefs)`: окно настроек снимает ButtonFeedback-оверлеи при любом закрытии, редактор бланка — bound-слоты вместо лямбд; teardown GUI-теста без SIGSEGV воркера. ([полностью](changelog.d/017-fix-prefs-dialog-teardown.md))
 - `refactor(arch)`: #752 — non-worker seams 136–140 из `AppController`: study switching, persistence, LV/LA outcomes и temporal fusion; worker patch-точки сохранены. ([полностью](changelog.d/016-refactor-arch-752.md))
 - `feat(ml)`: #418 — вариант B «модель едет к данным»: headless-прогон авто-ФВ и авто-вида по папке DICOM, отчёты только из агрегатов, `ef_validation` считает отказы и пишет копию без путей. ([полностью](changelog.d/015-feat-ml-model-to-data-418.md))
