@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QApplication
 
 from echo_personal_tool.domain.services.cardiac_study import is_cardiac_cine
 from echo_personal_tool.presentation.tool_buttons import buttons as tool_buttons
+from echo_personal_tool.presentation.window.welcome_surface import select_welcome_surface
 
 
 def test_ds_markers_sits_immediately_before_calibration() -> None:
@@ -65,6 +66,7 @@ def test_the_button_latches_for_the_current_clip_only(qtbot) -> None:
         user_preferences=UserPreferences(tool_panel_v2=True, show_heart_rate_tools=True),
     )
     qtbot.addWidget(window)
+    select_welcome_surface(window, False)
     manager = window._controller.state_manager
     manager._instance = InstanceMetadata(
         sop_instance_uid="1.2.3.ds",
@@ -104,6 +106,7 @@ def test_the_button_refuses_a_non_2d_clip(qtbot) -> None:
 
     window = MainWindow(controller=AppController(), user_preferences=UserPreferences(tool_panel_v2=True))
     qtbot.addWidget(window)
+    select_welcome_surface(window, False)
     instance = InstanceMetadata(
         sop_instance_uid="1.2.3.pw",
         series_uid="1.2.3",
@@ -137,6 +140,7 @@ def test_the_button_follows_the_heart_rate_setting(qtbot) -> None:
     preferences = UserPreferences(tool_panel_v2=True)
     window = MainWindow(controller=AppController(), user_preferences=preferences)
     qtbot.addWidget(window)
+    select_welcome_surface(window, False)
 
     row = window._tool_row
     assert row is not None

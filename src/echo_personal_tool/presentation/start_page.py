@@ -61,6 +61,7 @@ from echo_personal_tool.application.recent_folders import (
 )
 from echo_personal_tool.keyboard_shortcuts import append_shortcut_hint
 from echo_personal_tool.presentation.dark_theme import get_theme_tokens
+from echo_personal_tool.presentation.start_page_compact import build_compact_welcome, refresh_compact_text
 from echo_personal_tool.presentation.study_browser import (
     PERIODS,
     STATUS_DRAFT,
@@ -236,6 +237,7 @@ class StartPage(QWidget):
         body.setStretchFactor(1, 1)
         body.setSizes([240, 940, 300])
         root.addWidget(body, 1)
+        build_compact_welcome(self, root)
 
         self.open_folder_button.clicked.connect(lambda: self.open_folder_requested.emit())
         self.load_server_button.clicked.connect(lambda: self.load_from_server_requested.emit())
@@ -244,7 +246,6 @@ class StartPage(QWidget):
         self.documents_button.clicked.connect(lambda: self.documents_requested.emit())
         self.feedback_button.clicked.connect(lambda: self.feedback_requested.emit())
         self.settings_button.clicked.connect(lambda: self.settings_requested.emit())
-        self.help_button.clicked.connect(lambda: self.help_requested.emit())
         self.open_study_button.clicked.connect(self._open_selected_study)
         self._search_edit.textChanged.connect(lambda _text: self._refresh_browser())
         self._period_group.idClicked.connect(self._on_period_clicked)
@@ -562,9 +563,11 @@ class StartPage(QWidget):
     # ── public API (unchanged Э5 contract) ─────────────────────────────
 
     def _emit_theme(self) -> None:
+        refresh_compact_text(self)
         self.theme_changed.emit(str(self._theme_combo.currentData()))
 
     def _emit_language(self) -> None:
+        refresh_compact_text(self)
         self.language_changed.emit(str(self._language_combo.currentData()))
 
     def set_theme(self, theme: str) -> None:
@@ -572,12 +575,14 @@ class StartPage(QWidget):
         if index >= 0:
             with QSignalBlocker(self._theme_combo):
                 self._theme_combo.setCurrentIndex(index)
+        refresh_compact_text(self)
 
     def set_language(self, language: str) -> None:
         index = self._language_combo.findData(language)
         if index >= 0:
             with QSignalBlocker(self._language_combo):
                 self._language_combo.setCurrentIndex(index)
+        refresh_compact_text(self)
 
     def reload_text(self) -> None:
         """Refresh visible strings after the active UI language changes."""
@@ -591,7 +596,7 @@ class StartPage(QWidget):
         self.open_folder_button.setToolTip(append_shortcut_hint(tr("start_page.open_folder_tip"), "open_folder"))
         self.load_server_button.setText(tr("start_page.load_server"))
         self.load_server_button.setToolTip(append_shortcut_hint(tr("start_page.load_server_tip"), "load_server"))
-        self._places_title.setText(tr("start_page.recent_places"))
+        self._places_title.setText(tr("welcome.recent_folders"))
         self._places_empty.setText(tr("start_page.recent_places_empty"))
         self._studies_empty.setText(tr("start_page.recent_studies_empty") + "\n" + tr("start_page.drop_hint"))
         self._no_results_label.setText(tr("start_page.no_results"))
@@ -626,32 +631,34 @@ class StartPage(QWidget):
         self._refresh_continue_button()
         self._refresh_footer()
         self._apply_theme()
+        refresh_compact_text(self)
 
     def refresh_recent_places(self, entries: Iterable[RecentFolderEntry] | None = None) -> None:
-        """Re-read and display up to eight places, with missing folders greyed out."""
+        """Display six recent folders, or the expanded history; retain missing sources."""
         folders = (
             list(entries if entries is not None else self._recent_store.entries())
             if self._profile_capabilities.recent_folders
             else []
         )
-        folders = folders[:MAX_START_PAGE_RECENT_PLACES]
+        expanded = hasattr(self, "_welcome_all") and self._welcome_all.isChecked()
+        if hasattr(self, "_welcome_all"):
+            self._welcome_all.setVisible(len(folders) > 6)
+        folders = folders if expanded else folders[:6]
         self._places_list.clear()
         self._places_empty.setVisible(not folders)
         self._places_list.setVisible(bool(folders))
-        row_height = max(38, self._places_list.fontMetrics().lineSpacing() + 18)
+        row_height = max(56, self._places_list.fontMetrics().lineSpacing() * 2 + 14)
         for folder in folders:
             path = Path(folder.path)
             label = path.name or folder.path
             prefix = "★  " if folder.pinned else ""
-            item = QListWidgetItem(prefix + label)
+            item = QListWidgetItem(prefix + label + "\n" + folder.path)
+            item.setToolTip(folder.path)
             item.setData(Qt.ItemDataRole.UserRole, folder.path)
             item.setSizeHint(QSize(0, row_height))
-            if not folder.exists:
-                item.setForeground(QColor(get_theme_tokens()["text.2"]))
-                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
             self._places_list.addItem(item)
-        self._places_list.setMinimumHeight(row_height + 4)
-        self._places_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._places_list.setFixedHeight(row_height * min(len(folders), 6) + 4)
+        refresh_compact_text(self)
 
     def set_show_patient_data(self, enabled: bool) -> None:
         """Apply privacy to every display/search surface; hidden names cannot filter rows."""
@@ -703,11 +710,9 @@ class StartPage(QWidget):
         self._ui_font_size = max(10, int(font_size))
 
     def focus_search(self) -> None:
-        """Put keyboard focus into the study search field (Ctrl+F target)."""
-        if not self._profile_capabilities.recent_studies:
-            return
-        self._search_edit.setFocus(Qt.FocusReason.ShortcutFocusReason)
-        self._search_edit.selectAll()
+        """Legacy Ctrl+F target: focus folder history, not the removed browser."""
+        target = self._places_list if self._places_list.isVisible() else self.open_folder_button
+        target.setFocus(Qt.FocusReason.ShortcutFocusReason)
 
     def refresh_theme(self) -> None:
         """Apply the active clinical palette without rebuilding the page."""
@@ -1093,4 +1098,16 @@ class StartPage(QWidget):
             + "; border: none; border-bottom: 1px solid "
             + tokens["line.1"]
             + "; padding: 6px; }"
+        )
+
+        self.setStyleSheet(
+            self.styleSheet()
+            + (
+                f"QScrollArea#welcomeScroll, QScrollArea#welcomeScroll > QWidget > QWidget {{ background: {tokens['surface.0']}; border: none; }}"
+                f"QLabel#welcomeBrand {{ font-size: {max(24, self._ui_font_size + 12)}px; font-weight: 600; color: {tokens['text.1']}; }}"
+                f"QWidget#welcomeContent, QWidget#startPageRecentPlaces {{ background: {tokens['surface.0']}; }}"
+                f"QLabel#welcomeSubtitle, QLabel#welcomeDrop {{ color: {tokens['text.2']}; }}"
+                f"QToolButton {{ background: transparent; color: {tokens['text.2']}; border: none; padding: 6px; }}"
+                "QToolButton::menu-indicator { image: none; }"
+            )
         )

@@ -61,7 +61,7 @@ def test_primary_actions_and_help_emit_native_signals(qapp) -> None:
     page.open_folder_button.click()
     page.load_server_button.click()
     page.continue_button.click()  # disabled until a previous session is known
-    page.help_button.click()
+    page.help_button.menu().actions()[0].trigger()
 
     opened_folder.assert_called_once_with()
     loaded_server.assert_called_once_with()
@@ -78,13 +78,14 @@ def test_recent_places_are_limited_and_missing_places_are_disabled(qapp, tmp_pat
         RecentFolder(str(tmp_path / f"missing-{index}")) for index in range(9)
     ]
     page = _page(qapp, entries=entries)
-    assert page._places_list.count() == 8
+    assert page._places_list.count() == 6
     assert page._places_list.item(0).text().startswith("★")
-    assert page._places_list.item(0).flags() & Qt.ItemFlag.ItemIsEnabled
+    assert str(existing) in page._places_list.item(0).text()
     missing = page._places_list.item(1)
-    assert not missing.flags() & Qt.ItemFlag.ItemIsEnabled
-    assert missing.toolTip() == ""
-    assert str(tmp_path) not in missing.text()
+    assert missing.flags() & Qt.ItemFlag.ItemIsEnabled
+    assert missing.toolTip() == str(tmp_path / "missing-0")
+    page._welcome_all.setChecked(True)
+    assert page._places_list.count() == 10
 
 
 def test_recent_place_click_emits_path_but_missing_place_does_not(qapp, tmp_path: Path) -> None:
@@ -102,7 +103,7 @@ def test_recent_place_click_emits_path_but_missing_place_does_not(qapp, tmp_path
     page._places_list.itemClicked.emit(page._places_list.item(0))
     page._places_list.itemClicked.emit(page._places_list.item(1))
 
-    selected.assert_called_once_with(str(existing))
+    assert selected.call_args_list == [((str(existing),),), ((str(tmp_path / "gone"),),)]
 
 
 def test_continue_target_tracks_local_and_server_sessions(qapp, tmp_path: Path) -> None:
@@ -178,18 +179,20 @@ def test_recent_study_rows_fill_the_browser_table(qapp) -> None:
 
 
 def test_browser_fills_the_area_and_title_follows_ui_font_size(qapp) -> None:
+    from PySide6.QtWidgets import QLabel, QWidget
+
     page = _page(qapp)
     page.set_ui_font_size(18)
     page.refresh_theme()
     page.resize(1600, 920)
     page.show()
     qapp.processEvents()
-
-    # The A2 browser is not a centred welcome column any more: sidebar +
-    # table + detail panel span the whole viewer area.
-    assert page._content.width() > 700
-    assert page._studies_table.width() > 600
-    assert page._title.font().pixelSize() == 32
+    content = page.findChild(QWidget, "welcomeContent")
+    brand = page.findChild(QLabel, "welcomeBrand")
+    assert content is not None and content.width() <= 680
+    assert brand is not None and brand.font().pixelSize() == 30
+    assert not page._detail_panel.isVisible()
+    assert not page._studies_table.isVisible()
 
 
 def test_start_page_is_language_refreshable(qapp) -> None:
@@ -322,17 +325,12 @@ def test_no_results_state_clears_when_the_search_clears(qapp) -> None:
     page.set_recent_studies(_browser_rows())
     page.show()
     qapp.processEvents()
-
     page._search_edit.setText("zzzz-no-match")
-    qapp.processEvents()
-    assert page._studies_table.rowCount() == 0
-    assert page._no_results.isVisible()
-    assert page._studies_empty.isHidden()
-
+    assert not page._studies_table.isVisible()
+    assert not page._no_results.isVisible()
+    assert page.open_folder_button.isVisible()
     page._search_edit.clear()
-    qapp.processEvents()
-    assert page._studies_table.rowCount() == 3
-    assert page._no_results.isHidden()
+    assert not page._studies_table.isVisible()
 
 
 def test_selection_does_not_open_but_activation_and_button_do(qapp) -> None:
@@ -407,32 +405,32 @@ def test_drop_folder_and_file_emit_recent_folder_requested(qapp, tmp_path: Path)
 def test_focus_search_puts_focus_into_the_search_edit(qapp) -> None:
     page = _page(qapp)
     page.show()
+    page.activateWindow()
     qapp.processEvents()
-
     page.focus_search()
     qapp.processEvents()
-    assert page._search_edit.hasFocus()
+    assert page.open_folder_button.hasFocus()
+    assert not page._search_edit.isVisible()
 
 
 def test_sidebar_controls_stay_inside_fixed_column(qtbot) -> None:
-    from PySide6.QtWidgets import QSplitter
+    from PySide6.QtWidgets import QWidget
 
     from echo_personal_tool.presentation.start_page import StartPage
 
     page = StartPage(profile_name="full")
     qtbot.addWidget(page)
-    page.resize(1000, 700)
+    page.resize(700, 600)
     page.show()
     qtbot.wait(10)
-    sidebar = page._sidebar
-    assert sidebar.minimumWidth() == sidebar.maximumWidth()
-    splitter = page.findChild(QSplitter, "startPageBodySplitter")
-    splitter.setSizes([100, 600, 300])
-    qtbot.wait(10)
-    for control in (page.continue_button, page._theme_combo, page._language_combo):
-        origin = control.mapTo(sidebar.viewport(), control.rect().topLeft())
-        assert origin.x() >= 0
-        assert origin.x() + control.width() <= sidebar.viewport().width()
+    content = page.findChild(QWidget, "welcomeContent")
+    assert content is not None and content.width() <= page.width()
+    for control in (page.open_folder_button, page.load_server_button):
+        assert control.isVisible()
+        assert control.mapTo(page, control.rect().topRight()).x() < page.width()
+    assert not page._sidebar.isVisible()
+    assert not page._theme_combo.isVisible()
+    assert page._welcome_theme.isVisible()
 
 
 def test_patient_data_gate_covers_table_detail_tooltip_and_search(qapp, qtbot):
@@ -472,10 +470,9 @@ def test_help_is_anchored_below_expanding_recent_places(qapp, qtbot, tmp_path):
     first_height = page._places_list.height()
     page.resize(1200, 1200)
     qapp.processEvents()
-    assert page._places_list.height() >= first_height + 150
-    host = page._sidebar.widget()
-    assert host.height() - (page._footer.y() + page._footer.height()) < 24
-    assert page._links_card.mapTo(host, QPoint(0, 0)).y() > page._places_card.y() + page._places_card.height()
+    assert page._places_list.height() == first_height
+    assert page.help_button.mapTo(page, QPoint()).y() > page._places_list.mapTo(page, QPoint()).y()
+    assert page.settings_button.isVisible()
 
 
 def test_recent_study_names_and_dates_get_readable_width(qapp, qtbot):
@@ -484,29 +481,15 @@ def test_recent_study_names_and_dates_get_readable_width(qapp, qtbot):
     page = _page(qapp)
     qtbot.addWidget(page)
     page.set_recent_studies(
-        [
-            RecentStudySummary(
-                key="example",
-                title="Echo example",
-                patient_surname="SyntheticFamily",
-                study_date="2026-10-27",
-                clip_count=12,
-                measurement_count=3,
-            )
-        ]
+        [RecentStudySummary(key="example", title="Echo example", patient_surname="SyntheticFamily")]
     )
-    page.set_show_patient_data(True)
     page.resize(1200, 840)
     page.show()
     qapp.processEvents()
-    table = page._studies_table
-    assert table.columnWidth(0) >= table.fontMetrics().horizontalAdvance("SyntheticFamily") + 24
-    assert table.columnWidth(1) >= table.fontMetrics().horizontalAdvance("2026-10-27") + 24
-    assert table.isColumnHidden(5)
-    assert "3" in table.item(0, 4).toolTip()
-    page.resize(1600, 840)
-    qapp.processEvents()
-    assert not table.isColumnHidden(5)
+    assert not page._studies_table.isVisible()
+    assert not page._detail_panel.isVisible()
+    assert not page.continue_button.isVisible()
+    assert page._places_card.isVisible()
 
 
 def test_patient_surname_is_plain_text_even_when_it_looks_like_markup(qapp, qtbot):

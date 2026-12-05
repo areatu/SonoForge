@@ -140,6 +140,7 @@ class FakeWindow:
 @pytest.fixture(autouse=True)
 def _patch(monkeypatch):
     calls: list = []
+    monkeypatch.setattr(wire_ui_module, "install_decode_busy_feedback", lambda *_args: None)
     monkeypatch.setattr(
         wire_ui_module,
         "install_study_header_controls",
