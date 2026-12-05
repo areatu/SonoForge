@@ -13,6 +13,11 @@ The preselected variant comes from the file class (§5), the two optional
 cleanups (§3.3 quasi-identifiers, §7 private blocks) are off by default, and
 when the experimental text detector is enabled its finding is shown as advice —
 never applied silently.
+
+A third switch, **for dataset transfer (DICOM PS3.15)**, is for clips that leave
+the clinic for a training dataset: it applies the Basic Confidentiality Profile
+on top (dates, institution, people and free text removed, UIDs regenerated),
+locks variant B and turns both optional cleanups on.
 """
 
 from __future__ import annotations
@@ -130,6 +135,7 @@ class DicomExportDialog(QDialog):
         text_detector: bool = False,
         default_quasi: bool = False,
         default_private: bool = False,
+        default_dataset: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("export_dicom.title"))
@@ -157,6 +163,10 @@ class DicomExportDialog(QDialog):
         self._private_check = QCheckBox(tr("export_dicom.clean_private"), self)
         self._private_check.setChecked(default_private)
         self._private_check.setToolTip(tr("export_dicom.clean_private_hint"))
+        self._dataset_check = QCheckBox(tr("export_dicom.dataset_transfer"), self)
+        self._dataset_check.setToolTip(tr("export_dicom.dataset_transfer_hint"))
+        # Remember what the user had chosen, so unticking the profile gives it back.
+        self._before_dataset = (recommended, default_quasi, default_private)
 
         self._preview = QLabel(self)
         self._preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -192,9 +202,13 @@ class DicomExportDialog(QDialog):
         layout.addWidget(self._detector_label)
         layout.addWidget(self._quasi_check)
         layout.addWidget(self._private_check)
+        layout.addWidget(self._dataset_check)
         layout.addWidget(buttons)
 
         self._mask_radio.toggled.connect(self._refresh_preview)
+        self._dataset_check.toggled.connect(self._on_dataset_toggled)
+        if default_dataset:
+            self._dataset_check.setChecked(True)
         self._apply_palette()
         self._refresh_preview()
 
@@ -211,20 +225,45 @@ class DicomExportDialog(QDialog):
             clean_quasi_identifiers=self._quasi_check.isChecked(),
             clean_private_tags=self._private_check.isChecked(),
             verify_pixels=self._detector_enabled,
+            dataset_transfer=self.dataset_transfer,
         )
+
+    @property
+    def dataset_transfer(self) -> bool:
+        return self._dataset_check.isChecked()
+
+    def _on_dataset_toggled(self, checked: bool) -> None:
+        """Lock variant B and both cleanups while the PS3.15 profile is on."""
+        if checked:
+            self._before_dataset = (
+                self._mask_radio.isChecked(),
+                self._quasi_check.isChecked(),
+                self._private_check.isChecked(),
+            )
+            self._mask_radio.setChecked(True)
+            self._quasi_check.setChecked(True)
+            self._private_check.setChecked(True)
+        else:
+            mask, quasi, private = self._before_dataset
+            self._mask_radio.setChecked(mask)
+            self._tags_radio.setChecked(not mask)
+            self._quasi_check.setChecked(quasi)
+            self._private_check.setChecked(private)
+        for widget in (self._tags_radio, self._mask_radio, self._quasi_check, self._private_check):
+            widget.setEnabled(not checked)
 
     def user_action(self) -> str:
         """How the choice relates to the profile recommendation (§9).
 
         The dialog cannot move the mask, so the vocabulary maps as: ``принял`` —
         the recommended variant and no extra cleanup; ``подвинул`` — the variant
-        kept, but the quasi-identifier or private-tag cleanup turned on; and
+        kept, but the quasi-identifier, private-tag or dataset cleanup turned on; and
         ``отключил`` / ``включил`` — the mask state flipped against the advice.
         """
         recommended, _reason = profile_recommends_pixel_masking(self._context, *self._mask_geometry())
         if self.mask_pixels != recommended:
             return "отключил" if not self.mask_pixels else "включил"
-        if self._quasi_check.isChecked() or self._private_check.isChecked():
+        if self._quasi_check.isChecked() or self._private_check.isChecked() or self.dataset_transfer:
             return "подвинул"
         return "принял"
 
@@ -250,6 +289,7 @@ class DicomExportDialog(QDialog):
             f"applied_band={band if self.mask_pixels else None}",
             f"profile_band={band}",
             f"files={self._files}",
+            f"dataset_profile={self.dataset_transfer}",
             f"user_action={self.user_action() if accepted else 'отменил'}",
         ]
         return " ".join(fields)

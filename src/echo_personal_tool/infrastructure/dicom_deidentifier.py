@@ -16,6 +16,13 @@ Two independent layers, exactly as agreed in ``docs/deidentification_design.md``
   pixel data is decoded and rewritten uncompressed, because a mask cannot be
   written into a JPEG bitstream.
 
+With ``dataset_transfer`` on, the tag layer additionally applies the DICOM
+PS3.15 Basic Application Level Confidentiality Profile
+(:mod:`~echo_personal_tool.infrastructure.dicom_dataset_profile`): dates,
+institution, people and free text go, UIDs are regenerated per export, private
+blocks always go, and the file declares ``PatientIdentityRemoved = YES`` with
+its de-identification method codes.
+
 The result carries a verification report (§8): the produced bytes are searched
 for the identifiers that were just removed, and — when the experimental detector
 is switched on — the masked pixels are re-checked for surviving text.
@@ -24,8 +31,9 @@ is switched on — the masked pixels are re-checked for surviving text.
 from __future__ import annotations
 
 import logging
+import secrets
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from pathlib import Path
 
@@ -46,6 +54,13 @@ from echo_personal_tool.domain.services.phi_verification import (
     top_band_rows,
     verify_bytes,
     verify_masked_frame,
+)
+from echo_personal_tool.infrastructure.dicom_dataset_profile import (
+    DatasetProfileOutcome,
+    UidRemapper,
+    apply_dataset_profile,
+    source_values,
+    stamp_deidentification_method,
 )
 from echo_personal_tool.infrastructure.phi_mask_profiles import (
     PhiMaskContext,
@@ -98,6 +113,31 @@ class DeidentificationOptions:
     pseudonym: str = "ANON"
     #: Run the experimental text detector as a verification layer (§8 layer 2).
     verify_pixels: bool = False
+    #: Apply the PS3.15 "dataset transfer" profile on top of the cleanup above
+    #: (implies quasi-identifier and private-tag cleanup).
+    dataset_transfer: bool = False
+    #: Per-export secret for UID regeneration and the salted ``PatientID``.  One
+    #: export must share one salt (see :func:`with_export_salt`); an empty salt
+    #: under ``dataset_transfer`` gets a random one per file.
+    uid_salt: str = ""
+
+    def effective(self) -> DeidentificationOptions:
+        """The options actually applied: the dataset profile forces both cleanups."""
+        if not self.dataset_transfer:
+            return self
+        return replace(
+            self,
+            clean_quasi_identifiers=True,
+            clean_private_tags=True,
+            uid_salt=self.uid_salt or secrets.token_hex(16),
+        )
+
+
+def with_export_salt(options: DeidentificationOptions) -> DeidentificationOptions:
+    """Give a dataset-transfer export one salt shared by all of its files."""
+    if options.dataset_transfer and not options.uid_salt:
+        return replace(options, uid_salt=secrets.token_hex(16))
+    return options
 
 
 @dataclass(frozen=True)
@@ -145,6 +185,7 @@ class DeidentificationResult:
     tags: TagCleanup = field(default_factory=TagCleanup)
     pixels: PixelMaskOutcome = field(default_factory=lambda: PixelMaskOutcome(applied=False, reason="disabled"))
     bytes_check: ByteVerification | None = None
+    dataset_profile: DatasetProfileOutcome | None = None
 
     @property
     def verified(self) -> bool:
@@ -155,6 +196,8 @@ class DeidentificationResult:
     def report_lines(self) -> tuple[str, ...]:
         """PHI-free one-liners for the status area and the log."""
         lines = [f"{self.source.name}: {self.tags.summary}", self.pixels.summary]
+        if self.dataset_profile is not None:
+            lines.append(self.dataset_profile.summary)
         if self.pixels.verification is not None:
             lines.append(self.pixels.verification.summary)
         if self.bytes_check is not None:
@@ -170,15 +213,17 @@ def is_already_clean(value: object) -> bool:
     return set(text) <= CLEANED_MARKERS
 
 
-def pseudonym_id(value: object, pseudonym: str) -> str:
+def pseudonym_id(value: object, pseudonym: str, salt: str = "") -> str:
     """Stable ``ANON-<hash>`` for a patient ID.
 
     The hash keeps two patients distinguishable inside one export without
-    carrying the ID itself.  It is *not* a secret: a small ID space can be
-    brute-forced from the digest, which is why the ID is replaced rather than
-    merely re-encoded.
+    carrying the ID itself.  Unsalted it is *not* a secret: a small ID space can
+    be brute-forced from the digest, which is why the ID is replaced rather than
+    merely re-encoded.  The dataset-transfer profile passes the per-export salt,
+    which makes the digest useless outside that export.
     """
-    digest = sha256(str(value).strip().encode("utf-8", errors="ignore")).hexdigest()[:12]
+    material = f"{salt}\x00{str(value).strip()}" if salt else str(value).strip()
+    digest = sha256(material.encode("utf-8", errors="ignore")).hexdigest()[:12]
     return f"{pseudonym}-{digest}"
 
 
@@ -198,7 +243,7 @@ def clean_tags(ds: Dataset, options: DeidentificationOptions) -> TagCleanup:
     if patient_id is None or is_already_clean(patient_id):
         skipped.append("PatientID")
     else:
-        ds.PatientID = pseudonym_id(patient_id, options.pseudonym)
+        ds.PatientID = pseudonym_id(patient_id, options.pseudonym, options.uid_salt if options.dataset_transfer else "")
         changed.append("PatientID")
 
     for tag in ("OtherPatientIDs", "OtherPatientIDsSequence"):
@@ -430,6 +475,9 @@ def _source_identifiers(
             identifiers[tag] = str(value)
     if source.stem:
         identifiers["FileName"] = source.stem
+    if options.dataset_transfer:
+        for tag, value in source_values(ds).items():
+            identifiers.setdefault(tag, value)
 
     allowed = [tag for tag in QUASI_IDENTIFIER_TAGS if not options.clean_quasi_identifiers]
     return identifiers, tuple(allowed)
@@ -446,6 +494,7 @@ def deidentify_file(
     a fresh meta pass) so the exported instance declares what it actually
     contains, whatever the pixel path did to the transfer syntax.
     """
+    options = options.effective()
     ds = pydicom.dcmread(str(source), force=True)
     context = phi_mask_context(source)
 
@@ -454,6 +503,9 @@ def deidentify_file(
     identifiers, allowed_fields = _source_identifiers(ds, source, name_before, id_before, options)
 
     tags = clean_tags(ds, options)
+    profile: DatasetProfileOutcome | None = None
+    if options.dataset_transfer:
+        profile = apply_dataset_profile(ds, UidRemapper(salt=options.uid_salt))
 
     frames: np.ndarray | None = None
     if options.mask_pixels and not masks_disabled_by_header(context) and _transfer_syntax_is_compressed(ds):
@@ -465,6 +517,9 @@ def deidentify_file(
         log_boundary_failure(logger, "dicom.deidentify", exc, code="unexpected", level=logging.WARNING)
         pixels = PixelMaskOutcome(applied=False, reason="masking-failed")
 
+    if options.dataset_transfer:
+        stamp_deidentification_method(ds, pixels_cleaned=pixels.applied)
+
     destination.parent.mkdir(parents=True, exist_ok=True)
     _write_dataset(ds, destination)
 
@@ -475,6 +530,7 @@ def deidentify_file(
         tags=tags,
         pixels=pixels,
         bytes_check=bytes_check,
+        dataset_profile=profile,
     )
 
 

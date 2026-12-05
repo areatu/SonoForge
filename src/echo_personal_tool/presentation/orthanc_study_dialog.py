@@ -24,6 +24,7 @@ import shutil
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import shiboken6
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
@@ -40,7 +41,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QSplitter,
     QStackedWidget,
     QTreeWidget,
     QTreeWidgetItem,
@@ -49,7 +49,6 @@ from PySide6.QtWidgets import (
 )
 
 from echo_personal_tool.application.diagnostics import (
-    log_boundary_event,
     log_boundary_failure,
     safe_error_category,
 )
@@ -72,10 +71,6 @@ from echo_personal_tool.application.server_io import (
 )
 from echo_personal_tool.application.study_selection import StudySelection
 from echo_personal_tool.application.workers.orthanc_download_worker import OrthancDownloadWorker
-from echo_personal_tool.application.workers.orthanc_enrichment_worker import (
-    EnrichmentSignals,
-    OrthancEnrichmentWorker,
-)
 from echo_personal_tool.domain.models import StudyMetadata
 from echo_personal_tool.domain.models.orthanc import (
     SeriesInfo,
@@ -85,24 +80,90 @@ from echo_personal_tool.domain.models.orthanc import (
 )
 from echo_personal_tool.domain.ports import DicomWebClient, QuerySource
 from echo_personal_tool.domain.services.patient_display import (
-    format_patient_age,
     format_person_name,
     format_relative_day,
     format_size_mb,
 )
-from echo_personal_tool.domain.services.study_enrichment import merge_enrichment_map
-from echo_personal_tool.domain.services.study_mode_classifier import MODE_ORDER
 from echo_personal_tool.keyboard_shortcuts import (
     event_matches_shortcut,
     install_qshortcuts,
-    shortcut_label,
 )
-from echo_personal_tool.presentation.display_formats import format_patient_height_cm
 from echo_personal_tool.presentation.orthanc_date_filter import (
     OrthancPeriodFilter,
     build_date_picker_qss,
     build_period_block,
 )
+from echo_personal_tool.presentation.orthanc_dialog.build_ui import build_ui
+from echo_personal_tool.presentation.orthanc_dialog.demographics import (
+    format_age_as as _format_age_as,
+)
+from echo_personal_tool.presentation.orthanc_dialog.demographics import (
+    format_size_cm as _format_size_cm,
+)
+from echo_personal_tool.presentation.orthanc_dialog.demographics import (
+    format_study_demographics,
+)
+from echo_personal_tool.presentation.orthanc_dialog.demographics import (
+    format_weight_kg as _format_weight_kg,
+)
+from echo_personal_tool.presentation.orthanc_dialog.disk_export import (
+    fail_disk_export,
+    on_disk_download_done,
+    on_export_failed,
+    on_export_finished,
+    on_export_progress,
+    start_export_worker,
+)
+from echo_personal_tool.presentation.orthanc_dialog.download_outcomes import (
+    on_cancelled,
+    on_done,
+    on_failed,
+    on_partial_done,
+    on_partial_instance_failure,
+    on_progress,
+    on_series_done,
+    on_single_study_done,
+    on_single_study_done_to_disk,
+    on_single_study_failed,
+    on_status,
+    on_studies_ready,
+)
+from echo_personal_tool.presentation.orthanc_dialog.download_queue import (
+    continue_in_background,
+    ensure_selection_ready,
+    maybe_run_pending_action,
+    on_load,
+    on_save_to_disk,
+    reset_after_download,
+    start_next_download,
+    start_next_download_to_disk,
+)
+from echo_personal_tool.presentation.orthanc_dialog.enrichment_filter import (
+    apply_client_filters,
+    apply_enrichment_filters,
+    on_enrichment_batch,
+    on_enrichment_finished,
+    on_sort_changed,
+    refresh_study_rows,
+    select_study_row,
+    start_enrichment,
+    study_matches,
+    study_tooltip,
+    update_device_combo_options,
+    update_enrichment_controls,
+)
+from echo_personal_tool.presentation.orthanc_dialog.export_plan import plan_session_export
+from echo_personal_tool.presentation.orthanc_dialog.filter_row import build_filter_row
+from echo_personal_tool.presentation.orthanc_dialog.patient_history import (
+    clear_history_chips,
+    find_study_item,
+    make_history_chip,
+    on_history_chip_clicked,
+    on_patient_history_loaded,
+    render_patient_history,
+    request_patient_history,
+)
+from echo_personal_tool.presentation.orthanc_dialog.studies_loaded import on_studies_loaded
 from echo_personal_tool.presentation.orthanc_preview_loader import OrthancPreviewLoader
 from echo_personal_tool.presentation.orthanc_study_delegate import (
     ROLE_CHECKED,
@@ -114,16 +175,13 @@ from echo_personal_tool.presentation.orthanc_study_delegate import (
     ROLE_UID,
     SERIES_ROW_HEIGHT,
     STUDY_ROW_HEIGHT,
-    OrthancRowDelegate,
     SeriesRow,
     StudyRow,
     build_study_badges,
     checkbox_rect,
     completed_checkbox_rect,
-    configure_pacs_tab_order,
     render_study_details_banner,
 )
-from echo_personal_tool.presentation.pacs_title_bar import build_pacs_title_bar
 
 _SORT_ROLE = ROLE_SORT_KEY
 _CANCEL_FORCE_CLOSE_MS = 30_000
@@ -131,10 +189,6 @@ _CANCEL_FORCE_CLOSE_MS = 30_000
 # log in full, while the label and the error box get a bounded slice.
 _STATUS_TEXT_LIMIT = 240
 _DIALOG_TEXT_LIMIT = 400
-#: How many prior studies of the same patient the strip shows at most.
-_HISTORY_LIMIT = 6
-#: Per-patient cache of prior studies fetched in this dialog session.
-_HISTORY_CACHE_LIMIT = 12
 _STATUS_LABEL_MAX_WIDTH = 720
 _SEARCH_DEBOUNCE_MS = 400
 _PREVIEW_TARGET = QSize(160, 120)
@@ -147,39 +201,6 @@ _TODAY_KEY = "orthanc.date_today"
 _YESTERDAY_KEY = "orthanc.date_yesterday"
 
 log = logging.getLogger(__name__)
-
-
-def _format_age_as(raw: str) -> str:
-    """Format a DICOM AS value like ``063Y`` as ``63y`` ('' when unusable)."""
-    text = (raw or "").strip()
-    if len(text) < 2:
-        return ""
-    number, unit = text[:-1], text[-1]
-    try:
-        value = int(number)
-    except ValueError:
-        return text
-    return f"{value}{unit.lower()}"
-
-
-def _format_size_cm(raw: str) -> str:
-    """Format DICOM PatientSize (meters) as ``175 cm`` ('' when unusable)."""
-    try:
-        meters = float((raw or "").strip().replace(",", "."))
-    except ValueError:
-        return ""
-    if meters <= 0:
-        return ""
-    return f"{format_patient_height_cm(meters * 100 if meters < 3 else meters)} cm"
-
-
-def _format_weight_kg(raw: str) -> str:
-    """Format DICOM PatientWeight (kg) as ``82 kg`` ('' when unusable)."""
-    try:
-        kg = float((raw or "").strip().replace(",", "."))
-    except ValueError:
-        return ""
-    return f"{format_patient_height_cm(kg)} kg" if kg > 0 else ""
 
 
 def build_loader_dialog_stylesheet(p: dict[str, str] | None = None) -> str:
@@ -485,21 +506,6 @@ def _known_series_uids(series_cache: dict[str, list[SeriesInfo]], study_uid: str
     return [entry.series_uid for entry in series_cache.get(study_uid, []) if entry.series_uid]
 
 
-def _make_empty_page(text: str) -> tuple[QWidget, QLabel]:
-    """A centred «nothing here yet» page plus its label (swapped into a stack)."""
-    page = QWidget()
-    page_layout = QVBoxLayout(page)
-    page_layout.setContentsMargins(24, 24, 24, 24)
-    page_layout.addStretch(1)
-    label = QLabel(text)
-    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    label.setWordWrap(True)
-    label.setObjectName("emptyState")
-    page_layout.addWidget(label)
-    page_layout.addStretch(1)
-    return page, label
-
-
 class OrthancStudyDialog(QDialog):
     """Browse studies with a master–detail layout and download the selection."""
 
@@ -515,6 +521,45 @@ class OrthancStudyDialog(QDialog):
     _partial_download_warnings = DownloadBatchAttribute("warnings")
     _downloaded_studies = DownloadBatchAttribute("downloaded_studies")
     _result = DownloadBatchAttribute("result")
+
+    #: Widget slots assembled in ``orthanc_dialog.build_ui.build_ui``.
+    _drag_pos: Any
+    _server_pill: QLabel
+    _transport_pill: QLabel
+    _close_btn: QPushButton
+    _search_edit: QLineEdit
+    _find_btn: QPushButton
+    _source_combo: QComboBox
+    _sort_combo: QComboBox
+    _thumbs_check: QCheckBox
+    _studies_list: CheckableTreeWidget
+    _studies_header: QLabel
+    _studies_stack: QStackedWidget
+    _empty_studies: QWidget
+    _empty_studies_label: QLabel
+    _series_list: CheckableTreeWidget
+    _patient_label: QLabel
+    _series_header: QLabel
+    _series_actions: QWidget
+    _series_all_btn: QPushButton
+    _series_none_btn: QPushButton
+    _history_panel: QWidget
+    _history_label: QLabel
+    _history_chips: QWidget
+    _history_chips_layout: QHBoxLayout
+    _series_stack: QStackedWidget
+    _empty_series: QWidget
+    _empty_series_label: QLabel
+    _summary_label: QLabel
+    _status_label: QLabel
+    _progress: QProgressBar
+
+    #: Enrichment-filter slots assembled in ``orthanc_dialog.filter_row.build_filter_row``.
+    _mode_group: QButtonGroup
+    _stress_chip: QPushButton
+    _ste_chip: QPushButton
+    _device_combo: QComboBox
+    _modality_combo: QComboBox
 
     def __init__(
         self,
@@ -650,205 +695,7 @@ class OrthancStudyDialog(QDialog):
 
     # ── UI construction ─────────────────────────────────────────────
     def _build_ui(self) -> None:
-        from echo_personal_tool.presentation.dark_theme import get_theme_tokens
-
-        p = get_theme_tokens()
-
-        # Title bar (frameless window)
-        self._drag_pos = None
-        title_bar, self._server_pill, self._transport_pill, _title, self._close_btn = build_pacs_title_bar(
-            self, p, on_close=self.reject
-        )
-        self._update_transport_pill()
-        # Search / controls row
-        self._search_edit = QLineEdit()
-        self._search_edit.setPlaceholderText(tr("orthanc.patient_name_placeholder"))
-        self._search_edit.setClearButtonEnabled(True)
-        self._search_edit.returnPressed.connect(self._on_find)
-        self._search_edit.textChanged.connect(self._on_search_text_changed)
-
-        self._find_btn = QPushButton(tr("orthanc.find"))
-        self._find_btn.setDefault(True)
-        self._find_btn.clicked.connect(self._on_find)
-
-        self._source_combo = QComboBox()
-        self._source_combo.addItem(tr("server_settings.query_source_dicomweb"), "dicomweb")
-        self._source_combo.addItem(tr("server_settings.query_source_dimse"), "dimse")
-        self._source_combo.addItem(tr("server_settings.query_source_auto"), "auto")
-        if self._query_service is not None:
-            source_idx = self._source_combo.findData(self._query_service.source.value)
-            self._source_combo.setCurrentIndex(max(source_idx, 0))
-        self._source_combo.currentIndexChanged.connect(self._on_source_changed)
-        self._source_combo.setToolTip(tr("orthanc.source_tooltip"))
-
-        self._sort_combo = QComboBox()
-        for key, label_key in (
-            ("date_desc", "orthanc.sort_date_desc"),
-            ("date_asc", "orthanc.sort_date_asc"),
-            ("name", "orthanc.sort_name"),
-            ("size", "orthanc.sort_size"),
-        ):
-            self._sort_combo.addItem(tr(label_key), key)
-        self._sort_combo.currentIndexChanged.connect(self._on_sort_changed)
-        self._sort_combo.setToolTip(tr("orthanc.sort_tooltip"))
-
-        self._thumbs_check = QCheckBox(tr("orthanc.thumbnails"))
-        self._thumbs_check.setChecked(True)
-        self._thumbs_check.toggled.connect(self._on_thumbnails_toggled)
-        self._thumbs_check.setToolTip(tr("orthanc.thumbnails_tooltip"))
-
-        search_row = QHBoxLayout()
-        search_row.setContentsMargins(10, 8, 10, 0)
-        search_row.setSpacing(8)
-        search_row.addWidget(self._search_edit, stretch=1)
-        search_row.addWidget(self._find_btn)
-        search_row.addSpacing(12)
-        search_row.addWidget(QLabel(tr("orthanc.source_label")))
-        search_row.addWidget(self._source_combo)
-        search_row.addWidget(QLabel(tr("orthanc.sort_label")))
-        search_row.addWidget(self._sort_combo)
-        search_row.addWidget(self._thumbs_check)
-
-        # Period filter as a segmented control (faster than a combo box)
-        period_row = self._build_period_row()
-
-        # Enrichment filters: acquisition modes, stress/STE flags, device,
-        # modality.  Backed by the instance-tag scan (see _start_enrichment).
-        filter_row = self._build_filter_row()
-
-        # Master–detail splitter
-        self._studies_list = CheckableTreeWidget(row_height=STUDY_ROW_HEIGHT)
-        self._studies_list.setItemDelegate(OrthancRowDelegate(self._studies_list, kind="study"))
-        self._studies_list.setObjectName("studyList")
-        self._studies_list.checkToggled.connect(self._on_study_check_toggled)
-        self._studies_list.completionToggled.connect(self._on_completion_toggled)
-        self._studies_list.currentItemChanged.connect(self._on_study_current_changed)
-        self._studies_list.itemDoubleClicked.connect(self._on_study_double_clicked)
-        self._studies_list.verticalScrollBar().valueChanged.connect(self._on_list_scrolled)
-        self._studies_list.setToolTip(
-            tr("orthanc.help_hint", shortcut=shortcut_label("orthanc_toggle_study"))
-            + "\n"
-            + tr("orthanc.completion_hint")
-        )
-
-        self._studies_header = QLabel()
-        left_panel = QWidget()
-        left_layout = QVBoxLayout(left_panel)
-        left_layout.setContentsMargins(10, 8, 6, 8)
-        left_layout.setSpacing(6)
-        studies_heading = QHBoxLayout()
-        studies_heading.addWidget(self._studies_header, 1)
-        completed_heading = QLabel(tr("orthanc.completed_header"))
-        completed_heading.setToolTip(tr("orthanc.completion_hint"))
-        studies_heading.addWidget(completed_heading)
-        left_layout.addLayout(studies_heading)
-        self._studies_stack = QStackedWidget()
-        self._studies_stack.addWidget(self._studies_list)
-        self._empty_studies, self._empty_studies_label = _make_empty_page(tr("orthanc.empty_studies"))
-        self._studies_stack.addWidget(self._empty_studies)
-        left_layout.addWidget(self._studies_stack, stretch=1)
-
-        self._series_list = CheckableTreeWidget(row_height=SERIES_ROW_HEIGHT)
-        self._series_list.setItemDelegate(OrthancRowDelegate(self._series_list, kind="series"))
-        self._series_list.setObjectName("seriesList")
-        self._series_list.checkToggled.connect(self._on_series_check_toggled)
-        self._series_list.verticalScrollBar().valueChanged.connect(self._on_list_scrolled)
-        self._series_list.setToolTip(tr("orthanc.help_hint", shortcut=shortcut_label("orthanc_toggle_study")))
-
-        self._patient_label = QLabel()
-        self._patient_label.setObjectName("patientBanner")
-        self._patient_label.setWordWrap(True)
-        self._patient_label.setTextFormat(Qt.TextFormat.RichText)
-        self._patient_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self._series_header = QLabel()
-        self._series_actions = QWidget()
-        series_actions_row = QHBoxLayout(self._series_actions)
-        series_actions_row.setContentsMargins(0, 0, 0, 0)
-        series_actions_row.setSpacing(6)
-        self._series_all_btn = QPushButton(tr("orthanc.select_all_series"))
-        self._series_all_btn.clicked.connect(lambda: self._set_all_series_checked(True))
-        self._series_none_btn = QPushButton(tr("orthanc.clear_series"))
-        self._series_none_btn.clicked.connect(lambda: self._set_all_series_checked(False))
-        series_actions_row.addWidget(self._series_all_btn)
-        series_actions_row.addWidget(self._series_none_btn)
-        series_actions_row.addStretch(1)
-
-        right_panel = QWidget()
-        right_layout = QVBoxLayout(right_panel)
-        right_layout.setContentsMargins(6, 8, 10, 8)
-        right_layout.setSpacing(6)
-        right_layout.addWidget(self._patient_label)
-        self._history_panel = QWidget()
-        history_row = QHBoxLayout(self._history_panel)
-        history_row.setContentsMargins(0, 0, 0, 0)
-        history_row.setSpacing(6)
-        self._history_label = QLabel()
-        self._history_label.setObjectName("panelHeader")
-        history_row.addWidget(self._history_label)
-        self._history_chips = QWidget()
-        self._history_chips_layout = QHBoxLayout(self._history_chips)
-        self._history_chips_layout.setContentsMargins(0, 0, 0, 0)
-        self._history_chips_layout.setSpacing(6)
-        history_row.addWidget(self._history_chips)
-        history_row.addStretch(1)
-        self._history_panel.hide()
-        right_layout.addWidget(self._history_panel)
-        header_row = QHBoxLayout()
-        header_row.setSpacing(8)
-        header_row.addWidget(self._series_header)
-        header_row.addWidget(self._series_actions)
-        header_row.addStretch(1)
-        right_layout.addLayout(header_row)
-        self._series_stack = QStackedWidget()
-        self._series_stack.addWidget(self._series_list)
-        self._empty_series, self._empty_series_label = _make_empty_page(tr("orthanc.empty_series"))
-        self._series_stack.addWidget(self._empty_series)
-        right_layout.addWidget(self._series_stack, stretch=1)
-
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(left_panel)
-        splitter.addWidget(right_panel)
-        splitter.setStretchFactor(0, 5)
-        splitter.setStretchFactor(1, 4)
-        splitter.setChildrenCollapsible(False)
-
-        # Footer: selection summary, progress, actions
-        self._summary_label = QLabel()
-        self._summary_label.setObjectName("selectionSummary")
-        self._summary_label.setWordWrap(True)
-        self._status_label = QLabel()
-        self._status_label.setWordWrap(True)
-        self._status_label.setMinimumWidth(0)
-        self._status_label.setMaximumWidth(_STATUS_LABEL_MAX_WIDTH)
-        self._status_label.setAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignTop)
-        self._progress = QProgressBar()
-        self._progress.hide()
-
-        actions_row = self._build_download_actions()
-
-        status_row = QHBoxLayout()
-        status_row.setContentsMargins(10, 0, 10, 0)
-        status_row.setSpacing(10)
-        status_row.addWidget(self._status_label, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        status_row.addWidget(self._progress, stretch=1)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        for item in (title_bar, search_row, period_row, filter_row):
-            layout.addWidget(item) if isinstance(item, QWidget) else layout.addLayout(item)
-        layout.addWidget(splitter, stretch=1)
-        layout.addLayout(status_row)
-        layout.addLayout(actions_row)
-        # Only now are every chained widget and the dialog in the same top-level
-        # window; QWidget.setTabOrder is a silent no-op before that (issue 484).
-        configure_pacs_tab_order(self)
-
-        self._apply_local_style(p)
-        self._install_shortcuts()
-        self._update_enrichment_controls()
-        self._update_selection_summary()
-        self._update_empty_states()
+        build_ui(self, tree_cls=CheckableTreeWidget)
 
     def _build_download_actions(self) -> QHBoxLayout:
         """Build the footer actions without rebuilding the rest of the dialog."""
@@ -899,51 +746,7 @@ class OrthancStudyDialog(QDialog):
 
     def _build_filter_row(self) -> QHBoxLayout:
         """Filter chips/combos for the instance-level enrichment metadata."""
-        filter_row = QHBoxLayout()
-        filter_row.setContentsMargins(10, 6, 10, 0)
-        filter_row.setSpacing(6)
-        filter_row.addWidget(QLabel(tr("orthanc.filter_modes_label")))
-        self._mode_group = QButtonGroup(self)
-        self._mode_group.setExclusive(False)
-        for mode in MODE_ORDER:
-            button = QPushButton(mode)
-            button.setCheckable(True)
-            button.setObjectName("periodChip")
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.toggled.connect(self._on_enrichment_filter_changed)
-            self._mode_group.addButton(button)
-            self._mode_buttons[mode] = button
-            filter_row.addWidget(button)
-        self._stress_chip, self._ste_chip = (
-            QPushButton(tr("orthanc.filter_stress")),
-            QPushButton(tr("orthanc.filter_ste")),
-        )
-        for chip, tip in (
-            (self._stress_chip, "orthanc.filter_stress_tooltip"),
-            (self._ste_chip, "orthanc.filter_ste_tooltip"),
-        ):
-            chip.setCheckable(True)
-            chip.setObjectName("periodChip")
-            chip.setCursor(Qt.CursorShape.PointingHandCursor)
-            chip.toggled.connect(self._on_enrichment_filter_changed)
-            chip.setToolTip(tr(tip))
-            filter_row.addWidget(chip)
-        filter_row.addSpacing(10)
-        filter_row.addWidget(QLabel(tr("orthanc.filter_device_label")))
-        self._device_combo = QComboBox()
-        self._device_combo.addItem(tr("orthanc.filter_all"), "")
-        self._device_combo.currentIndexChanged.connect(self._on_enrichment_filter_changed)
-        self._device_combo.setToolTip(tr("orthanc.filter_device_tooltip"))
-        filter_row.addWidget(self._device_combo)
-        filter_row.addWidget(QLabel(tr("orthanc.filter_modality_label")))
-        self._modality_combo = QComboBox()
-        self._modality_combo.addItem(tr("orthanc.filter_all"), "")
-        for modality in ("US", "XA", "SR", "DX", "OT", "RF"):
-            self._modality_combo.addItem(modality, modality)
-        self._modality_combo.currentIndexChanged.connect(self._on_enrichment_filter_changed)
-        filter_row.addWidget(self._modality_combo)
-        filter_row.addStretch(1)
-        return filter_row
+        return build_filter_row(self)
 
     def _apply_local_style(self, p: dict[str, str]) -> None:
         """Dialog-scoped QSS (see :func:`build_loader_dialog_stylesheet`)."""
@@ -1270,44 +1073,7 @@ class OrthancStudyDialog(QDialog):
 
     # ── study list ──────────────────────────────────────────────────
     def _on_studies_loaded(self, studies: list, error: str | None = None) -> None:
-        if not self._is_alive():
-            return
-        log.info("[DLG] _on_studies_loaded: count=%d failed=%s", len(studies), bool(error))
-        self._studies = list(studies or [])
-        self._studies_by_uid = {study.study_uid: study for study in self._studies}
-        self._series_cache.clear()
-        self._series_errors.clear()
-        self._series_loaded.clear()
-        self._study_stats.clear()
-        self._study_thumbnails.clear()
-        self._selection.clear()
-        self._study_states.clear()
-        self._prefetch_queue = [s.study_uid for s in self._studies if s.study_uid]
-        self._prefetching.clear()
-        self._current_study_uid = ""
-        self._history_patient = ""
-        self._render_patient_history("", [])
-        self._build_study_rows(self._studies)
-        # Re-apply the period: rows are rebuilt on every query, and an exact
-        # day (or a lookback window) must not silently show studies the user
-        # just filtered out.
-        self._apply_client_filters()
-        self._start_enrichment()
-        self._apply_preselected_study()
-        if error and not studies:
-            # Server unreachable / auth failure / DIMSE refused — surface the
-            # reason instead of showing an empty "Ready" list.
-            self._set_status(tr("orthanc.find_error", message=error[:200]))
-        elif error:
-            self._set_status(tr("orthanc.find_error", message=error[:200]))
-        elif not studies:
-            self._set_status(tr("orthanc.ready"))
-        else:
-            self._set_status(tr("orthanc.studies_found", count=len(self._studies)))
-        self._update_load_button()
-        self._update_empty_states()
-        self._update_selection_summary()
-        QTimer.singleShot(0, self._prefetch_visible_studies)
+        on_studies_loaded(self, studies, error)
 
     def _build_study_rows(self, studies: list) -> None:
         self._studies_list.blockSignals(True)
@@ -1412,40 +1178,7 @@ class OrthancStudyDialog(QDialog):
         )
 
     def _demographics(self, study: StudyInfo) -> str:
-        parts: list[str] = []
-        sex = {"M": tr("orthanc.sex_male"), "F": tr("orthanc.sex_female"), "O": tr("orthanc.sex_other")}.get(
-            (study.patient_sex or "").strip().upper()[:1],
-            "",
-        )
-        if sex:
-            parts.append(sex)
-        age = format_patient_age(
-            study.patient_birth_date or "",
-            study.study_date or "",
-            year_forms=(
-                tr("orthanc.age_year_one"),
-                tr("orthanc.age_year_few"),
-                tr("orthanc.age_year_many"),
-            ),
-        )
-        if not age:
-            enrich = self._enrichments.get(study.study_uid)
-            if enrich is not None:
-                age = _format_age_as(enrich.patient_age)
-        if age:
-            parts.append(age)
-        enrich = self._enrichments.get(study.study_uid)
-        if enrich is not None:
-            size = _format_size_cm(enrich.patient_size)
-            if size:
-                parts.append(size)
-            weight = _format_weight_kg(enrich.patient_weight)
-            if weight:
-                parts.append(weight)
-        patient_id = (study.patient_id or "").strip()
-        if patient_id:
-            parts.append(f"ID {patient_id}")
-        return " · ".join(parts)
+        return format_study_demographics(self, study)
 
     def _format_study_date_label(self, study: StudyInfo) -> str:
         return format_relative_day(
@@ -1939,127 +1672,32 @@ class OrthancStudyDialog(QDialog):
     # --- enrichment (modes / stress / STE / device) --------------------------
 
     def _start_enrichment(self) -> None:
-        """Kick off the instance-tag scan once per dialog session."""
-        if self._enrichment_started or not self._is_alive():
-            return
-        self._enrichment_started = True
-        query_service = self._query_service
-        client = self._client
-
-        def _fetch(
-            *,
-            on_batch: Callable[[dict[str, StudyEnrichment]], None] | None = None,
-        ) -> dict[str, StudyEnrichment]:
-            if query_service is not None:
-                result = query_service.query_study_enrichments(on_batch=on_batch)
-                return result if isinstance(result, dict) else {}
-            fetch = getattr(client, "query_study_enrichments", None)
-            if not callable(fetch):
-                return {}
-            result = fetch(on_batch=on_batch)
-            return result if isinstance(result, dict) else {}
-
-        self._enrichment_generation += 1
-        generation = self._enrichment_generation
-        signals = EnrichmentSignals()
-        signals.batch.connect(lambda partial, gen=generation: self._on_enrichment_batch(gen, partial))
-        signals.finished.connect(lambda result, error, gen=generation: self._on_enrichment_finished(gen, result, error))
-        worker = OrthancEnrichmentWorker(_fetch, signals)
-        self._active_workers.append((worker, signals))
-        QThreadPool.globalInstance().start(worker)
+        start_enrichment(self, thread_pool_cls=QThreadPool)
 
     def _on_enrichment_batch(self, generation: int, partial: object) -> None:
-        if generation != self._enrichment_generation or not self._is_alive():
-            return
-        if not isinstance(partial, dict):
-            return
-        merge_enrichment_map(self._enrichments, partial)
-        # Several QIDO pages often arrive together; update the list once.
-        self._enrichment_refresh_timer.start()
+        on_enrichment_batch(self, generation, partial)
 
     def _on_enrichment_finished(self, generation: int, result: object, error: str | None) -> None:
-        if generation != self._enrichment_generation or not self._is_alive():
-            return
-        if isinstance(result, dict):
-            merge_enrichment_map(self._enrichments, result)
-            self._enrichment_refresh_timer.start()
-        if error:
-            # Enrichment is best effort: keep the loaded list, just log it.
-            log.info("[DLG] study enrichment failed: %s", error)
+        on_enrichment_finished(self, generation, result, error)
 
     def _refresh_study_rows(self) -> None:
-        """Re-render study rows with the enrichment received so far."""
-        for index in range(self._studies_list.topLevelItemCount()):
-            item = self._studies_list.topLevelItem(index)
-            if item is None:
-                continue
-            study_uid = str(item.data(0, ROLE_UID) or "")
-            study = self._study_by_uid(study_uid)
-            if study is None:
-                continue
-            item.setData(0, ROLE_ROW, self._make_study_row(study))
-            tooltip = self._study_tooltip(study)
-            if tooltip:
-                item.setData(0, Qt.ItemDataRole.ToolTipRole, tooltip)
-        if self._current_study_uid and (cur_study := self._study_by_uid(self._current_study_uid)) is not None:
-            self._patient_label.setText(self._format_patient_header(cur_study))
-        self._update_device_combo_options()
-        self._apply_client_filters()
+        refresh_study_rows(self, role_uid=ROLE_UID, role_row=ROLE_ROW)
 
     def _update_device_combo_options(self) -> None:
-        """Fill the device combo from the scanners actually seen on the server.
-
-        No hardcoded models: every distinct ``device_kind`` in the enrichment
-        map becomes a filter entry, so any PACS (new server, new scanner)
-        shows its own device list.  The current selection survives the
-        rebuild; a device that disappeared from the results resets to "All".
-        """
-        kinds = sorted({e.device_kind for e in self._enrichments.values() if e.device_kind})
-        current = str(self._device_combo.currentData() or "")
-        existing = [str(self._device_combo.itemData(i) or "") for i in range(self._device_combo.count())]
-        if existing == ["", *kinds]:
-            return
-        self._device_combo.blockSignals(True)
-        self._device_combo.clear()
-        self._device_combo.addItem(tr("orthanc.filter_all"), "")
-        for kind in kinds:
-            self._device_combo.addItem(kind, kind)
-        index = self._device_combo.findData(current)
-        self._device_combo.setCurrentIndex(index if index >= 0 else 0)
-        self._device_combo.blockSignals(False)
+        update_device_combo_options(self)
 
     def _on_enrichment_filter_changed(self, *_args: object) -> None:
         self._apply_client_filters()
 
     def _apply_client_filters(self) -> None:
-        """Date + enrichment filters: hide rows, update header/selection."""
-        self._apply_period_to_rows()
-        self._apply_enrichment_filters()
-        self._update_studies_header()
-        self._update_load_button()
-        self._update_selection_summary()
+        apply_client_filters(self)
 
     def _on_period_changed(self) -> None:
-        """Chip click / picker spin: recompute the visible set and the previews."""
         self._apply_client_filters()
         self._prefetch_visible_studies()
 
     def _apply_enrichment_filters(self) -> None:
-        modes = {mode for mode, button in self._mode_buttons.items() if button.isChecked()}
-        want_stress = self._stress_chip.isChecked()
-        want_ste = self._ste_chip.isChecked()
-        device = str(self._device_combo.currentData() or "")
-        modality = str(self._modality_combo.currentData() or "")
-        if not (modes or want_stress or want_ste or device or modality):
-            return
-        for index in range(self._studies_list.topLevelItemCount()):
-            item = self._studies_list.topLevelItem(index)
-            if item is None or item.isHidden():
-                continue
-            study_uid = str(item.data(0, ROLE_UID) or "")
-            study = self._study_by_uid(study_uid)
-            if not self._study_matches(study_uid, study, modes, want_stress, want_ste, device, modality):
-                item.setHidden(True)
+        apply_enrichment_filters(self, role_uid=ROLE_UID)
 
     def _study_matches(
         self,
@@ -2071,325 +1709,63 @@ class OrthancStudyDialog(QDialog):
         device: str,
         modality: str,
     ) -> bool:
-        """Strict matching: rows without enrichment data never match filters."""
-        enrich = self._enrichments.get(study_uid)
-        if modes:
-            if enrich is None or not (set(enrich.modes) & modes):
-                return False
-        if want_stress:
-            if enrich is None or not enrich.is_stress:
-                return False
-        if want_ste:
-            if enrich is None or not enrich.ste_candidate:
-                return False
-        if device:
-            if enrich is None or enrich.device_kind != device:
-                return False
-        if modality:
-            known = {part.strip() for part in ((study.modalities_in_study if study else "") or "").split(",")}
-            if modality not in known:
-                return False
-        return True
+        return study_matches(self, study_uid, study, modes, want_stress, want_ste, device, modality)
 
     def _study_tooltip(self, study: StudyInfo) -> str:
-        enrich = self._enrichments.get(study.study_uid)
-        if enrich is None:
-            return ""
-        lines: list[str] = []
-        if enrich.is_stress:
-            lines.append(
-                tr(
-                    "orthanc.tooltip_stress",
-                    stages=" / ".join(enrich.stress_stages) or "—",
-                    views=" / ".join(enrich.stress_views) or "—",
-                )
-            )
-        if enrich.ste_candidate:
-            lines.append(tr("orthanc.tooltip_ste"))
-        device_line = " · ".join(part for part in (enrich.device_model, enrich.software_version) if part)
-        if device_line:
-            lines.append(device_line)
-        return "\n".join(lines)
+        return study_tooltip(self, study)
 
     def _update_enrichment_controls(self) -> None:
-        """DIMSE cannot carry instance-level tags: disable the mode filters."""
-        enabled = True
-        if self._query_service is not None:
-            enabled = self._query_service.source != QuerySource.DIMSE
-        elif self._server_settings is not None:
-            enabled = (self._server_settings.query_source or "dicomweb") != "dimse"
-        for button in self._mode_buttons.values():
-            button.setEnabled(enabled)
-        self._stress_chip.setEnabled(enabled)
-        self._ste_chip.setEnabled(enabled)
-        self._device_combo.setEnabled(enabled)
+        update_enrichment_controls(self)
 
     def _on_sort_changed(self) -> None:
-        mode = self._sort_combo.currentData()
-        if not mode:
-            return
-        self._sort_mode = str(mode)
-        if not self._studies:
-            return
-        current = self._current_study_uid
-        self._build_study_rows(self._studies)
-        self._apply_client_filters()
-        if current:
-            self._select_study_row(current)
-        self._request_visible_previews()
+        on_sort_changed(self)
 
     def _select_study_row(self, study_uid: str) -> None:
-        for index in range(self._studies_list.topLevelItemCount()):
-            item = self._studies_list.topLevelItem(index)
-            if item.data(0, ROLE_UID) == study_uid:
-                self._studies_list.setCurrentItem(item)
-                return
+        select_study_row(self, study_uid, role_uid=ROLE_UID)
 
     # ── patient history (prior studies of the same patient) ─────────
     def _request_patient_history(self, study: StudyInfo) -> None:
-        """Fetch the other studies of this patient (one query per patient)."""
-        patient_id = (study.patient_id or "").strip()
-        self._history_patient = patient_id
-        if not patient_id:
-            self._render_patient_history("", [])
-            return
-        cached = self._history_cache.get(patient_id)
-        if cached is not None:
-            self._render_patient_history(patient_id, cached)
-            return
-        if patient_id in self._history_in_flight:
-            return
-        self._history_in_flight.add(patient_id)
-
-        def _query() -> list:
-            if self._query_service is not None:
-                return self._query_service.query_studies(patient_id=patient_id)
-            return self._client.query_studies(patient_id=patient_id)
-
-        signals = _StudyQuerySignals()
-        signals.finished.connect(
-            lambda studies, error, pid=patient_id: self._on_patient_history_loaded(pid, studies, error)
+        request_patient_history(
+            self,
+            study,
+            signals_cls=_StudyQuerySignals,
+            worker_cls=_StudyQueryWorker,
+            thread_pool_cls=QThreadPool,
         )
-        worker = _StudyQueryWorker(_query, signals)
-        self._active_workers.append((worker, signals))
-        QThreadPool.globalInstance().start(worker)
 
     def _on_patient_history_loaded(self, patient_id: str, studies: object, error: str | None) -> None:
-        self._history_in_flight.discard(patient_id)
-        if not self._is_alive():
-            return
-        if error:
-            log.debug("[DLG] patient history query failed: %s", error)
-        # A server that ignores the PatientID filter must not leak other
-        # patients into the strip.
-        others = [
-            study
-            for study in (studies or [])
-            if isinstance(study, StudyInfo) and study.study_uid and (study.patient_id or "") == patient_id
-        ]
-        others.sort(key=lambda s: (s.study_date or "", s.study_time or ""), reverse=True)
-        self._history_cache[patient_id] = others[:_HISTORY_CACHE_LIMIT]
-        if patient_id == self._history_patient:
-            self._render_patient_history(patient_id, self._history_cache[patient_id])
+        on_patient_history_loaded(self, patient_id, studies, error)
 
     def _render_patient_history(self, patient_id: str, studies: list[StudyInfo]) -> None:
-        self._clear_history_chips()
-        if not patient_id:
-            self._history_panel.hide()
-            return
-        others = [s for s in studies if s.study_uid != self._current_study_uid]
-        if not others:
-            self._history_panel.hide()
-            return
-        self._history_label.setText(tr("orthanc.history_label", count=str(len(others))))
-        for study in others[:_HISTORY_LIMIT]:
-            self._history_chips_layout.addWidget(self._make_history_chip(study))
-        self._history_panel.show()
+        render_patient_history(self, patient_id, studies)
 
     def _make_history_chip(self, study: StudyInfo) -> QPushButton:
-        from echo_personal_tool.domain.services.patient_display import format_dicom_date
-
-        date_text = format_dicom_date(study.study_date) or study.study_date or "—"
-        description = (study.study_description or "").strip()
-        label = f"{date_text} · {description[:18]}" if description else date_text
-        chip = QPushButton(label)
-        chip.setObjectName("historyChip")
-        chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        chip.setToolTip(tr("orthanc.history_chip_tooltip"))
-        chip.clicked.connect(lambda _checked=False, uid=study.study_uid: self._on_history_chip_clicked(uid))
-        return chip
+        return make_history_chip(self, study)
 
     def _clear_history_chips(self) -> None:
-        while self._history_chips_layout.count():
-            item = self._history_chips_layout.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
+        clear_history_chips(self)
 
     def _on_history_chip_clicked(self, study_uid: str) -> None:
-        """Tick a prior study for download and reveal it when it is listed."""
-        study = next(
-            (s for s in self._history_cache.get(self._history_patient, []) if s.study_uid == study_uid),
-            None,
-        )
-        item = self._find_study_item(study_uid)
-        if study is None and item is None:
-            return  # never invent a selection out of a stale chip
-        if item is not None:
-            self._studies_list.setCurrentItem(item)
-            self._studies_list.scrollToItem(item)
-        self._set_study_selected(study_uid, True)
-        if study is not None:
-            from echo_personal_tool.domain.services.patient_display import format_dicom_date
-
-            date_text = format_dicom_date(study.study_date) or study.study_date or "—"
-            self._set_status(tr("orthanc.history_marked", date=date_text))
+        on_history_chip_clicked(self, study_uid)
 
     def _find_study_item(self, study_uid: str) -> QTreeWidgetItem | None:
-        for index in range(self._studies_list.topLevelItemCount()):
-            item = self._studies_list.topLevelItem(index)
-            if item.data(0, ROLE_UID) == study_uid:
-                return item
-        return None
+        return find_study_item(self, study_uid, role_uid=ROLE_UID)
 
     # ── download orchestration (unchanged semantics) ────────────────
     def _ensure_selection_ready(self, action: str) -> bool:
-        """Fetch the series lists still missing for the current selection.
-
-        Returns True when the caller may proceed immediately; otherwise the
-        action is queued and resumed from ``_on_series_loaded``.
-        """
-        hidden = self._hidden_study_uids()
-        candidates = self._selection.study_uids()
-        # A study whose series list is *in flight* is not ready either: without
-        # its UIDs the download would silently fetch nothing.
-        missing = [
-            study_uid
-            for study_uid in candidates
-            if study_uid and study_uid not in hidden and study_uid not in self._series_cache
-        ]
-        if not missing:
-            self._pending_action = None
-            return True
-        self._pending_action = action
-        self._set_status(tr("orthanc.preparing_selection"))
-        for study_uid in missing:
-            self._prefetch_series(study_uid, force=True)
-        return False
+        return ensure_selection_ready(self, action)
 
     def _maybe_run_pending_action(self) -> None:
-        action = self._pending_action
-        if action is None or self._downloading or not self._is_alive():
-            return
-        pending = self._selection.study_uids()
-        if any(uid in self._series_loading for uid in pending if uid not in self._series_cache):
-            return
-        self._pending_action = None
-        if action == "disk":
-            self._on_save_to_disk()
-        else:
-            self._on_load()
+        maybe_run_pending_action(self)
 
     def _continue_in_background(self) -> None:
-        """Hide the dialog and keep the download running in the background.
-
-        Hiding a window-modal dialog is what releases the main window: Qt
-        re-enables the parent window on hide.  The ORDER of the two calls
-        matters on Windows — flipping ``setWindowModality(NonModal)`` while
-        the dialog is still visible leaves the parent HWND permanently
-        disabled (every click in the main window plays the "blocked" sound
-        and no button works, even after ``hide()``), because Qt then skips
-        its hide-time re-enable for a window that is no longer modal.
-        So: hide first, then drop the modality.
-
-        The dialog must not be closed — ``finished`` would fire and the
-        coordinator would hand the batch off.  It is brought back by
-        ``show_active_dialog()`` (the server action, or exiting the app with
-        an active download) and by ``_reset_after_download()`` when the
-        batch finishes, so the result and any error message are never shown
-        from an invisible parent.
-        """
-        if not self._downloading:
-            return
-        self.download_batch.request_background()
-        self._background_btn.hide()
-        self.hide()
-        self.setWindowModality(Qt.WindowModality.NonModal)
+        continue_in_background(self)
 
     def _on_load(self) -> None:
-        from echo_personal_tool.presentation.ui_animations import set_button_loading
-
-        if not self._ensure_selection_ready("load"):
-            return
-        all_series = self._collect_all_checked_series()
-        log.info("[DLG] _on_load: checked_series=%d", len(all_series))
-        if not all_series:
-            return
-
-        session_id = self._cache.create_session()
-        self._session_id = session_id
-        # A fresh download batch must not inherit StudyMetadata from a previous
-        # (possibly partially failed) batch whose session files were removed.
-        self.download_batch.start(all_series)
-        self._close_pending = False
-        self._background_btn.setVisible(True)
-        set_button_loading(self._load_btn, True, "…")
-        self._cancel_btn.setText(tr("orthanc.cancel_download"))
-        self._cancel_btn.setEnabled(True)
-        self._find_btn.setEnabled(False)
-        self._studies_list.setEnabled(False)
-        self._series_list.setEnabled(False)
-        self._progress.setRange(0, 100)
-        self._progress.setValue(0)
-        self._progress.show()
-        self._set_status(tr("orthanc.preparing"))
-
-        self._study_states.clear()
-        self._start_next_download()
+        on_load(self)
 
     def _on_save_to_disk(self) -> None:
-        """Download selected series to a user-chosen directory on disk."""
-        from echo_personal_tool.presentation.ui_animations import set_button_loading
-
-        if not self._ensure_selection_ready("disk"):
-            return
-        all_series = self._collect_all_checked_series()
-        log.info("[DLG] _on_save_to_disk: checked_series=%d", len(all_series))
-        if not all_series:
-            return
-
-        # Ask user for directory (themed non-native dialog: same places,
-        # recents and geometry as "Open folder", not the bare Win32 picker).
-        from echo_personal_tool.presentation.styled_dialogs import styled_select_directory
-
-        directory = styled_select_directory(
-            self,
-            tr("orthanc.select_directory"),
-            "",
-        )
-        if not directory:
-            return
-
-        # Start download to disk
-        session_id = self._cache.create_session()
-        self._session_id = session_id
-        self.download_batch.start(all_series)
-        self._close_pending = False
-        self._save_to_disk_path = directory
-        self._completed_disk_download_path = None
-        set_button_loading(self._save_disk_btn, True, "…")
-        self._cancel_btn.setText(tr("orthanc.cancel_download"))
-        self._cancel_btn.setEnabled(True)
-        self._find_btn.setEnabled(False)
-        self._studies_list.setEnabled(False)
-        self._series_list.setEnabled(False)
-        self._progress.setRange(0, 100)
-        self._progress.setValue(0)
-        self._progress.show()
-        self._set_status(tr("orthanc.saving_to_disk", path=directory))
-
-        self._study_states.clear()
-        self._start_next_download_to_disk()
+        on_save_to_disk(self)
 
     def _make_download_worker(self, study_uid: str, series_uids: list[str]) -> OrthancDownloadWorker:
         return OrthancDownloadWorker(
@@ -2407,79 +1783,10 @@ class OrthancStudyDialog(QDialog):
         )
 
     def _start_next_download(self) -> None:
-        log.info(
-            "[DLG] _start_next_download: pending=%d completed=%d total=%d",
-            len(self._pending_downloads),
-            self._completed_downloads,
-            self._total_studies,
-        )
-        if not self.download_batch.queue:
-            if self._session_id is None:
-                return
-            if self.download_batch.failed > 0:
-                if self.download_batch.saved > 0:
-                    # Some studies succeeded: keep them (do not wipe the whole
-                    # session) and let the user open the successful ones.
-                    self._on_partial_done()
-                else:
-                    # Nothing succeeded — discard the session and report.
-                    self._on_failed("", tr("orthanc.partial_failed"))
-            else:
-                self._on_done(self._session_id, self.download_batch.first_study_uid)
-            return
-
-        study_uid, series_uids = self.download_batch.next_item()
-        self._set_status(
-            tr("orthanc.loading_progress", current=self._completed_downloads + 1, total=self._total_studies)
-        )
-        self._set_study_state(study_uid, tr("orthanc.state_downloading"), "accent")
-        worker = self._make_download_worker(study_uid, series_uids)
-        self._worker = worker
-        worker.signals.progress.connect(self._on_progress)
-        worker.signals.status.connect(self._on_status)
-        worker.signals.done.connect(self._on_single_study_done)
-        worker.signals.failed.connect(self._on_single_study_failed)
-        worker.signals.partial_failed.connect(self._on_partial_instance_failure)
-        worker.signals.cancelled.connect(self._on_cancelled)
-        worker.signals.series_done.connect(self._on_series_done)
-        worker.signals.studies_ready.connect(self._on_studies_ready)
-        QThreadPool.globalInstance().start(worker)
+        start_next_download(self, thread_pool_cls=QThreadPool)
 
     def _start_next_download_to_disk(self) -> None:
-        """Download next study to disk directory."""
-        log.info(
-            "[DLG] _start_next_download_to_disk: pending=%d completed=%d total=%d",
-            len(self._pending_downloads),
-            self._completed_downloads,
-            self._total_studies,
-        )
-        if not self.download_batch.queue:
-            if self._session_id is None:
-                return
-            if self.download_batch.saved > 0:
-                # Copy whatever was downloaded successfully — a partial batch
-                # must not silently discard the studies that did succeed.
-                self._on_disk_download_done(partial=self.download_batch.failed > 0)
-            else:
-                self._on_failed("", tr("orthanc.partial_failed"))
-            return
-
-        study_uid, series_uids = self.download_batch.next_item()
-        self._set_status(
-            tr("orthanc.disk_download_progress", current=self._completed_downloads + 1, total=self._total_studies)
-        )
-        self._set_study_state(study_uid, tr("orthanc.state_downloading"), "accent")
-        worker = self._make_download_worker(study_uid, series_uids)
-        self._worker = worker
-        worker.signals.progress.connect(self._on_progress)
-        worker.signals.status.connect(self._on_status)
-        worker.signals.done.connect(self._on_single_study_done_to_disk)
-        worker.signals.failed.connect(lambda uid, message: self._on_single_study_failed(uid, message, to_disk=True))
-        worker.signals.partial_failed.connect(self._on_partial_instance_failure)
-        worker.signals.cancelled.connect(self._on_cancelled)
-        worker.signals.series_done.connect(self._on_series_done)
-        worker.signals.studies_ready.connect(self._on_studies_ready)
-        QThreadPool.globalInstance().start(worker)
+        start_next_download_to_disk(self, thread_pool_cls=QThreadPool)
 
     def _set_study_state(self, study_uid: str, text: str, kind: str = "warning") -> None:
         """Show a transient state chip on a study row (загрузка / готово / ошибка)."""
@@ -2523,151 +1830,28 @@ class OrthancStudyDialog(QDialog):
         return series_uid[:12] + "…" if len(series_uid) > 12 else series_uid
 
     def _on_progress(self, current: int, total: int, series_uid: str) -> None:
-        if not self._is_alive():
-            return
-        if total > 0:
-            self._progress.setRange(0, total)
-            self._progress.setValue(min(current, total))
-        short_uid = self._short_uid(series_uid)
-        self._set_status(tr("orthanc.loading_detail", current=current, total=total, uid=short_uid))
+        on_progress(self, current, total, series_uid)
 
     def _on_status(self, message: str) -> None:
-        if not self._is_alive():
-            return
-        self._set_status(message)
+        on_status(self, message)
 
     def _on_series_done(self, series_uid: str, status: str) -> None:
-        if not self._is_alive():
-            return
-        if status == "failed":
-            self._set_status(tr("orthanc.series_error_status", uid=self._short_uid(series_uid)))
+        on_series_done(self, series_uid, status)
 
     def _on_studies_ready(self, studies: list[StudyMetadata]) -> None:
-        if not self._is_alive():
-            return
-        log.info("[DLG] _on_studies_ready: %d studies", len(studies))
-        for s in studies:
-            total_inst = sum(len(sr.instances) for sr in s.series)
-            log.info("[DLG]   study_uid=%s series=%d instances=%d", s.study_uid[:16], len(s.series), total_inst)
-        self.download_batch.add_studies(studies)
+        on_studies_ready(self, studies)
 
     def _reset_after_download(self) -> None:
-        from echo_personal_tool.presentation.ui_animations import set_button_loading
-
-        self.download_batch.finish()
-        self._background_btn.hide()
-        self._worker = None
-        self._force_close_timer.stop()
-        set_button_loading(self._load_btn, False)
-        set_button_loading(self._save_disk_btn, False)
-        # A batch started from «Продолжить работу» ran with a hidden dialog.
-        # Surface it again before the result/error messages and the final
-        # accept/reject: a QMessageBox parented to an invisible window can
-        # otherwise appear behind the main window with no visible context.
-        if self._background_requested and not self.isVisible():
-            self.show()
-            self.raise_()
-            self.activateWindow()
+        reset_after_download(self)
 
     def _on_single_study_done(self, session_id: str, study_uid: str) -> None:
-        if not self._is_alive():
-            return
-        log.info("[DLG] _on_single_study_done: uid=%s", study_uid[:16])
-        self.download_batch.record_completed()
-        self._set_study_state(study_uid, tr("orthanc.state_done"), "success")
-        self._set_status(tr("orthanc.series_done", current=self._completed_downloads, total=self._total_studies))
-        self._start_next_download()
+        on_single_study_done(self, session_id, study_uid)
 
     def _on_single_study_done_to_disk(self, session_id: str, study_uid: str) -> None:
-        """Handle single study download completion when saving to disk."""
-        if not self._is_alive():
-            return
-        log.info("[DLG] _on_single_study_done_to_disk: uid=%s", study_uid[:16])
-        self.download_batch.record_completed()
-        self._set_study_state(study_uid, tr("orthanc.state_done"), "success")
-        self._set_status(
-            tr("orthanc.disk_download_progress", current=self._completed_downloads, total=self._total_studies)
-        )
-        self._start_next_download_to_disk()
+        on_single_study_done_to_disk(self, session_id, study_uid)
 
     def _on_disk_download_done(self, *, partial: bool = False) -> None:
-        """Handle completion of all downloads to disk — ask, then de-identify.
-
-        Downloading into the cache was the first half; the second is the export
-        itself, and that is where the identifiers have to go (§5 of the design
-        doc).  The user confirms the variant on a real frame of the study
-        (``DicomExportDialog``), the worker rewrites the files, and a failed
-        export never leaves the dialog stuck in the busy state.
-        """
-        if not self._is_alive():
-            return
-        log.info(
-            "[DLG] _on_disk_download_done: partial=%s",
-            partial,
-        )
-        # Worker already finished: no cancel handshake is pending anymore.
-        self._worker = None
-        self._partial_export = partial
-
-        if self._session_id is None:
-            self._on_failed("", tr("orthanc.partial_failed"))
-            return
-        session_dir = self._cache.session_path(self._session_id)
-        target_dir = Path(self._save_to_disk_path)
-        try:
-            plan = self._session_export_plan(session_dir, target_dir) if session_dir.is_dir() else []
-        except OSError as exc:
-            # The reset below must run even here: skipping it leaves
-            # ``_downloading`` stuck and locks the dialog forever.
-            log_boundary_failure(log, "orthanc.export", exc, code="io", level=logging.WARNING)
-            self._fail_disk_export(safe_error_category(exc))
-            return
-
-        if not plan:
-            self._fail_disk_export(tr("orthanc.disk_export_nothing"))
-            return
-
-        from echo_personal_tool.presentation.dicom_export_dialog import (
-            DicomExportDialog,
-            ExportSample,
-            load_preview_frame,
-        )
-        from echo_personal_tool.presentation.ui_animations import exec_animated
-
-        sample_path = plan[0][0]
-        sample_frame = load_preview_frame(sample_path)
-        frame_size = (int(sample_frame.shape[0]), int(sample_frame.shape[1])) if sample_frame is not None else None
-        dialog = DicomExportDialog(
-            self,
-            files=len(plan),
-            target_dir=target_dir,
-            sample=ExportSample(path=sample_path, label=sample_path.name),
-            sample_frame=sample_frame,
-            frame_size=frame_size,
-            text_detector=self._text_detector_enabled(),
-        )
-        # §9 of the design doc: one geometry-only line per export decision, the
-        # raw material for deciding whether the detector earns its place.  A
-        # cancelled export is recorded too — "the user turned the mask off here"
-        # is exactly the divergence the evaluation is looking for.
-        accepted = exec_animated(dialog) == QDialog.DialogCode.Accepted
-        self._log_deidentification_decision(dialog, accepted=accepted)
-
-        if not accepted:
-            log.info("[DLG] de-identified export cancelled by the user")
-            self._reset_after_download()
-            if self._session_id is not None:
-                self._cache.clear_session(self._session_id)
-                self._session_id = None
-            self._progress.hide()
-            self._set_lists_enabled(True)
-            self._cancel_btn.setText(tr("orthanc.cancel"))
-            self._cancel_btn.setEnabled(True)
-            self._update_load_button()
-            self._set_status(tr("orthanc.disk_export_cancelled"))
-            return
-
-        self._start_export_worker(plan, dialog.chosen_options())
+        on_disk_download_done(self, partial=partial)
 
     def _text_detector_enabled(self) -> bool:
         from echo_personal_tool.application.user_preferences import load_user_preferences
@@ -2691,106 +1875,19 @@ class OrthancStudyDialog(QDialog):
             log_boundary_failure(log, "orthanc.export", exc, code="unexpected", level=logging.DEBUG)
 
     def _start_export_worker(self, plan: list[tuple[Path, Path]], options: object) -> None:
-        from echo_personal_tool.application.workers.dicom_deidentify_worker import (
-            DicomDeidentifyWorker,
-        )
-
-        worker = DicomDeidentifyWorker(plan, options)  # type: ignore[arg-type]  # mypy does not check this file (outside tool.mypy.files)
-        self._worker = worker
-        self._progress.setRange(0, len(plan))
-        self._progress.setValue(0)
-        self._progress.show()
-        self._set_status(tr("orthanc.disk_export_writing", total=len(plan)))
-        worker.signals.progress.connect(self._on_export_progress)
-        worker.signals.finished.connect(self._on_export_finished, Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(self._on_export_failed, Qt.ConnectionType.QueuedConnection)
-        QThreadPool.globalInstance().start(worker)
+        start_export_worker(self, plan, options, thread_pool_cls=QThreadPool)
 
     def _on_export_progress(self, current: int, total: int) -> None:
-        if not self._is_alive():
-            return
-        self._progress.setRange(0, total)
-        self._progress.setValue(current)
-        self._set_status(tr("orthanc.disk_export_progress", current=current, total=total))
+        on_export_progress(self, current, total)
 
     def _on_export_finished(self, summary: object) -> None:
-        """Report the de-identified export and close the dialog."""
-        if not self._is_alive():
-            return
-        self._worker = None
-        exported = int(getattr(summary, "exported", 0))
-        failed = int(getattr(summary, "failed", 0))
-        unverified = int(getattr(summary, "unverified", 0))
-        lines = tuple(getattr(summary, "lines", ()))
-        if exported:
-            self._completed_disk_download_path = Path(self._save_to_disk_path)
-        log.info("[DLG] de-identified export: exported=%d failed=%d unverified=%d", exported, failed, unverified)
-
-        self._reset_after_download()
-        if self._session_id is not None:
-            self._cache.clear_session(self._session_id)
-            self._session_id = None
-        self._progress.setValue(self._progress.maximum())
-        if bool(getattr(summary, "cancelled", False)):
-            self._set_status(tr("orthanc.disk_export_cancelled"))
-            self._progress.hide()
-            self._set_lists_enabled(True)
-            self._cancel_btn.setText(tr("orthanc.cancel"))
-            self._cancel_btn.setEnabled(True)
-            self._update_load_button()
-            self.accept()
-            return
-        partial = bool(getattr(self, "_partial_export", False))
-        partial_warning = self._clip(self.download_batch.warning_text(), _DIALOG_TEXT_LIMIT)
-        if failed or unverified or partial or partial_warning:
-            messages: list[str] = []
-            if failed:
-                messages.append(tr("orthanc.disk_export_failures", failed=str(failed), exported=str(exported)))
-            if unverified:
-                messages.append(tr("orthanc.disk_export_unverified", count=str(unverified)))
-            if partial:
-                messages.append(
-                    tr(
-                        "orthanc.disk_download_partial",
-                        path=self._save_to_disk_path,
-                        saved=str(self.download_batch.saved),
-                        total=str(self.download_batch.total),
-                    )
-                )
-            if partial_warning:
-                messages.append(partial_warning)
-            message = self._clip("\n".join(messages), _DIALOG_TEXT_LIMIT)
-            self._set_status(message)
-            QMessageBox.warning(self, tr("orthanc.download_error.title"), message)
-        else:
-            detail = self._clip("\n".join(lines[-3:]), _DIALOG_TEXT_LIMIT)
-            message = tr("orthanc.disk_export_complete", path=self._save_to_disk_path, exported=str(exported))
-            if detail:
-                message = f"{message}\n\n{detail}"
-            self._set_status(message)
-            QMessageBox.information(self, tr("orthanc.download_complete"), message)
-        self.accept()
+        on_export_finished(self, summary, message_box_cls=QMessageBox)
 
     def _on_export_failed(self, error: str) -> None:
-        if not self._is_alive():
-            return
-        log_boundary_event(log, "orthanc.export", "io", "OSError", level=logging.WARNING)
-        self._fail_disk_export(error)
+        on_export_failed(self, error)
 
     def _fail_disk_export(self, error: str) -> None:
-        self._worker = None
-        self._reset_after_download()
-        if self._session_id is not None:
-            self._cache.clear_session(self._session_id)
-            self._session_id = None
-        message = tr("orthanc.download_error.body", message=self._clip(error, _DIALOG_TEXT_LIMIT))
-        self._set_status(message)
-        self._progress.hide()
-        self._set_lists_enabled(True)
-        self._cancel_btn.setText(tr("orthanc.cancel"))
-        self._cancel_btn.setEnabled(True)
-        self._update_load_button()
-        QMessageBox.warning(self, tr("orthanc.download_error.title"), message)
+        fail_disk_export(self, error, message_box_cls=QMessageBox)
 
     def _set_lists_enabled(self, enabled: bool) -> None:
         self._studies_list.setEnabled(enabled)
@@ -2799,40 +1896,8 @@ class OrthancStudyDialog(QDialog):
 
     @staticmethod
     def _session_export_plan(session_dir: Path, target_dir: Path) -> list[tuple[Path, Path]]:
-        """Map every cached instance to its export path: ``Instance/<study #>/<file>``.
-
-        UIDs are identifiers inside the DICOM dataset, not filesystem names, so
-        the export uses short physical names.  A numeric study directory and a
-        five-character SOP suffix keep Windows 10 paths comfortably below
-        MAX_PATH; deterministic ``-N`` suffixes make coincident short names
-        collision-safe.  The directories are created here, so both callers (the
-        plain copy and the de-identifying export) produce the same layout.
-        """
-
-        import re
-
-        export_root = target_dir if target_dir.name.casefold() == "instance" else target_dir / "Instance"
-        export_root.mkdir(parents=True, exist_ok=True)
-        plan: list[tuple[Path, Path]] = []
-        study_dirs = sorted(path for path in session_dir.iterdir() if path.is_dir())
-        for study_index, study_dir in enumerate(study_dirs, start=1):
-            study_target = export_root / str(study_index)
-            files = sorted(path for path in study_dir.rglob("*") if path.is_file() and path.suffix.lower() == ".dcm")
-            if not files:
-                continue
-            study_target.mkdir(parents=True, exist_ok=True)
-            used_names: set[str] = set()
-            for dcm_file in files:
-                sop_uid = OrthancStudyDialog._sop_uid_for(dcm_file) or dcm_file.stem
-                short_stem = re.sub(r"[^A-Za-z0-9._-]", "_", sop_uid[-5:]).strip(" .") or "image"
-                candidate = f"{short_stem}.dcm"
-                ordinal = 2
-                while candidate.casefold() in used_names or (study_target / candidate).exists():
-                    candidate = f"{short_stem}-{ordinal}.dcm"
-                    ordinal += 1
-                used_names.add(candidate.casefold())
-                plan.append((dcm_file, study_target / candidate))
-        return plan
+        """Map every cached instance to its export path: ``Instance/<study #>/<file>``."""
+        return plan_session_export(session_dir, target_dir, sop_uid_for=OrthancStudyDialog._sop_uid_for)
 
     @staticmethod
     def _copy_session_files(session_dir: Path, target_dir: Path) -> int:
@@ -2887,128 +1952,19 @@ class OrthancStudyDialog(QDialog):
         self._status_label.setText(self._clip(text, _STATUS_TEXT_LIMIT))
 
     def _on_partial_instance_failure(self, study_uid: str, message: str) -> None:
-        """Remember per-instance failures while preserving successfully fetched files."""
-        if not self._is_alive():
-            return
-        log.warning("[DLG] partial instance download: study=%s message=%s", study_uid[:16], message)
-        self.download_batch.add_warning(self._clip(message, _DIALOG_TEXT_LIMIT))
+        on_partial_instance_failure(self, study_uid, message)
 
     def _on_single_study_failed(self, _uid: str, message: str, *, to_disk: bool = False) -> None:
-        if not self._is_alive():
-            return
-        log_boundary_event(log, "orthanc.download", "io", "OSError", level=logging.WARNING)
-        self.download_batch.record_failed()
-        self._set_study_state(_uid, tr("orthanc.state_failed"), "error")
-        self._set_status(
-            tr(
-                "orthanc.series_error",
-                current=self._completed_downloads,
-                total=self._total_studies,
-                message=message,
-            )
-        )
-        if to_disk:
-            self._start_next_download_to_disk()
-        else:
-            self._start_next_download()
+        on_single_study_failed(self, _uid, message, to_disk=to_disk)
 
     def _on_partial_done(self) -> None:
-        """Some queued studies failed but at least one succeeded.
-
-        Keep the session (and the parsed StudyMetadata) so the successfully
-        downloaded studies can be opened, and clearly warn about the rest.
-        """
-        if not self._is_alive():
-            return
-        saved = self.download_batch.saved
-        log.warning(
-            "[DLG] _on_partial_done: saved=%d failed=%d total=%d",
-            saved,
-            self.download_batch.failed,
-            self.download_batch.total,
-        )
-        self._reset_after_download()
-        if self._session_id is None:
-            return
-        session_id = self._session_id
-        self._session_id = None
-        self.download_batch.set_result(session_id, self.download_batch.first_study_uid)
-        self._progress.setValue(self._progress.maximum())
-        message = tr(
-            "orthanc.partial_done",
-            saved=str(saved),
-            total=str(self._total_studies),
-        )
-        details = self._clip(self.download_batch.warning_text(), _DIALOG_TEXT_LIMIT)
-        if details:
-            message = f"{message}\n{details}"
-        message = self._clip(message, _DIALOG_TEXT_LIMIT)
-        self._set_status(message)
-        QMessageBox.warning(
-            self,
-            tr("orthanc.download_error.title"),
-            message,
-        )
-        self.accept()
+        on_partial_done(self, message_box_cls=QMessageBox)
 
     def _on_done(self, session_id: str, study_uid: str) -> None:
-        if not self._is_alive():
-            return
-        log.info(
-            "[DLG] _on_done: session=%s studies_downloaded=%d",
-            session_id[:8] if session_id else "?",
-            len(self._downloaded_studies),
-        )
-        self._reset_after_download()
-        self._session_id = None
-        self.download_batch.set_result(session_id, study_uid)
-        self._progress.setValue(self._progress.maximum())
-        partial_warning = self._clip(self.download_batch.warning_text(), _DIALOG_TEXT_LIMIT)
-        if partial_warning:
-            self._set_status(partial_warning)
-            QMessageBox.warning(
-                self,
-                tr("orthanc.download_error.title"),
-                partial_warning,
-            )
-        else:
-            self._set_status(tr("orthanc.download_complete"))
-        self.accept()
+        on_done(self, session_id, study_uid, message_box_cls=QMessageBox)
 
     def _on_failed(self, _uid: str, message: str) -> None:
-        if not self._is_alive():
-            return
-        log_boundary_event(log, "orthanc.download", "io", "OSError", level=logging.WARNING)
-        self._reset_after_download()
-        if self.download_batch.queue and self._session_id is not None:
-            self._start_next_download()
-            return
-        if self._session_id is not None:
-            self._cache.clear_session(self._session_id)
-            self._session_id = None
-        self.download_batch.clear_studies()
-        self._progress.hide()
-        self._set_lists_enabled(True)
-        self._cancel_btn.setText(tr("orthanc.cancel"))
-        self._cancel_btn.setEnabled(True)
-        self._update_load_button()
-        QMessageBox.warning(
-            self,
-            tr("orthanc.download_error.title"),
-            tr("orthanc.download_error.body", message=self._clip(message, _DIALOG_TEXT_LIMIT)),
-        )
+        on_failed(self, _uid, message, message_box_cls=QMessageBox)
 
     def _on_cancelled(self, _session_id: str) -> None:
-        if not self._is_alive():
-            return
-        self._reset_after_download()
-        if self._session_id is not None:
-            self._cache.clear_session(self._session_id)
-            self._session_id = None
-        self._progress.hide()
-        self._set_lists_enabled(True)
-        self._cancel_btn.setText(tr("orthanc.cancel"))
-        self._cancel_btn.setEnabled(True)
-        self._update_load_button()
-        self._shutdown()
-        self._reject_timer.start(0)
+        on_cancelled(self, _session_id)

@@ -2,8 +2,8 @@
   "comment": "Ratcheted ceiling of mypy --strict errors in presentation modules not yet in [tool.mypy].files (#476). Counts may only decrease; modules reaching 0 errors (with clean presentation imports) graduate to [tool.mypy].files via --fix.",
   "origin_issue": 476,
   "python_version": "3.11",
-  "total_files": 68,
-  "total_errors": 701,
+  "total_files": 69,
+  "total_errors": 682,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
       "no-untyped-def": 7,
@@ -24,8 +24,6 @@
       "union-attr": 3
     },
     "src/echo_personal_tool/presentation/doppler_overlay.py": {
-      "assignment": 1,
-      "attr-defined": 2,
       "misc": 1,
       "no-untyped-call": 4,
       "no-untyped-def": 10
@@ -42,13 +40,12 @@
       "arg-type": 3
     },
     "src/echo_personal_tool/presentation/main_window.py": {
-      "arg-type": 14,
-      "attr-defined": 12,
+      "arg-type": 13,
+      "attr-defined": 10,
       "call-overload": 1,
       "misc": 1,
       "no-untyped-call": 12,
       "no-untyped-def": 21,
-      "operator": 1,
       "type-var": 2,
       "union-attr": 6
     },
@@ -89,13 +86,13 @@
       "override": 4
     },
     "src/echo_personal_tool/presentation/orthanc_study_dialog.py": {
-      "arg-type": 7,
-      "attr-defined": 2,
+      "arg-type": 6,
+      "attr-defined": 1,
       "has-type": 15,
       "misc": 1,
-      "no-any-return": 3,
+      "no-any-return": 2,
       "no-untyped-def": 9,
-      "union-attr": 24
+      "union-attr": 21
     },
     "src/echo_personal_tool/presentation/prepared_anatomy_draw.py": {
       "arg-type": 1,
@@ -235,11 +232,10 @@
       "attr-defined": 2
     },
     "src/echo_personal_tool/presentation/tool_panel_v2/panel.py": {
-      "arg-type": 4,
+      "arg-type": 2,
       "call-overload": 1,
-      "has-type": 1,
       "no-untyped-call": 1,
-      "no-untyped-def": 8,
+      "no-untyped-def": 7,
       "truthy-function": 1,
       "union-attr": 3
     },
@@ -276,11 +272,10 @@
       "attr-defined": 3
     },
     "src/echo_personal_tool/presentation/viewer_widget.py": {
-      "arg-type": 3,
+      "arg-type": 1,
       "assignment": 1,
       "attr-defined": 1,
       "no-any-return": 2,
-      "no-untyped-call": 1,
       "no-untyped-def": 30
     },
     "src/echo_personal_tool/presentation/web_reference/web_reference_bridge.py": {
@@ -294,6 +289,9 @@
     },
     "src/echo_personal_tool/presentation/window/results_overlay_sync.py": {
       "attr-defined": 2
+    },
+    "src/echo_personal_tool/presentation/window/teichholz_ed.py": {
+      "no-untyped-def": 1
     },
     "src/echo_personal_tool/presentation/window/teichholz_es.py": {
       "no-untyped-def": 1

@@ -28,7 +28,7 @@ way to start a measurement.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
@@ -38,17 +38,13 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
-    QFrame,
     QGridLayout,
-    QHBoxLayout,
     QLabel,
-    QLayout,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
     QScrollArea,
-    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -61,9 +57,7 @@ from echo_personal_tool.domain.tool_panel_view import (
     FAVORITES_COUNT,
     PANEL_CONTEXT_2D,
     PANEL_CONTEXT_DOPPLER,
-    PANEL_CONTEXT_M,
     PANEL_CONTEXT_VESSELS,
-    PANEL_CONTEXTS,
     PanelView,
     ToolMatch,
     emitted_action,
@@ -76,19 +70,35 @@ from echo_personal_tool.domain.tool_panel_view import (
     resolve_layout_context,
     search_tools,
 )
-from echo_personal_tool.keyboard_shortcuts import favorite_shortcut_index, shortcut_label
-from echo_personal_tool.presentation.dark_theme import get_theme_tokens
+from echo_personal_tool.keyboard_shortcuts import favorite_shortcut_index
 from echo_personal_tool.presentation.theme.controls import (
     SPACE_LG,
     SPACE_MD,
     SPACE_SM,
-    SPACE_XL,
     SPACE_XS,
-    type_scale,
 )
 from echo_personal_tool.presentation.theme.token_restyle import TokenRestyleMixin
+from echo_personal_tool.presentation.tool_panel_v2.build_panel import (
+    CONTEXT_KEYS as _CONTEXT_KEYS,
+)
+from echo_personal_tool.presentation.tool_panel_v2.build_panel import (
+    MODE_LABELS as _MODE_LABELS,
+)
+from echo_personal_tool.presentation.tool_panel_v2.build_panel import (
+    build_panel,
+)
 from echo_personal_tool.presentation.tool_panel_v2.chip import PanelChipButton
+from echo_personal_tool.presentation.tool_panel_v2.chip_reflow import (
+    apply_chip_reflow,
+    reflow_tool_rows,
+)
 from echo_personal_tool.presentation.tool_panel_v2.footer import PanelFooter
+from echo_personal_tool.presentation.tool_panel_v2.panel_style import (
+    CHIP_TEXT_INSETS as _CHIP_TEXT_INSETS,
+)
+from echo_personal_tool.presentation.tool_panel_v2.panel_style import (
+    apply_panel_style,
+)
 from echo_personal_tool.presentation.tool_panel_v2.protocol_card import ProtocolCard
 from echo_personal_tool.presentation.tool_panel_v2.sections import (
     STATE_DONE,
@@ -99,11 +109,16 @@ from echo_personal_tool.presentation.tool_panel_v2.sections import (
     TOOL_MIME,
     ToolRow,
     ToolSection,
-    tool_row_qss,
-    tool_section_qss,
+)
+from echo_personal_tool.presentation.tool_panel_v2.sections_builder import (
+    clear_layout,
+    rebuild_sections,
+)
+from echo_personal_tool.presentation.tool_panel_v2.tiles_builder import (
+    rebuild_favorite_tiles,
+    rebuild_quick_tiles,
 )
 from echo_personal_tool.presentation.tooltip_text import wrapped_tooltip
-from echo_personal_tool.presentation.ui_animations import HoverButtonMixin
 
 #: Preferred width 420 px, the 280–560 px splitter range (§4.2).
 #:
@@ -146,75 +161,18 @@ def panel_widths(font_px: int) -> tuple[int, int, int]:
     )
 
 
-_CONTEXT_MAX_COLUMNS = len(PANEL_CONTEXTS) + 1
-#: Upper bounds of the tile grids.  How many of them a row really gets is
-#: decided by the captions themselves (:meth:`ToolPanelV2._columns_for_buttons`)
-#: — a fixed 2 columns cut the right tile at 280–320 px instead of reflowing,
-#: and a fixed "130 px per cell" kept two columns while the chips elided.
-_QUICK_MAX_COLUMNS = 2
-_FAVORITE_MAX_COLUMNS = 3
-#: One anatomy chip needs ~100 px; four of them fit only a wide panel.
-_ANATOMY_MIN_CELL_WIDTH = 100
-
-
-def cell_width_at_font(reference_px: int, font_px: int) -> int:
-    """A cell width of the reference font, scaled to *font_px*.
-
-    The two grid constants are measured at :data:`PANEL_REFERENCE_FONT_PX`.  A
-    200 % interface font doubles the caption, so it has to double the cell it
-    sits in — otherwise the grid keeps three columns and every chip elides to
-    «ЛЖ…» (measured on the 2.0-scale render of the panel).
-    """
-    if font_px <= 0:
-        return reference_px
-    return int(round(reference_px * max(1.0, font_px / PANEL_REFERENCE_FONT_PX)))
-
-
 #: The one gutter of the panel: every caption, chip, list row and field starts
 #: on it, so the panel reads as one column instead of four nested insets.
 PANEL_GUTTER = SPACE_LG
 _CONTEXT_GRID_SPACING = SPACE_XS
 _CHIP_GRID_SPACING = SPACE_SM
-_CHIP_HORIZONTAL_PADDING = 6
-_CHIP_BORDER_WIDTH = 1
-#: One chip height and one radius for the context row and the anatomy board.
-_CHIP_HEIGHT = 28
-_CHIP_RADIUS = 6
-#: One field height for the panel's search and the Doppler-mode combo.
-_CONTROL_HEIGHT = 28
-_CHIP_TEXT_INSETS = 2 * (_CHIP_HORIZONTAL_PADDING + _CHIP_BORDER_WIDTH)
 
 #: UI-5: the S2 card waits out the pointer travelling from the row to the card
 #: before it hides; the same tick watches the card itself.
 _CARD_HIDE_GRACE_MS = 250
 
-_CONTEXT_KEYS: Mapping[str, str] = {
-    "auto": "panel.context_auto",
-    PANEL_CONTEXT_2D: "panel.context_2d",
-    PANEL_CONTEXT_M: "panel.context_m",
-    PANEL_CONTEXT_DOPPLER: "panel.context_doppler",
-    PANEL_CONTEXT_VESSELS: "panel.context_vessels",
-}
 
-_MODE_LABELS: Mapping[str, str] = {
-    "": "panel.mode_auto",
-    "PW": "panel.mode_pw",
-    "CW": "panel.mode_cw",
-    "TDI": "panel.mode_tdi",
-}
-
-
-def _clear_layout(layout) -> None:
-    while layout.count():
-        item = layout.takeAt(0)
-        widget = item.widget()
-        if widget is not None:
-            widget.hide()
-            widget.deleteLater()
-            continue
-        child = item.layout()
-        if child is not None:
-            _clear_layout(child)
+_clear_layout = clear_layout
 
 
 class ToolPanelV2(TokenRestyleMixin, QWidget):
@@ -247,6 +205,35 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
     #: The panel is wider than the legacy one and accepts a splitter drag.
     preferred_min_width = PANEL_MIN_WIDTH
     preferred_max_width = PANEL_MAX_WIDTH
+
+    #: Widget slots assembled in ``tool_panel_v2.build_panel.build_panel``.
+    _context_buttons: dict[str, QPushButton]
+    _context_group: QButtonGroup
+    _context_grid: QGridLayout
+    _mode_label: QLabel
+    _mode_combo: QComboBox
+    _search: QLineEdit
+    _search_hint: QLabel
+    _edit_button: QPushButton
+    _quick_box: QWidget
+    _quick_grid: QGridLayout
+    _favorites_box: QWidget
+    _favorites_grid: QGridLayout
+    _protocol_card: ProtocolCard
+    _hidden_label: QLabel
+    _hidden_toggle: QPushButton
+    _hidden_row: QWidget
+    _norms_check: QCheckBox
+    _sections_host: QWidget
+    _sections_layout: QVBoxLayout
+    _scroll: QScrollArea
+    _scroll_viewport: QWidget
+    _results: QListWidget
+    _stack: QStackedWidget
+    _footer: PanelFooter
+    _anatomy_buttons: list[QPushButton]
+    _anatomy_columns: int
+    _anatomy_grid: QGridLayout | None
 
     def __init__(self, preferences: Any | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -316,198 +303,7 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
     # ── Construction ───────────────────────────────────────────────
 
     def _build(self) -> None:
-        from echo_personal_tool.application.localization import tr
-
-        self._context_buttons: dict[str, QPushButton] = {}
-        self._context_group = QButtonGroup(self)
-        self._context_group.setExclusive(True)
-        context_row = QGridLayout()
-        self._context_grid = context_row
-        context_row.setContentsMargins(PANEL_GUTTER, SPACE_MD, PANEL_GUTTER, 0)
-        context_row.setSpacing(_CONTEXT_GRID_SPACING)
-        for index, context in enumerate(("auto", *PANEL_CONTEXTS)):
-            button = QPushButton(tr(_CONTEXT_KEYS[context]))
-            button.setObjectName("panelContextButton")
-            button.setMinimumWidth(0)
-            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            button.setProperty("_panel_full_text", button.text())
-            button.setToolTip(button.text())
-            button.setAccessibleName(button.text())
-            button.setCheckable(True)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _checked=False, c=context: self._on_context_clicked(c))
-            self._context_group.addButton(button)
-            self._context_buttons[context] = button
-            context_row.addWidget(button, 0, index)
-
-        mode_row = QHBoxLayout()
-        mode_row.setContentsMargins(PANEL_GUTTER, SPACE_SM, PANEL_GUTTER, 0)
-        mode_row.setSpacing(4)
-        self._mode_label = QLabel(tr("panel.doppler_submode"))
-        self._mode_combo = QComboBox()
-        self._mode_combo.setObjectName("panelModeCombo")
-        self._mode_combo.setMinimumWidth(0)
-        self._mode_combo.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
-        for data in ("", "PW", "CW", "TDI"):
-            self._mode_combo.addItem(tr(_MODE_LABELS[data]), data)
-        self._mode_combo.currentIndexChanged.connect(self._on_mode_changed)
-        mode_row.addWidget(self._mode_label)
-        mode_row.addWidget(self._mode_combo)
-
-        self._search = QLineEdit()
-        self._search.setObjectName("panelSearch")
-        self._search.setPlaceholderText(tr("panel.search_placeholder"))
-        self._search.setClearButtonEnabled(True)
-        self._search.setMinimumWidth(0)
-        self._search.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self._search.textChanged.connect(self._on_search_text_changed)
-        self._search.returnPressed.connect(self._activate_first_match)
-        self._search.installEventFilter(self)
-        search_row = QHBoxLayout()
-        search_row.setContentsMargins(PANEL_GUTTER, SPACE_MD, PANEL_GUTTER, SPACE_MD)
-        search_row.addWidget(self._search)
-        self._search_hint = QLabel("/")
-        self._search_hint.setObjectName("panelSearchHint")
-        self._search_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._search_hint.setFixedWidth(18)
-        search_row.addWidget(self._search_hint)
-        self._edit_button = QPushButton("✎")
-        self._edit_button.setObjectName("panelEditButton")
-        self._edit_button.setToolTip(tr("panel.edit_tools"))
-        self._edit_button.setAccessibleName(tr("panel.edit_tools"))
-        self._edit_button.setFixedWidth(24)
-        self._edit_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._edit_button.clicked.connect(self._on_edit_clicked)
-        search_row.addWidget(self._edit_button)
-
-        # ── Content page: quick, favourites, hidden line, sections ──
-        content = QWidget()
-        content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(0, 0, 0, 0)
-        # One rhythm for the page: a caption sits 8 px over its block and
-        # blocks are 16 px apart.  The 2 px it used made «Быстрые», «Избранное»
-        # and «Анатомия» read as one run of rows.
-        content_layout.setSpacing(SPACE_XL)
-        content_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
-
-        self._quick_box = self._group_box("panel.quick")
-        self._quick_grid = QGridLayout()
-        self._quick_grid.setContentsMargins(PANEL_GUTTER, 0, PANEL_GUTTER, 0)
-        self._quick_grid.setSpacing(SPACE_SM)
-        self._quick_box.layout().addLayout(self._quick_grid)  # type: ignore[union-attr]  # mypy does not check this file (outside tool.mypy.files)
-        content_layout.addWidget(self._quick_box)
-
-        self._favorites_box = self._group_box("panel.favorites")
-        self._favorites_grid = QGridLayout()
-        self._favorites_grid.setContentsMargins(PANEL_GUTTER, 0, PANEL_GUTTER, 0)
-        self._favorites_grid.setSpacing(SPACE_SM)
-        for column in range(3):
-            self._favorites_grid.setColumnStretch(column, 1)
-        self._favorites_box.layout().addLayout(self._favorites_grid)  # type: ignore[union-attr]  # mypy does not check this file (outside tool.mypy.files)
-        content_layout.addWidget(self._favorites_box)
-
-        for drop_zone in (self._quick_box, self._favorites_box):
-            drop_zone.setAcceptDrops(True)
-            drop_zone.installEventFilter(self)
-
-        self._protocol_card = ProtocolCard(self._language())
-        self._protocol_card.protocol_selected.connect(self.protocol_selected.emit)
-        self._protocol_card.step_activated.connect(self.protocol_step_activated.emit)
-        self._protocol_card.stop_requested.connect(self.protocol_stop_requested.emit)
-        self._protocol_card.auto_advance_toggled.connect(self.protocol_auto_advance_toggled.emit)
-        self._protocol_card.skip_requested.connect(self.protocol_skip_requested.emit)
-        self._protocol_card.rap_reference_requested.connect(self.open_reference_requested.emit)
-        content_layout.addWidget(self._protocol_card)
-
-        hidden_row = QHBoxLayout()
-        hidden_row.setContentsMargins(PANEL_GUTTER, 0, PANEL_GUTTER, 0)
-        self._hidden_label = QLabel()
-        self._hidden_label.setWordWrap(True)
-        self._hidden_label.setMinimumWidth(0)
-        self._hidden_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self._hidden_label.setObjectName("panelHiddenLabel")
-        self._hidden_toggle = QPushButton()
-        self._hidden_toggle.setObjectName("panelHiddenToggle")
-        self._hidden_toggle.setMinimumWidth(0)
-        self._hidden_toggle.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self._hidden_toggle.setFlat(True)
-        self._hidden_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._hidden_toggle.clicked.connect(self._toggle_hidden)
-        hidden_row.addWidget(self._hidden_label, 1)
-        hidden_row.addWidget(self._hidden_toggle)
-        self._hidden_row = QWidget()
-        self._hidden_row.setLayout(hidden_row)
-        content_layout.addWidget(self._hidden_row)
-
-        # (UD-14, UQ-03): the «Нормы» switch over the list — the norm dots
-        # are off by default and the window remembers the position.
-        norms_row = QHBoxLayout()
-        norms_row.setContentsMargins(PANEL_GUTTER, 0, PANEL_GUTTER, 0)
-        norms_row.addStretch(1)
-        self._norms_check = QCheckBox(tr("panel.norms"))
-        self._norms_check.setObjectName("panelNormsCheck")
-        self._norms_check.setToolTip(tr("panel.norms_hint"))
-        self._norms_check.toggled.connect(self._on_norms_toggled)
-        norms_row.addWidget(self._norms_check)
-        content_layout.addLayout(norms_row)
-
-        self._sections_host = QWidget()
-        self._sections_host.setMinimumWidth(0)
-        self._sections_layout = QVBoxLayout(self._sections_host)
-        self._sections_layout.setContentsMargins(PANEL_GUTTER, 0, PANEL_GUTTER, SPACE_MD)
-        # The rhythm is placed explicitly below (caption 8 px → board, board
-        # 16 px → the tool list): a layout-wide spacing would also stretch the
-        # caption away from the chips it names.
-        self._sections_layout.setSpacing(0)
-        self._sections_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
-        content_layout.addWidget(self._sections_host, 1)
-
-        # Quick tiles, favourites, the hidden-tools toggle and the sections
-        # share one vertical viewport. At short/high-DPI window sizes the page
-        # scrolls instead of clipping controls above a sections-only scrollbar.
-        content.setMinimumWidth(0)
-        self._install_scroll_timer()
-        self._scroll = QScrollArea()
-        self._scroll.setObjectName("toolPanelScroll")
-        self._scroll.setWidgetResizable(True)
-        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        # The bar space is *reserved*: with «по мере надобности» a page whose
-        # height sits near the viewport made the bar appear, take 10 px, push
-        # the page taller and vanish again — the rows then hang under a bar
-        # that is gone (measured 418 px page in a 408 px viewport).  The track
-        # is transparent in the panel's sheet, so the reserved strip is
-        # invisible until the page really scrolls.
-        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
-        self._scroll.setWidget(content)
-        self._scroll_viewport = self._scroll.viewport()
-        self._scroll_viewport.installEventFilter(self)
-
-        # ── Search results page ─────────────────────────────────────
-        self._results = QListWidget()
-        self._results.setObjectName("panelSearchResults")
-        self._results.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._results.itemClicked.connect(self._on_result_clicked)
-        self._results.itemActivated.connect(self._on_result_clicked)
-
-        self._stack = QStackedWidget()
-        self._stack.addWidget(self._scroll)
-        self._stack.addWidget(self._results)
-
-        self._footer = PanelFooter()
-        self._footer.metrics_changed.connect(self._on_metrics_changed)
-        self._footer.auto_play_changed.connect(self._on_auto_play_changed)
-        self._footer.report_requested.connect(self.results_requested.emit)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addLayout(context_row)
-        layout.addLayout(mode_row)
-        layout.addLayout(search_row)
-        layout.addWidget(self._stack, 1)
-        layout.addWidget(self._footer)
-        self._apply_style()
+        build_panel(self)
 
     def _group_box(self, title_key: str) -> QWidget:
         from echo_personal_tool.application.localization import tr
@@ -523,131 +319,7 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
         return box
 
     def _apply_style(self) -> None:
-        tokens = get_theme_tokens()
-        scale = type_scale(self.font().pixelSize() if self.font().pixelSize() > 0 else 13)
-        self.setStyleSheet(
-            f"""
-            #toolPanelV2 {{
-                background: {tokens["surface.1"]};
-            }}
-            #toolPanelV2 QLabel {{
-                color: {tokens["text.2"]};
-            }}
-            #panelContextButton {{
-                min-height: {_CHIP_HEIGHT}px;
-                padding: 0 {_CHIP_HORIZONTAL_PADDING}px;
-                border: {_CHIP_BORDER_WIDTH}px solid transparent;
-                border-radius: {_CHIP_RADIUS}px;
-                background: {tokens["surface.2"]};
-                color: {tokens["text.2"]};
-                font-size: {scale["small"]}px;
-            }}
-            #panelContextButton:hover {{
-                background: {tokens["surface.3"]};
-                color: {tokens["text.1"]};
-            }}
-            #panelContextButton:pressed {{
-                background: {tokens["surface.pressed"]};
-            }}
-            #panelContextButton:disabled {{
-                background: {tokens["surface.1"]};
-                color: {tokens["text.disabled"]};
-            }}
-            #panelContextButton:checked {{
-                /* The fill of a chosen chip is the deep selection of the
-                   mockup, not the full accent: the accent is the push button
-                   and the focus ring, and a chip filled with it shouted
-                   louder than the one control that submits. */
-                background: {tokens["accent.tint"]};
-                color: {tokens["accent.text"]};
-                border-color: {tokens["accent.line"]};
-            }}
-            #panelModeCombo, #panelSearch {{
-                min-height: {_CONTROL_HEIGHT}px;
-                border: 1px solid {tokens["line.1"]};
-                border-radius: {_CHIP_RADIUS}px;
-                background: {tokens["surface.2"]};
-                color: {tokens["text.1"]};
-                padding: 0 {SPACE_SM}px;
-                font-size: {scale["body"]}px;
-            }}
-            #panelModeCombo:hover, #panelSearch:hover {{
-                border-color: {tokens["line.2"]};
-            }}
-            #panelModeCombo:focus, #panelSearch:focus {{
-                border-color: {tokens["focus.ring"]};
-            }}
-            #panelModeCombo:disabled, #panelSearch:disabled {{
-                background: {tokens["surface.1"]};
-                color: {tokens["text.disabled"]};
-            }}
-            #panelSearch:focus {{
-                border-color: {tokens["focus.ring"]};
-            }}
-            #panelSearchHint {{
-                color: {tokens["text.3"]};
-                border: 1px solid {tokens["line.1"]};
-                border-radius: 3px;
-            }}
-            /* One caption style for every block of the panel: 11 px, 500,
-               secondary ink, 8 px of air under it.  The panel used to switch
-               between three sizes and two colours for «Быстрые», «Избранное»
-               and «Анатомия» (2026-10-27 list, item 2). */
-            #panelGroupTitle {{
-                color: {tokens["text.2"]};
-                font-size: {scale["meta"]}px;
-                font-weight: 500;
-                padding: 0 0;
-            }}
-            #panelHiddenLabel {{
-                color: {tokens["text.3"]};
-            }}
-            #panelHiddenToggle {{
-                color: {tokens["accent.text"]};
-                border: none;
-                padding: 0 2px;
-            }}
-            #panelNormsCheck {{
-                color: {tokens["text.2"]};
-            }}
-            /* The reserved scrollbar of the page: no track, one thin handle. */
-            #toolPanelScroll QScrollBar:vertical {{
-                background: transparent;
-                width: 10px;
-                margin: 0;
-            }}
-            #toolPanelScroll QScrollBar::handle:vertical {{
-                background: {tokens["line.2"]};
-                min-height: 28px;
-                border-radius: 3px;
-                margin: 2px;
-            }}
-            #toolPanelScroll QScrollBar::handle:vertical:hover {{
-                background: {tokens["text.3"]};
-            }}
-            #toolPanelScroll QScrollBar::add-line:vertical, #toolPanelScroll QScrollBar::sub-line:vertical {{
-                height: 0;
-            }}
-            #panelSearchResults {{
-                border: none;
-                background: {tokens["surface.1"]};
-                color: {tokens["text.1"]};
-            }}
-            #panelSearchResults::item {{
-                padding: 4px;
-            }}
-            #panelSearchResults::item:selected {{
-                background: {tokens["surface.3"]};
-                color: {tokens["text.1"]};
-            }}
-            {tool_row_qss(tokens, scale)}
-            {tool_section_qss(tokens, scale)}
-            /* The tiles draw their own one-line caption + badge now: their
-               geometry and states come from the shared control contract in
-               tool_panel_v2/chip.py, not from a second copy here. */
-            """
-        )
-        self.refresh_norm_colors()
+        apply_panel_style(self)
 
     # ── Layout document ────────────────────────────────────────────
 
@@ -865,78 +537,10 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
         self._schedule_chip_reflow()
 
     def _rebuild_quick(self, view: PanelView, language: str) -> None:
-        _clear_layout(self._quick_grid)
-        if not view.quick:
-            self._quick_box.setVisible(False)
-            return
-        self._quick_box.setVisible(True)
-        for index, tool in enumerate(view.quick):
-            label = tool.label(language)
-            key = shortcut_label("caliper") if tool.id == "tool.caliper" else tool.default_key
-            display_text = self._tile_text(tool, language, key)
-            button = PanelChipButton(label.short, key, object_name="panelTileButton", parent=self._quick_box)
-            button.setMinimumWidth(0)
-            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            button.setProperty("_panel_full_text", display_text)
-            button.setToolTip(self._tooltip(tool, language))
-            button.setAccessibleName(f"{label.full} ({key})" if key else label.full)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _checked=False, tool_id=tool.id: self._on_quick_tile_clicked(tool_id))
-            HoverButtonMixin.install(button)
-            self._quick_grid.addWidget(button, index // _QUICK_MAX_COLUMNS, index % _QUICK_MAX_COLUMNS)
-            button.show()
-            self._quick_buttons.append(button)
-            self._quick_ids.append(tool.id)
-            self._tile_buttons[tool.id] = button
-            if self._edit_mode:
-                from echo_personal_tool.application.localization import tr
-
-                hint = tr("panel.edit_remove_quick")
-                button.setToolTip(hint)
-                button.setAccessibleName(hint)
+        rebuild_quick_tiles(self, view, language)
 
     def _rebuild_favorites(self, view: PanelView, language: str) -> None:
-        _clear_layout(self._favorites_grid)
-        if not view.favorites:
-            self._favorites_box.setVisible(False)
-            return
-        self._favorites_box.setVisible(True)
-        for index, tool in enumerate(view.favorites[:FAVORITES_COUNT]):
-            key = shortcut_label(f"favorite_{index + 1}")
-            label = tool.label(language)
-            display_text = f"{label.short} · {key}"
-            button = PanelChipButton(label.short, key, object_name="panelFavoriteButton", parent=self._favorites_box)
-            button.setIconSize(QSize(14, 14))
-            from echo_personal_tool.presentation.icon_loader import load_svg_icon
-
-            icon_name = {
-                "distance": "activity_caliper",
-                "area": "activity_area",
-                "volume": "activity_lv2d",
-                "trace": "show_chart",
-                "interval": "activity_doppler_interval",
-                "peak": "activity_auto_s",
-            }.get(str(tool.kind), "activity_caliper")
-            button.setIcon(load_svg_icon(icon_name))
-            button.setMinimumWidth(0)
-            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            button.setProperty("_panel_full_text", display_text)
-            button.setToolTip(self._tooltip(tool, language))
-            button.setAccessibleName(f"{label.full} ({key})" if key else label.full)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _checked=False, tool_id=tool.id: self._on_favorite_tile_clicked(tool_id))
-            HoverButtonMixin.install(button)
-            self._favorites_grid.addWidget(button, index // _FAVORITE_MAX_COLUMNS, index % _FAVORITE_MAX_COLUMNS)
-            button.show()
-            self._favorite_buttons.append(button)
-            self._favorite_ids.append(tool.id)
-            self._tile_buttons[tool.id] = button
-            if self._edit_mode:
-                from echo_personal_tool.application.localization import tr
-
-                hint = tr("panel.edit_remove_favorite")
-                button.setToolTip(hint)
-                button.setAccessibleName(hint)
+        rebuild_favorite_tiles(self, view, language)
 
     def _rebuild_hidden_line(self, view: PanelView) -> None:
         from echo_personal_tool.application.localization import tr
@@ -1098,107 +702,10 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
             return
 
     def _apply_chip_reflow(self) -> None:
-        self._reflow_tool_rows()
-        context_buttons = list(self._context_buttons.values())
-        context_width = self._grid_available_width(self._context_grid)
-        context_labels = [str(button.property("_panel_full_text") or button.text()) for button in context_buttons]
-        self._context_columns = self._place_grid_widgets(
-            self._context_grid,
-            context_buttons,
-            self._columns_for_texts(
-                context_labels,
-                available_width=context_width,
-                max_columns=_CONTEXT_MAX_COLUMNS,
-                spacing=_CONTEXT_GRID_SPACING,
-            ),
-            self._context_columns,
-        )
-        self._elide_grid_buttons(
-            context_buttons,
-            columns=self._context_columns,
-            available_width=context_width,
-            spacing=_CONTEXT_GRID_SPACING,
-        )
-
-        # The quick tiles follow the favourites: two columns only while a cell
-        # can hold an icon, a caption and a key badge; one column otherwise.
-        # Two forced columns at 280 px cut the right tile at the panel edge.
-        quick_width = self._grid_available_width(self._quick_grid)
-        quick_columns = self._columns_for_buttons(
-            self._quick_buttons,
-            available_width=quick_width,
-            max_columns=_QUICK_MAX_COLUMNS,
-            spacing=_CHIP_GRID_SPACING,
-        )
-        self._quick_columns = self._place_grid_widgets(
-            self._quick_grid,
-            self._quick_buttons,
-            quick_columns,
-            self._quick_columns,
-        )
-        self._elide_grid_buttons(
-            self._quick_buttons,
-            columns=self._quick_columns,
-            available_width=quick_width,
-            spacing=_CHIP_GRID_SPACING,
-        )
-
-        favorite_width = self._grid_available_width(self._favorites_grid)
-        favorite_columns = self._columns_for_buttons(
-            self._favorite_buttons,
-            available_width=favorite_width,
-            max_columns=_FAVORITE_MAX_COLUMNS,
-            spacing=_CHIP_GRID_SPACING,
-        )
-        self._favorite_columns = self._place_grid_widgets(
-            self._favorites_grid,
-            self._favorite_buttons,
-            favorite_columns,
-            self._favorite_columns,
-        )
-        self._elide_grid_buttons(
-            self._favorite_buttons,
-            columns=self._favorite_columns,
-            available_width=favorite_width,
-            spacing=_CHIP_GRID_SPACING,
-        )
+        apply_chip_reflow(self)
 
     def _reflow_tool_rows(self) -> None:
-        """Fewer columns instead of wrapped captions in a narrow panel."""
-        viewport = getattr(self, "_scroll_viewport", None)
-        width = viewport.width() if viewport is not None else self.width()
-        # The section is a worksheet list, not a grid of tiles: one column at
-        # every width (the caption above it names the group).  ``MIN_TOOL_CELL_WIDTH``
-        # still guards the two-column chip grids, not the rows.
-        for section in self._section_widgets:
-            try:
-                section.set_columns(1)
-            except RuntimeError:  # pragma: no cover - a rebuild deleted the widget
-                pass
-        grid = getattr(self, "_anatomy_grid", None)
-        buttons = getattr(self, "_anatomy_buttons", ())
-        if grid is None or not buttons:
-            return
-        anatomy_cell = cell_width_at_font(_ANATOMY_MIN_CELL_WIDTH, self.font().pixelSize())
-        anatomy_columns = max(2, min(4, width // anatomy_cell))
-        if anatomy_columns == self._anatomy_columns:
-            return
-        for button in buttons:
-            grid.removeWidget(button)
-        for column in range(4):
-            grid.setColumnStretch(column, 1 if column < anatomy_columns else 0)
-        for index, button in enumerate(buttons):
-            grid.addWidget(button, index // anatomy_columns, index % anatomy_columns)
-        grid.invalidate()
-        grid.activate()
-        board = grid.parentWidget()
-        if board is not None:
-            board.updateGeometry()
-        # More rows mean a taller board: the enclosing vertical layout must hear
-        # about it or the first section is painted on top of the last chip row.
-        self._sections_layout.invalidate()
-        self._sections_layout.activate()
-        self._anatomy_columns = anatomy_columns
+        reflow_tool_rows(self)
 
     def _detach_section_rows(self) -> None:
         """Move live rows out of retired shells before the shells are deleted."""
@@ -1228,104 +735,7 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
         return row
 
     def _rebuild_sections(self, view: PanelView, language: str) -> None:
-        _clear_layout(self._sections_layout)
-        self._anatomy_buttons = []
-        self._anatomy_columns = 4
-        self._anatomy_grid = None
-        if not view.sections:
-            self._sections_layout.addStretch(1)
-            return
-        from echo_personal_tool.application.localization import tr
-
-        anatomy_title = QLabel(tr("panel.anatomy"))
-        anatomy_title.setObjectName("panelGroupTitle")
-        self._sections_layout.addWidget(anatomy_title)
-        # A real board owns its minimum height. A bare nested grid could be
-        # compressed underneath the first tool row by the Windows style.
-        anatomy_board = QWidget(self._sections_host)
-        anatomy_board.setObjectName("panelAnatomyBoard")
-        anatomy_board.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        anatomy_grid = QGridLayout(anatomy_board)
-        self._anatomy_grid = anatomy_grid
-        # The caption sits 8 px above its chips; the chips and the tool list
-        # below are two blocks, so they are 16 px apart (the list's own caption
-        # comes first, then its rows).  Before, the caption touched the chips
-        # and the chips touched the tools (2026-10-27 list, item 2).
-        anatomy_grid.setContentsMargins(0, SPACE_MD, 0, 0)
-        anatomy_grid.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
-        anatomy_grid.setSpacing(SPACE_SM)
-        for column in range(4):
-            anatomy_grid.setColumnStretch(column, 1)
-        self._sections_layout.addWidget(anatomy_board)
-        self._sections_layout.addSpacing(SPACE_XL)
-        valid_keys = {block.key for block in view.sections}
-        preferred = view.default_section if view.default_section in valid_keys else view.sections[0].key
-        selected = next((key for key in self._open_sections if key in valid_keys), preferred)
-        self._open_sections = {selected}
-        anatomy_group = QButtonGroup(anatomy_board)
-        anatomy_group.setExclusive(True)
-        favorites = {tool.id for tool in view.favorites}
-        for block_index, block in enumerate(view.sections):
-            rows: list[ToolRow] = []
-            for tool in block.items:
-                row = self._row_for_tool(tool, language)
-                row.set_norms_visible(self._norms_visible)
-                row.set_edit_mode(
-                    self._edit_mode,
-                    favorite=tool.id in favorites,
-                    visible=self._tool_visible(tool.id),
-                )
-                rows.append(row)
-                self._rows[tool.id] = row
-            expanded = block.key == selected
-            section = ToolSection(block.key, block.title, rows, expanded=expanded, parent=self._sections_host)
-            section.toggled.connect(lambda opened, key=block.key: self._remember_section(key, opened))
-            section.tool_dropped.connect(lambda tool_id, index, key=block.key: self._on_edit_drop(tool_id, key, index))
-            section.set_edit_mode(self._edit_mode)
-            self._section_widgets.append(section)
-            short_titles = {
-                "ru": {
-                    "lv": "ЛЖ",
-                    "la": "ЛП",
-                    "rv": "ПЖ",
-                    "ra": "ПП",
-                    "lv_auto": "ЛЖ авто",
-                    "diastolic": "ДФ",
-                    "mv_av": "МК/АК",
-                    "tv_pv": "ТК/ЛК",
-                },
-                "en": {
-                    "lv": "LV",
-                    "la": "LA",
-                    "rv": "RV",
-                    "ra": "RA",
-                    "lv_auto": "LV Auto",
-                    "diastolic": "DF",
-                    "mv_av": "MV/AV",
-                    "tv_pv": "TV/PV",
-                },
-            }
-            short_title = short_titles.get(language, short_titles["en"]).get(block.key, block.title)
-            anatomy_button = PanelChipButton(short_title, object_name="panelAnatomyButton", parent=anatomy_board)
-            anatomy_button.setAccessibleName(block.title)
-            anatomy_button.setCheckable(True)
-            anatomy_group.addButton(anatomy_button)
-            anatomy_button.setChecked(expanded)
-            anatomy_button.setMinimumWidth(0)
-            anatomy_button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            anatomy_button.setToolTip(block.title)
-            anatomy_button.clicked.connect(lambda _checked=False, section=section: section.set_expanded(True))
-            section.toggled.connect(anatomy_button.setChecked)
-            anatomy_grid.addWidget(anatomy_button, block_index // 4, block_index % 4)
-            self._anatomy_buttons.append(anatomy_button)
-            section.set_caption_mode(True)
-            self._sections_layout.addWidget(section)
-            section.setVisible(expanded)
-            for row in rows:
-                self._row_sections[row.tool.id] = section
-        anatomy_title.show()
-        anatomy_board.show()
-        self._sections_layout.addStretch(1)
+        rebuild_sections(self, view, language)
 
     def _remember_section(self, key: str, opened: bool) -> None:
         for section in self._section_widgets:
@@ -1993,14 +1403,12 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
         self._search.selectAll()
 
     def sizeHint(self):  # noqa: N802
-        from PySide6.QtCore import QSize
 
         preferred, _minimum, _maximum = panel_widths(self.font().pixelSize())
         hint = super().sizeHint()
         return hint.expandedTo(self.minimumSizeHint()).expandedTo(QSize(preferred, 640))
 
     def minimumSizeHint(self):  # noqa: N802
-        from PySide6.QtCore import QSize
 
         _preferred, minimum, _maximum = panel_widths(self.font().pixelSize())
         return super().minimumSizeHint().expandedTo(QSize(minimum, 320))

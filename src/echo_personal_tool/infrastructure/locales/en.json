@@ -2732,6 +2732,8 @@
   "export_dicom.clean_quasi_hint": "Study and procedure-step numbers. Useful when handing a file to a colleague, redundant for publication.",
   "export_dicom.clean_private": "Remove private blocks (0x0011, 0x6003, …)",
   "export_dicom.clean_private_hint": "Vendor private elements. Samsung has none, Philips and GE do; they do not affect calibration.",
+  "export_dicom.dataset_transfer": "For dataset transfer (DICOM PS3.15): remove dates, clinic, staff and free text; new UIDs",
+  "export_dicom.dataset_transfer_hint": "For clips that leave the clinic for a training dataset. Applies the PS3.15 Basic Application Level Confidentiality Profile with Retain Patient Characteristics: sex, age (capped at 90), height and weight stay; birth date, all dates and times, institution, physicians, operators, descriptions, private blocks, overlays and icons are removed; UIDs are regenerated for this export only. Locks variant B and both cleanups above. The header says PatientIdentityRemoved = YES.",
   "export_dicom.detector_none": "Detector: no text-like rows found.",
   "export_dicom.detector_found": "Detector: text row y={y0}…{y1}, {glyphs} glyphs, confidence {confidence}.",
   "export_dicom.detector_no_frame": "Detector: no frame available to check.",

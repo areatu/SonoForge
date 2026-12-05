@@ -158,3 +158,14 @@ def test_mask_bands_are_reported_without_a_preview(tmp_path: Path, monkeypatch):
     worker.run()
 
     assert summaries[0].mask_bands == ()
+
+
+def test_one_export_shares_one_uid_salt():
+    from echo_personal_tool.application.dicom_export import DeidentificationOptions as AppOptions
+    from echo_personal_tool.application.workers.dicom_deidentify_worker import _to_adapter_options
+
+    converted = _to_adapter_options(AppOptions(dataset_transfer=True))
+    assert converted.dataset_transfer and converted.uid_salt
+    assert _to_adapter_options(converted).uid_salt == converted.uid_salt
+    assert _to_adapter_options(AppOptions()).uid_salt == ""
+    assert _to_adapter_options(AppOptions(dataset_transfer=True)).uid_salt != converted.uid_salt

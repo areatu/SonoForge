@@ -347,3 +347,77 @@ def test_facade_recomputes_live_for_the_default_location(
     assert loaded is not None
     assert loaded["metrics"] == stored["metrics"]
     assert loaded["generated_at"] >= stored["generated_at"]
+
+
+# ── variant B: rejections, identity mapping, shareable copy ─────────────────
+
+
+def test_null_measured_value_is_a_counted_rejection(reference: dict[str, float]) -> None:
+    from echo_personal_tool.application.ef_validation import build_validation_report as build
+
+    measured = {**MEASURED, "study-x": None}
+    report = build(reference, measured, {**MAPPING, "study-x": "A.avi"})
+    assert report["n"] == 4
+    assert report["rejected"] == 1
+    assert build(reference, MEASURED, MAPPING)["rejected"] == 0
+    with pytest.raises(EFValidationError) as unmapped:
+        build(reference, {**MEASURED, "study-x": None}, MAPPING)
+    assert unmapped.value.code == "mapping_missing"
+
+
+def test_shareable_copy_redacts_paths_and_keeps_digests(tmp_path: Path, reference: dict[str, float]) -> None:
+    from echo_personal_tool.application.ef_validation import shareable_report
+
+    csv_path, measured_path, mapping_path = _write_operator_inputs(tmp_path)
+    report = build_validation_report(
+        reference,
+        MEASURED,
+        MAPPING,
+        source_paths={"reference": csv_path, "measured": measured_path, "mapping": mapping_path},
+    )
+    copy = shareable_report(report)
+    assert str(tmp_path) not in json.dumps(copy)
+    assert all(block["path"] == "redacted" for block in copy["sources"].values())
+    assert copy["sources"]["reference"]["sha256"] == report["sources"]["reference"]["sha256"]
+    assert report["sources"]["reference"]["path"] == str(csv_path)  # the original is untouched
+    validate_validation_report(copy)
+
+
+def test_cli_without_mapping_pairs_identical_keys(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from echo_personal_tool.application.ef_validation import _main
+
+    reference_csv = tmp_path / "reference.csv"
+    reference_csv.write_text("File,EF\nstudy_001,60\nstudy_002,35\nstudy_003,50\nstudy_004,20\n", encoding="utf-8")
+    measured = tmp_path / "measured.json"
+    measured.write_text(
+        json.dumps({"study_001": 58, "study_002": 30, "study_003": 47, "study_004": 22, "study_005": None}),
+        encoding="utf-8",
+    )
+    reference_csv.write_text(reference_csv.read_text(encoding="utf-8") + "study_005,40\n", encoding="utf-8")
+    output = tmp_path / "manifest.json"
+    shareable = tmp_path / "manifest.shareable.json"
+
+    code = _main(
+        [
+            "--reference",
+            str(reference_csv),
+            "--measured",
+            str(measured),
+            "--output",
+            str(output),
+            "--shareable-copy",
+            str(shareable),
+            "--source-label",
+            "Hospital echo lab, biplane Simpson by 2 readers",
+        ]
+    )
+    assert code == 0, capsys.readouterr().err
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["n"] == 4 and report["rejected"] == 1
+    assert report["source"] == "Hospital echo lab, biplane Simpson by 2 readers"
+    assert set(report["sources"]) == {"reference", "measured"}
+    shared = json.loads(shareable.read_text(encoding="utf-8"))
+    assert str(tmp_path) not in json.dumps(shared)
+    # The live recomputation still works for a manifest without a mapping file.
+    recomputed = recompute_validation_summary(path=output)
+    assert recomputed is not None and recomputed["n"] == 4

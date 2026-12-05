@@ -70,8 +70,11 @@ class ReportTemplateEditor(QWidget):
         self._fields.setObjectName("reportTemplateFields")
         self._fields.setDragDropMode(QListWidget.DragDropMode.InternalMove)
         self._fields.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
-        self._fields.currentRowChanged.connect(lambda _row: self._refresh_buttons())
-        self._fields.model().rowsMoved.connect(lambda *_: self.commit_drag())
+        # Bound slots, not lambdas: PySide ties a bound method to its
+        # receiver and drops the connection when the editor is destroyed,
+        # so dialog teardown cannot call back into a half-deleted widget.
+        self._fields.currentRowChanged.connect(self._on_current_row_changed)
+        self._fields.model().rowsMoved.connect(self._on_rows_moved)
         fields_layout.addWidget(self._fields, 1)
 
         buttons = QHBoxLayout()
@@ -79,12 +82,12 @@ class ReportTemplateEditor(QWidget):
         self._up.setObjectName("reportTemplateUp")
         self._up.setToolTip(tr("preferences.template_move_up"))
         self._up.setAccessibleName(tr("preferences.template_move_up"))
-        self._up.clicked.connect(lambda: self._move(-1))
+        self._up.clicked.connect(self._move_up)
         self._down = QPushButton("↓")
         self._down.setObjectName("reportTemplateDown")
         self._down.setToolTip(tr("preferences.template_move_down"))
         self._down.setAccessibleName(tr("preferences.template_move_down"))
-        self._down.clicked.connect(lambda: self._move(1))
+        self._down.clicked.connect(self._move_down)
         self._toggle = QPushButton(tr("preferences.template_toggle_field"))
         self._toggle.setObjectName("reportTemplateToggle")
         self._toggle.clicked.connect(self._toggle_selected)
@@ -183,7 +186,19 @@ class ReportTemplateEditor(QWidget):
                 QListWidget.DragDropMode.InternalMove if printed else QListWidget.DragDropMode.NoDragDrop
             )
 
+    def _on_current_row_changed(self, _row: int) -> None:
+        self._refresh_buttons()
+
+    def _on_rows_moved(self, *_args: object) -> None:
+        self.commit_drag()
+
     # ── edits ────────────────────────────────────────────────────
+
+    def _move_up(self) -> None:
+        self._move(-1)
+
+    def _move_down(self) -> None:
+        self._move(1)
 
     def _move(self, delta: int) -> None:
         row = self._fields.currentRow()

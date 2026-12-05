@@ -66,7 +66,7 @@ def detector(monkeypatch):
         return result_box[0]
 
     monkeypatch.setattr(
-        "echo_personal_tool.application.app_controller.resolve_cine_segment_roi_xyxy",
+        "echo_personal_tool.application.controller.segment_roi.resolve_cine_segment_roi_xyxy",
         _fake_resolve,
     )
     return calls, result_box
