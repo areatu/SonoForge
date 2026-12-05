@@ -4,6 +4,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import numpy as np
+
 from echo_personal_tool.application.controller import playback_callbacks as seam
 
 
@@ -53,9 +55,15 @@ def test_set_playing_forwards_to_state_manager_and_invalidates(monkeypatch):
 
 
 def test_detect_leading_static_is_trivial_for_a_single_frame():
-    controller = SimpleNamespace(_frame_cache=Mock(), _leading_static_frames={})
+    # One frame: range(1, min(1, _LEADING_STATIC_MAX_FRAMES)) is empty, so the
+    # scan has nothing to compare and returns 0 after reading frame 0 only.
+    frame = np.zeros((8, 8, 3), dtype=np.uint8)
+    cache = Mock()
+    cache.is_loaded.return_value = True
+    cache.get.return_value = frame
+    controller = SimpleNamespace(_frame_cache=cache)
 
     result = seam.detect_leading_static_from_cache(controller, Path("/scan/inst"), 1)
 
     assert result == 0
-    assert controller._leading_static_frames[Path("/scan/inst")] == 0
+    cache.get.assert_called_once_with(0)
