@@ -4,10 +4,6 @@
   "class_limit": 1500,
   "module_limit": 2000,
   "classes": {
-    "application/app_controller.py::AppController": {
-      "lines": 2707,
-      "methods": 163
-    },
     "presentation/main_window.py::MainWindow": {
       "lines": 4251,
       "methods": 417
@@ -18,12 +14,10 @@
     }
   },
   "modules": {
-    "application/app_controller.py": 2954,
     "presentation/main_window.py": 4528,
     "presentation/viewer_widget.py": 2594
   },
   "fields": {
-    "application/app_controller.py::AppController": 80,
     "presentation/main_window.py::MainWindow": 79,
     "presentation/viewer_widget.py::ViewerWidget": 35
   }

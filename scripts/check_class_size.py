@@ -49,7 +49,6 @@ BASELINE_VERSION = 1
 TRACKED_FIELDS = (
     "presentation/viewer_widget.py::ViewerWidget",
     "presentation/main_window.py::MainWindow",
-    "application/app_controller.py::AppController",
 )
 BASELINE_COMMENT = (
     "Ratchet for issue #474 (python scripts/check_class_size.py). Every number is a ceiling: classes above "

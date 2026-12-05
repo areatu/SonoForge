@@ -3,31 +3,32 @@
 from __future__ import annotations
 
 import logging
-import os
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from time import perf_counter
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 import numpy as np
 from PySide6.QtCore import QObject, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QImage
 
-from echo_personal_tool.application.analysis_jobs import AnalysisBasis, analysis_basis, tracking_failure
 from echo_personal_tool.application.calculator_inputs import HeartRateCandidate
 from echo_personal_tool.application.composition import (
     AppServices,
-    analysis_jobs_of,
-    assist_jobs_of,
     bind_controller_services,
     fusion_jobs_of,
     in_memory_app_services,
     segmentation_jobs_of,
-    segmenter_for_view,
-    services_of,
+)
+from echo_personal_tool.application.controller.auto_segment import (
+    on_neighbor_frame_loaded,
+    queue_neighbor_segment,
+    request_auto_segment,
+    request_la_assist_for_manual,
+    request_la_auto_segment,
 )
 from echo_personal_tool.application.controller.calculators import (
     calculator_heart_rate,
@@ -57,6 +58,7 @@ from echo_personal_tool.application.controller.doppler_persistence import (
     save_doppler_for_frame,
 )
 from echo_personal_tool.application.controller.gold_annotation import save_gold_annotation
+from echo_personal_tool.application.controller.instance_loading import load_instance
 from echo_personal_tool.application.controller.la_segment_outcomes import (
     la_segmenter_available,
     on_la_assist_finished,
@@ -91,6 +93,33 @@ from echo_personal_tool.application.controller.persistence_lifecycle import (
     restore_measurement_studies,
     set_measurement_persistence_enabled,
 )
+from echo_personal_tool.application.controller.playback_callbacks import (
+    advance_playback,
+    detect_leading_static_from_cache,
+    on_dicom_decode_failed,
+    on_dicom_decoded,
+    on_first_frame_ready,
+    on_frame_load_failed,
+    on_frame_loaded,
+    on_prefetch_batch_loaded,
+    on_scroll_target_loaded,
+    on_state_changed,
+    set_playing,
+    tune_playback_cache,
+)
+from echo_personal_tool.application.controller.playback_constants import (  # noqa: F401 - re-exported for tests
+    _FREEZE_DIAG,
+    _LEADING_STATIC_MAX_FRAMES,
+    _diag_log,
+    _playback_diag,
+)
+from echo_personal_tool.application.controller.playback_prefetch import (
+    maybe_start_scroll_neighbors,
+    prefetch_leading_scan_frames,
+    prefetch_playback_buffer,
+    request_frame_if_needed,
+    start_scroll_target_load,
+)
 from echo_personal_tool.application.controller.recompute_measurements import recompute_measurements
 from echo_personal_tool.application.controller.record_provenance import (
     bsa_record_status,
@@ -110,6 +139,7 @@ from echo_personal_tool.application.controller.segment_roi import (
     resolve_temporal_fusion_config,
     should_auto_refine_after_segment,
 )
+from echo_personal_tool.application.controller.speckle_tracking import run_speckle_tracking
 from echo_personal_tool.application.controller.study_snapshot import (
     compute_study_snapshot,
     resolve_pixel_spacing,
@@ -132,16 +162,10 @@ from echo_personal_tool.application.controller.temporal_fusion_outcomes import (
 )
 from echo_personal_tool.application.decode_gate import DecodeGate, DecodePriority, cancel_request
 from echo_personal_tool.application.frame_access import FrameAccess
-from echo_personal_tool.application.fusion_delivery import (
-    begin_assist_request,
-    observe_publication_owners,
-)
 from echo_personal_tool.application.fusion_jobs import AssistTicket, FusionTicket
-from echo_personal_tool.application.segmentation_delivery import connect_segmentation
 from echo_personal_tool.application.state_manager import StateManager
 from echo_personal_tool.application.study_measurement_session import (
     StudyMeasurementData,
-    contours_for_instance,
 )
 from echo_personal_tool.application.tab_clinical_memory import TabClinicalMemory
 from echo_personal_tool.application.thumbnail_queue_coordinator import ThumbnailQueueCoordinator
@@ -182,37 +206,14 @@ from echo_personal_tool.domain.models.viewer_state import ViewerState
 from echo_personal_tool.domain.ports import IOnnxSegmenter
 from echo_personal_tool.domain.protocols import StudyProjection
 from echo_personal_tool.domain.services.doppler_freshness import DopplerBasis
-from echo_personal_tool.domain.services.segment_roi import echonet_crop_mode_for_media
 from echo_personal_tool.domain.services.simpson_freshness import SimpsonBasis
-from echo_personal_tool.infrastructure.dicom_annotation_serializer import read_annotations_from_dicom
 from echo_personal_tool.infrastructure.i18n import tr
-from echo_personal_tool.infrastructure.safe_diagnostics import log_boundary_failure
 from echo_personal_tool.infrastructure.system_profiler import PlaybackConfig
 from echo_personal_tool.infrastructure.video_reader import VideoReader
 
-#: Static UI-safe message for a failed MP4 metadata probe (QH-4a ER-08):
-#: the raw reader exception may carry a path or codec payload.
-VIDEO_METADATA_FAILURE_MESSAGE = "Video metadata unavailable"
-
-# Warn about the frame cache when a bulk load takes it this far past its budget.
-_CACHE_WARN_BUDGET_FACTOR = 1.5
-
-# Cines with at most this many frames are considered "short": prefetched in
-# full (when they fit in the frame cache) so loop wrap-around, rewind, and
-# start-from-first-frame never hit an un-cached frame.
-_SMALL_CINE_MAX_FRAMES = 60
-
-# Leading-static scan (skipping a frozen prefix when Play is pressed at frame 0).
-# Floor between two deferred gen-0 collections (see _deferred_gc_collect).
+# Leading-static scan (skipping a frozen prefix when Play is pressed at frame 0):
+# a floor between two deferred gen-0 collections (see _deferred_gc_collect).
 _GC_MIN_INTERVAL_SEC = 2.0
-
-_LEADING_STATIC_MAX_FRAMES = 16
-# Row/column stride for the comparison. Full 720p frames as float32 cost 13.8-14.4 ms on
-# the main thread for the whole scan and 11 MB of temporaries per frame; every 4th row and
-# column keeps 57k of 2.7M pixels, the mean absolute difference stays unbiased on a static
-# prefix, and all the decision does is move the playback start by up to 15 frames.
-_LEADING_STATIC_STRIDE = 4
-_LEADING_STATIC_DIFF_THRESHOLD = 1.0
 
 # Prefetch batch sizing. A run of 1-2 frames cannot amortise one QThreadPool round-trip
 # (submit -> decode gate -> decode -> queued signals back to the UI thread), so the floor
@@ -226,20 +227,7 @@ _DECODE_EMA_ALPHA = 0.3
 # _prefetch_timeout_sec).
 _PREFETCH_TIMEOUT_PER_FRAME_SEC = 0.05
 
-if TYPE_CHECKING:
-    from echo_personal_tool.infrastructure.playback_diagnostics import PlaybackDiagnostics
-
-# ── Freeze diagnostics (set ECHO_FREEZE_DIAG=1 to enable) ────────────
-_FREEZE_DIAG = os.environ.get("ECHO_FREEZE_DIAG", "0") == "1"
-_diag_log = logging.getLogger("echo_freeze_diag")
 logger = logging.getLogger(__name__)
-
-# ── Playback diagnostics (set ECHO_PLAYBACK_DIAG=1 to enable) ────────
-_playback_diag: PlaybackDiagnostics | None
-try:
-    from echo_personal_tool.infrastructure.playback_diagnostics import diagnostics as _playback_diag
-except ImportError:
-    _playback_diag = None
 
 #: Дребезг сигнала ``study_projection_changed`` (спека TP §8.6: 50–100 мс).
 PROJECTION_DEBOUNCE_MS = 75
@@ -572,154 +560,14 @@ class AppController(QObject):
         return on_superseded_scan_failed(self, message)
 
     def load_instance(self, instance: InstanceMetadata, frame_index: int = 0) -> None:
-        if self._study_switching:
-            return
-        if instance.path is None:
-            self.frame_load_failed.emit("Instance has no file path")
-            return
-        analysis_jobs_of(self).invalidate()  # even a reload of the same SOP revokes old jobs
-        segmentation_jobs_of(self).invalidate()
-        assist_jobs_of(self).invalidate()  # fusion is revoked by _clear_fusion_state below
-        # Stop playback and clear stale state before switching
-        self._state_manager.set_playing(False)
-        prefetch_was_active = self._prefetch_load_id != 0
-        self._invalidate_prefetch()
-        self._playback_warmup_pending = False
-        self._playback_poll_pending = False
-
-        if _playback_diag is not None:
-            _playback_diag.on_instance_switch_start(
-                prefetch_cancelled=prefetch_was_active,
-                frame_cache_bytes=self._frame_cache.memory_bytes(),
-            )
-        self._current_instance = instance
-        self._clear_fusion_state()
-        self._measurement_session.fill_dicom_metrics(
-            self._resolve_study_uid(instance),
-            instance.patient_height_m * 100 if instance.patient_height_m is not None else None,
-            instance.patient_weight_kg,
-        )
-        self.status_message.emit(tr("status.loading", name=instance.path.name))
-        total_frames = instance.number_of_frames
-        # The session FPS override («скорость прокрутки») retimes playback only;
-        # the instance keeps the file's timing for every measurement.
-        frame_time_ms = self._playback_frame_time_ms(instance) or 33.3
-        if total_frames <= 0 and instance.media_format == "mp4" and instance.path is not None:
-            try:
-                with VideoReader() as reader:
-                    reader.open(instance.path)
-                    total_frames = reader.frame_count
-                    fps = reader.fps
-                # A user-set FPS («FPS» label double-click) beats the measured one.
-                if instance.sop_instance_uid not in self._frame_time_overrides:
-                    frame_time_ms = 1000.0 / fps if fps > 0 else 33.3
-            except Exception as exc:  # noqa: BLE001 - stable code/message, no raw text
-                log_boundary_failure(logger, "video.metadata", exc, code="source")
-                self.frame_load_failed.emit(VIDEO_METADATA_FAILURE_MESSAGE)
-                return
-
-        self._frame_cache.clear()
-        # DicomDecodeWorker releases stale sessions on its own thread, never during another decode.
-        self._last_pinned_frame = None
-        self._loaded_source_path = None
-        self._loaded_frame_index = None
-        self._pending_source_path = None
-        self._pending_frame_index = None
-        self._current_frame_pixels = None
-        self._cine_roi_probe_key = None
-        self._segment_in_progress = False
-        self._state_manager.set_instance(
+        return load_instance(
+            self,
             instance,
-            total_frames=total_frames,
-            frame_time_ms=frame_time_ms,
-            emit=False,
+            frame_index,
+            dicom_decode_worker_cls=DicomDecodeWorker,
+            video_decode_worker_cls=VideoDecodeWorker,
+            video_reader_cls=VideoReader,
         )
-        study_uid = self._resolve_study_uid(instance)
-        self._measurement_session.activate_instance(study_uid, instance.sop_instance_uid)
-        session = self._measurement_session.get(study_uid)
-        spacing = dict(session.manual_spacing_by_instance).get(instance.sop_instance_uid)
-        if (
-            self._measurement_session.get_instance_calibration(study_uid, instance.sop_instance_uid) is None
-            and instance.calibration
-        ):
-            self._measurement_session.set_instance_calibration(
-                study_uid, instance.sop_instance_uid, instance.calibration
-            )
-        if session.manual_calibration is not None and session.manual_calibration.source == "manual":
-            self._state_manager.set_manual_calibration(session.manual_calibration, emit=False)
-        elif spacing is not None:
-            self._state_manager.set_manual_pixel_spacing(spacing, emit=False)
-        session_contours = contours_for_instance(
-            self._measurement_session.get(study_uid).contours,
-            instance.sop_instance_uid,
-        )
-        # DICOM Graphic Annotations
-        if (
-            not session_contours
-            and instance.path is not None
-            and instance.media_format == "dicom"
-            and study_uid not in self.measurement_persistence.loaded
-        ):
-            try:
-                import pydicom
-
-                ds = pydicom.dcmread(str(instance.path), stop_before_pixels=True, force=True)
-                dicom_calipers, dicom_contours = read_annotations_from_dicom(ds)
-                if dicom_contours:
-                    session_contours = tuple(dicom_contours)
-                    logger.info("Loaded %d contours from DICOM Graphic Annotation", len(dicom_contours))
-            except Exception as exc:  # noqa: BLE001
-                log_boundary_failure(logger, "dicom.annotations", exc, code="invalid", level=logging.DEBUG)
-        if instance.media_format != "dicom":
-            session_contours = tuple(
-                contour for contour in session_contours if not (contour.source == "ai" and contour.review_pending)
-            )
-            # A checked restored ROI is not disposable UI state.
-            if study_uid not in self.measurement_persistence.loaded:
-                self._measurement_session.set_cine_segment_roi(study_uid, instance.sop_instance_uid, None)
-        self._state_manager.set_contours(session_contours, emit=False)
-        if instance.media_format == "dicom":
-            self._state_manager.set_decode_in_progress(True, emit=False)
-        if instance.media_format == "mp4":
-            self._state_manager.set_decode_in_progress(True, emit=False)
-        if instance.media_format in ("dicom", "mp4"):
-            self._decode_request_id += 1
-            self._pending_decode_id = self._decode_request_id
-            self._pending_emit_after_decode = True
-            self.decode_started.emit()
-        else:
-            self._state_manager.emit_state()
-            self._pending_emit_after_decode = False
-        if frame_index != 0:
-            self._state_manager.set_frame(frame_index)
-        self._current_study_uid = self._resolve_study_uid(instance)
-        self._recompute_measurements()
-        if instance.media_format == "dicom":
-            request_id = self._decode_request_id
-            self.status_message.emit(tr("status.decoding", name=instance.path.name, total=str(total_frames)))
-            self._frame_cache.set_total_frames(instance.path, total_frames)
-            worker = DicomDecodeWorker(instance.path, request_id, parent=self, first_frame_only=True)
-            worker.signals.first_frame_ready.connect(self._on_first_frame_ready, Qt.ConnectionType.QueuedConnection)
-            worker.signals.progress.connect(self.decode_progress.emit, Qt.ConnectionType.QueuedConnection)
-            worker.signals.finished.connect(self._on_dicom_decoded, Qt.ConnectionType.QueuedConnection)
-            worker.signals.failed.connect(self._on_dicom_decode_failed, Qt.ConnectionType.QueuedConnection)
-            self._thread_pool.start(worker)
-            return
-        if instance.media_format == "mp4":
-            request_id = self._decode_request_id
-            self.status_message.emit(tr("status.decoding_video", name=instance.path.name, total=str(total_frames)))
-            self._frame_cache.set_total_frames(instance.path, total_frames)
-            video_worker = VideoDecodeWorker(instance.path, request_id, parent=self, first_frame_only=True)
-            video_worker.signals.first_frame_ready.connect(
-                self._on_first_frame_ready, Qt.ConnectionType.QueuedConnection
-            )
-            video_worker.signals.progress.connect(self.decode_progress.emit, Qt.ConnectionType.QueuedConnection)
-            video_worker.signals.finished.connect(self._on_dicom_decoded, Qt.ConnectionType.QueuedConnection)
-            video_worker.signals.failed.connect(self._on_dicom_decode_failed, Qt.ConnectionType.QueuedConnection)
-            self._thread_pool.start(video_worker)
-            return
-
-        self._request_frame_if_needed(self._state_manager.snapshot)
 
     # ── Thumbnail queue facade (#619: logic lives in ThumbnailQueueCoordinator) ──
 
@@ -769,38 +617,7 @@ class AppController(QObject):
         self.frame_load_failed.emit("Series not found in study")
 
     def _detect_leading_static_from_cache(self, path: Path, total: int) -> int:
-        """How many frames at the start of the cine are visually identical to frame 0.
-
-        Runs on the main thread when Play is pressed, so it is sampled (see
-        _LEADING_STATIC_STRIDE) and short-circuits on byte-identical frames, which is the
-        common case for a frozen prefix.
-        """
-        if not self._frame_cache.is_loaded(0):
-            return 0
-        stride = _LEADING_STATIC_STRIDE
-        ref_full = self._frame_cache.get(0)
-        ref_sample = ref_full[::stride, ::stride]
-        # int16 already holds a uint8 difference without wrapping; wider dtypes
-        # promote to int32. Exact, and far cheaper than the float32 temporaries
-        # this replaces.
-        diff_dtype = np.promote_types(ref_full.dtype, np.int16)
-        leading = 0
-        for idx in range(1, min(total, _LEADING_STATIC_MAX_FRAMES)):
-            if not self._frame_cache.is_loaded(idx):
-                break
-            frame = self._frame_cache.get(idx)
-            if np.array_equal(frame, ref_full):
-                # Byte-identical frames (the usual frozen prefix) are cheaper to
-                # memcmp whole than through a strided view, which walks the frame
-                # at cache-line granularity.
-                leading = idx
-                continue
-            sample = frame[::stride, ::stride]
-            diff = float(np.mean(np.abs(sample.astype(diff_dtype) - ref_sample.astype(diff_dtype))))
-            if diff > _LEADING_STATIC_DIFF_THRESHOLD:
-                break
-            leading = idx
-        return leading
+        return detect_leading_static_from_cache(self, path, total)
 
     def _ensure_leading_static_scanned(self) -> None:
         if self._current_instance is None or self._current_instance.path is None:
@@ -819,35 +636,7 @@ class AppController(QObject):
         self._leading_static_frames[path] = leading
 
     def _prefetch_leading_scan_frames(self, path: Path, total: int) -> None:
-        scan_count = min(8, total)
-        batch = [i for i in range(scan_count) if not self._frame_cache.is_loaded(i)]
-        if not batch:
-            leading = self._detect_leading_static_from_cache(path, total)
-            self._leading_static_frames[path] = leading
-            return
-        self._prefetch_request_id += 1
-        request_id = self._prefetch_request_id
-        self._prefetch_load_id = request_id
-        self._prefetch_load_count = len(batch)
-        worker = FrameLoaderWorker(
-            path,
-            frame_index=batch[0],
-            media_format=self._current_instance.media_format if self._current_instance else "dicom",
-            parent=self,
-            total_frames=total,
-            batch_size=len(batch),
-        )
-        worker.signals.batch_finished.connect(
-            partial(self._on_leading_scan_batch_loaded, request_id, path, total), Qt.ConnectionType.QueuedConnection
-        )
-
-        worker.signals.failed.connect(
-            partial(self._on_leading_scan_failed, request_id, path, total), Qt.ConnectionType.QueuedConnection
-        )
-        self._retain_worker(worker)
-        worker.signals.batch_finished.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        self._start_frame_loader(worker, DecodePriority.BACKGROUND)
+        return prefetch_leading_scan_frames(self, path, total, frame_loader_worker_cls=FrameLoaderWorker)
 
     def _on_leading_scan_batch_loaded(self, request_id: int, path: Path, total: int, frames: list) -> None:
         is_current = request_id == self._prefetch_load_id
@@ -876,51 +665,7 @@ class AppController(QObject):
             self._prefetch_playback_buffer(current)
 
     def set_playing(self, is_playing: bool) -> None:
-        if is_playing:
-            self._invalidate_prefetch()
-            if self._current_instance is not None and self._current_instance.path is not None:
-                self._ensure_leading_static_scanned()
-                state = self._state_manager.snapshot
-                if state.current_frame_index == 0:
-                    leading = self._leading_static_frames.get(self._current_instance.path.resolve(), 0)
-                    if leading > 0:
-                        target = min(leading + 1, max(0, state.total_frames - 1))
-                        if target > 0:
-                            self._state_manager.set_frame(target)
-            warmup_needed = False
-            current = self._state_manager.snapshot.current_frame_index
-            if (
-                self._current_instance is not None
-                and self._current_instance.path is not None
-                and self._frame_cache.is_ready(self._current_instance.path)
-            ):
-                ahead = self._frame_cache.loaded_ahead(current)
-                warmup_needed = ahead < self._startup_buffer_frames()
-            self._playback_warmup_pending = warmup_needed
-        else:
-            self._invalidate_prefetch()
-            self._playback_warmup_pending = False
-            self._playback_poll_pending = False
-        self._state_manager.set_playing(is_playing)
-        if is_playing:
-            # ── Playback diagnostics: start ──
-            if _playback_diag is not None:
-                total = self._state_manager.snapshot.total_frames
-                fps = 1000.0 / self._playback_interval_ms() if self._playback_interval_ms() > 0 else 30.0
-                _playback_diag.start(fps_target=fps, frame_count=total)
-            current = self._state_manager.snapshot.current_frame_index
-            self._prefetch_playback_buffer(current)
-            if self._playback_warmup_pending:
-                self._reschedule_playback_timer(poll=True)
-                return
-            self._last_frame_shown_at = perf_counter()
-            self._reschedule_playback_timer()
-        else:
-            # ── Playback diagnostics: stop ──
-            if _playback_diag is not None and _playback_diag.enabled:
-                _playback_diag.snapshot_memory()
-                report = _playback_diag.stop()
-                logger.info("Playback diagnostics report:\n%s", report.summary())
+        return set_playing(self, is_playing)
 
     def toggle_playback(self) -> None:
         self.set_playing(not self._state_manager.snapshot.is_playing)
@@ -1008,61 +753,9 @@ class AppController(QObject):
         return clear_fusion_state(self)
 
     def request_auto_segment(
-        self,
-        *,
-        phase: str | None = None,
-        view: str | None = None,
-        chamber: str | None = None,
+        self, *, phase: str | None = None, view: str | None = None, chamber: str | None = None
     ) -> None:
-        if self._segment_in_progress:
-            self.status_message.emit(tr("status.segmentation_in_progress"))
-            return
-
-        state = self._state_manager.snapshot
-        if state.is_playing:
-            self.status_message.emit(tr("status.pause_before_segmentation"))
-            return
-
-        phase = phase or self._auto_segment_phase
-        view = view or self._auto_segment_view
-        chamber = chamber or self._auto_segment_chamber
-        if phase is None or phase not in {"ED", "ES"}:
-            self.status_message.emit(tr("status.auto_segmentation_select_phase"))
-            return
-        view_norm = (view or "").upper()
-        if view_norm not in {"A4C", "A2C"}:
-            self.status_message.emit(tr("app.segmentation_unavailable"))
-            return
-        if self._current_frame_pixels is None or self._loaded_frame_index != state.current_frame_index:
-            self.status_message.emit(tr("status.frame_not_loaded"))
-            return
-        if not segmenter_for_view(self, view_norm, self._segmenter).is_available():
-            self.status_message.emit(tr("app.segmentation_unavailable"))
-            return
-
-        frame = np.ascontiguousarray(self._current_frame_pixels).copy()
-        original_shape = (int(frame.shape[0]), int(frame.shape[1]))
-        instance_path = self._current_instance.path if self._current_instance is not None else None
-        media_format = self._current_instance.media_format if self._current_instance is not None else "dicom"
-        frame_index = state.current_frame_index
-        roi_xyxy = self._resolve_segment_roi_bounds(frame, instance_path, media_format=media_format, phase=phase)
-        self._last_segment_roi_xyxy = roi_xyxy
-        crop_mode = echonet_crop_mode_for_media(media_format)
-
-        if media_format != "dicom" and frame.ndim == 3 and frame.shape[2] == 3:
-            gray = np.mean(frame[..., :3], axis=2).astype(np.uint8)
-            frame = np.stack([gray, gray, gray], axis=-1)  # grayscale → 3ch for ONNX
-
-        self._segment_in_progress = True
-        manifest_sec = "a2c_inference" if view_norm == "A2C" else "inference"
-        worker = OnnxWorker(frame, roi_xyxy=roi_xyxy, crop_mode=crop_mode, manifest_section=manifest_sec, parent=self)
-        connect_segmentation(
-            self,
-            worker,
-            partial(self._on_auto_segment_finished, phase, view, chamber, instance_path, frame_index, original_shape),
-            partial(self._on_auto_segment_failed, instance_path, frame_index),
-            partial(self._on_auto_segment_timed_out, instance_path, frame_index),
-        )
+        return request_auto_segment(self, phase=phase, view=view, chamber=chamber, onnx_worker_cls=OnnxWorker)
 
     def on_doppler_markers_changed(self, dto: object) -> None:
         return on_doppler_markers_changed(self, dto)
@@ -1231,32 +924,7 @@ class AppController(QObject):
             self._advancing_frame = False
 
     def _on_state_changed(self, state: object) -> None:
-        if not isinstance(state, ViewerState):
-            return
-        analysis_jobs_of(self).observe_state(
-            state, self._current_instance, self._resolve_study_uid, self._study_load_generation
-        )
-        segmentation_jobs_of(self).observe_state(
-            state,
-            self._current_instance,
-            self._resolve_study_uid,
-            self._study_load_generation,
-            self._loaded_frame_index,
-        )
-        observe_publication_owners(self, state)
-        if self._advancing_frame:
-            # Playback advanced the frame itself and owns the timer schedule; only make sure
-            # the decoded frame request is up to date.
-            self._request_frame_if_needed(state)
-            return
-        self._timer.setInterval(self._playback_interval_ms(state))
-        if state.is_playing and not self._pending_decode_id and not self._playback_warmup_pending:
-            self._reschedule_playback_timer()
-        elif self._timer.isActive():
-            self._timer.stop()
-        self._request_frame_if_needed(state)
-        if not state.is_playing and not self._pending_decode_id:
-            QTimer.singleShot(0, self._pump_thumbnail_queue)
+        return on_state_changed(self, state)
 
     def _resolve_pixel_spacing(
         self,
@@ -1398,141 +1066,10 @@ class AppController(QObject):
         return record_heart_rate_estimate(self, bpm, method)
 
     def _request_frame_if_needed(self, state: ViewerState) -> None:
-        if self._current_instance is None or self._current_instance.path is None:
-            return
-        if self._current_instance.media_format in ("dicom", "mp4"):
-            if self._frame_cache.is_ready(self._current_instance.path):
-                if self._loaded_frame_index != state.current_frame_index:
-                    if self._emit_cached_frame(state.current_frame_index):
-                        if state.scroll_navigation and not state.is_playing:
-                            self._mark_scroll_active()
-                            self._maybe_start_scroll_neighbors(state.current_frame_index)
-                        return
-                else:
-                    return
-            if (
-                self._frame_cache.source_path is not None
-                and self._frame_cache.source_path == Path(self._current_instance.path).resolve()
-                and self._frame_cache.frame_count() > 0
-            ):
-                max_idx = self._frame_cache.frame_count() - 1
-                idx = min(state.current_frame_index, max_idx)
-                if self._loaded_frame_index != idx:
-                    if self._emit_cached_frame(idx):
-                        if state.scroll_navigation and not state.is_playing:
-                            self._mark_scroll_active()
-                            self._maybe_start_scroll_neighbors(idx)
-                        return
-                else:
-                    return
-            if self._pending_decode_id != 0:
-                return
-        if self._current_instance.media_format in ("dicom", "mp4") and self._pending_decode_id != 0:
-            return
-        if (
-            self._loaded_source_path == self._current_instance.path
-            and self._loaded_frame_index == state.current_frame_index
-            and self._pending_load_id == 0
-        ):
-            return
-        if (
-            self._pending_load_id != 0
-            and self._pending_source_path == self._current_instance.path
-            and self._pending_frame_index == state.current_frame_index
-        ):
-            # Stale pending-load guard: force-clear if the worker hung.
-            if perf_counter() - self._scroll_load_started_at < self._PREFETCH_TIMEOUT_SEC:
-                return
-            if _FREEZE_DIAG:
-                _diag_log.warning(
-                    "[request_frame] STALE pending_load_id=%d after %.1fs, clearing",
-                    self._pending_load_id,
-                    perf_counter() - self._scroll_load_started_at,
-                )
-            self._pending_load_id = 0
-
-        if self._current_instance.media_format in ("dicom", "mp4") and self._frame_cache.frame_count() > 0:
-            scroll = state.scroll_navigation and not state.is_playing
-            self._start_scroll_target_load(state.current_frame_index, scroll=scroll)
-            return
-
-        self._batch_target_frame = state.current_frame_index
-        self._load_request_id += 1
-        request_id = self._load_request_id
-        self._pending_load_id = request_id
-        self._pending_source_path = self._current_instance.path
-        self._pending_frame_index = state.current_frame_index
-
-        worker = FrameLoaderWorker(
-            self._current_instance.path,
-            frame_index=state.current_frame_index,
-            media_format=self._current_instance.media_format,
-            parent=self,
-            total_frames=self._frame_cache.frame_count(),
-            batch_size=0,
-        )
-        worker.signals.finished.connect(
-            partial(
-                self._on_frame_loaded,
-                request_id,
-                self._current_instance.path,
-                state.current_frame_index,
-            ),
-            Qt.ConnectionType.QueuedConnection,
-        )
-
-        worker.signals.failed.connect(
-            partial(self._on_frame_load_failed, request_id), Qt.ConnectionType.QueuedConnection
-        )
-        self._retain_worker(worker)
-        worker.signals.finished.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        self._start_frame_loader(worker, DecodePriority.INTERACTIVE)
+        return request_frame_if_needed(self, state, frame_loader_worker_cls=FrameLoaderWorker)
 
     def _start_scroll_target_load(self, target: int, *, scroll: bool = False) -> None:
-        if self._current_instance is None or self._current_instance.path is None:
-            return
-        if scroll and not self._state_manager.snapshot.is_playing:
-            self._mark_scroll_active()
-        self._invalidate_prefetch()
-        self._scroll_neighbor_load_id = 0
-        self._batch_target_frame = target
-        if _FREEZE_DIAG:
-            _diag_log.warning(
-                "[scroll_start] target=%d scroll=%d old_scroll_load=%d",
-                target,
-                scroll,
-                self._scroll_load_id,
-            )
-        self._load_request_id += 1
-        request_id = self._load_request_id
-        self._scroll_load_id = request_id
-        self._scroll_load_started_at = perf_counter()
-        self._pending_load_id = request_id
-        self._pending_source_path = self._current_instance.path
-        self._pending_frame_index = target
-
-        worker = FrameLoaderWorker(
-            self._current_instance.path,
-            frame_index=target,
-            media_format=self._current_instance.media_format,
-            parent=self,
-            total_frames=self._frame_cache.frame_count(),
-            batch_size=1,
-        )
-        self._batch_load_id = request_id
-        worker.signals.batch_finished.connect(
-            partial(self._on_scroll_target_loaded, request_id, self._current_instance.path),
-            Qt.ConnectionType.QueuedConnection,
-        )
-
-        worker.signals.failed.connect(
-            partial(self._on_frame_load_failed, request_id), Qt.ConnectionType.QueuedConnection
-        )
-        self._retain_worker(worker)
-        worker.signals.batch_finished.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        self._start_frame_loader(worker, DecodePriority.INTERACTIVE)
+        return start_scroll_target_load(self, target, scroll=scroll, frame_loader_worker_cls=FrameLoaderWorker)
 
     def _mark_scroll_active(self) -> None:
         self._scroll_active = True
@@ -1548,82 +1085,7 @@ class AppController(QObject):
         self.scroll_settled.emit()
 
     def _maybe_start_scroll_neighbors(self, center: int) -> None:
-        if self._state_manager.snapshot.is_playing:
-            return
-        if self._current_instance is None or self._current_instance.path is None:
-            return
-        if self._current_instance.media_format not in ("dicom", "mp4"):
-            return
-        if not self._frame_cache.is_ready(self._current_instance.path):
-            return
-        if self._scroll_neighbor_load_id != 0:
-            return
-
-        cfg = self._playback_config
-        total = self._frame_cache.frame_count()
-
-        # Detect scroll direction: compare with previous scroll frame
-        prev = getattr(self, "_prev_scroll_frame", center)
-        scroll_forward = center >= prev
-        self._prev_scroll_frame = center
-
-        if scroll_forward:
-            ahead = self._frame_cache.loaded_ahead(center)
-            if ahead >= cfg.scroll_batch_size:
-                return
-            start = center + 1
-            while start < total and self._frame_cache.is_loaded(start):
-                start += 1
-            if start >= total:
-                return
-            target_ahead = (
-                cfg.scroll_batch_size if ahead >= cfg.min_buffer else min(cfg.min_buffer, cfg.scroll_batch_size)
-            )
-            slots_needed = target_ahead - ahead
-            batch_size = min(slots_needed, total - start)
-        else:
-            behind = self._frame_cache.loaded_before(center)
-            if behind >= cfg.scroll_batch_size:
-                return
-            start = center - 1
-            while start >= 0 and self._frame_cache.is_loaded(start):
-                start -= 1
-            if start < 0:
-                return
-            target_behind = (
-                cfg.scroll_batch_size if behind >= cfg.min_buffer else min(cfg.min_buffer, cfg.scroll_batch_size)
-            )
-            slots_needed = target_behind - behind
-            batch_size = min(slots_needed, start + 1)
-            start = start - batch_size + 1
-
-        if batch_size <= 0:
-            return
-
-        self._load_request_id += 1
-        request_id = self._load_request_id
-        self._scroll_neighbor_load_id = request_id
-
-        worker = FrameLoaderWorker(
-            self._current_instance.path,
-            frame_index=start,
-            media_format=self._current_instance.media_format,
-            parent=self,
-            total_frames=total,
-            batch_size=batch_size,
-        )
-        worker.signals.batch_finished.connect(
-            partial(self._on_scroll_neighbors_loaded, request_id, self._current_instance.path),
-            Qt.ConnectionType.QueuedConnection,
-        )
-
-        worker.signals.failed.connect(
-            partial(self._on_frame_load_failed, request_id), Qt.ConnectionType.QueuedConnection
-        )
-        self._retain_worker(worker)
-        worker.signals.batch_finished.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        self._start_frame_loader(worker, DecodePriority.NEIGHBORS)
+        return maybe_start_scroll_neighbors(self, center, frame_loader_worker_cls=FrameLoaderWorker)
 
     def _format_doppler_summary(self, dto: DopplerMeasurementDTO) -> str:
         return format_doppler_summary(dto)
@@ -1652,128 +1114,7 @@ class AppController(QObject):
         )
 
     def _prefetch_playback_buffer(self, center: int) -> None:
-        if self._current_instance is None or self._current_instance.path is None:
-            return
-        if not self._state_manager.snapshot.is_playing:
-            return
-        if perf_counter() < self._prefetch_cooldown_until:
-            return
-        if self._prefetch_load_id != 0:
-            # Stale prefetch guard: if the worker hasn't completed within the timeout,
-            # force-clear it to prevent a playback stall. The timeout scales with the frames
-            # that run asked for (see _prefetch_timeout_sec).
-            stale_sec = perf_counter() - self._prefetch_load_started_at
-            if stale_sec < self._prefetch_timeout_sec():
-                if _FREEZE_DIAG:
-                    _diag_log.warning(
-                        "[prefetch] center=%d BLOCKED by pending_load_id=%d (%.1fs old)",
-                        center,
-                        self._prefetch_load_id,
-                        stale_sec,
-                    )
-                return
-            if _FREEZE_DIAG:
-                _diag_log.warning(
-                    "[prefetch] STALE timeout! clearing pending_load_id=%d after %.1fs",
-                    self._prefetch_load_id,
-                    stale_sec,
-                )
-            self._prefetch_load_id = 0
-
-        total = self._frame_cache.frame_count()
-        if total <= 0:
-            return
-
-        # Small-cine optimization: short clips that fit under the memory cap
-        # are prefetched in full. This keeps every frame cached so loop
-        # wrap-around and backward scrubbing never hit an un-cached frame
-        # (which would force a slow keyframe seek and stall playback).
-        if self._playback_warmup_pending:
-            # Publish only the frames needed to start, not a whole short cine. A
-            # worker emits at the end of its batch, so a 59-frame request hid even
-            # the first 3 already-decoded frames from the waiting player.
-            ahead = self._frame_cache.loaded_ahead(center)
-            needed = self._startup_buffer_frames() - ahead
-            if needed <= 0:
-                return  # timer consumes warmup before we launch background refill
-            start = (center + 1 + ahead) % total
-            batch = min(needed, total - start)  # continue across wrap in next batch
-        elif total <= _SMALL_CINE_MAX_FRAMES and self._frame_cache.can_fit_full_cine():
-            unloaded = [i for i in range(total) if not self._frame_cache.is_loaded(i)]
-            if not unloaded:
-                return
-            start = unloaded[0]
-            batch = len(unloaded)
-        else:
-            target = self._prefetch_target_frames()
-            ahead = self._frame_cache.loaded_ahead(center)
-            if ahead >= target:
-                return
-            # Refill hysteresis. Topping the buffer up by one frame per tick costs one
-            # thread-pool round-trip per displayed frame: 246 single-frame runs in 6 s of
-            # 720p playback, each paying submit + decode gate + queued signal delivery for
-            # ~2 ms of actual decoding. Waiting for the low-water mark and refilling to the
-            # target in one run does the same decode work with ~7x fewer runs, and the
-            # runway left at the mark still covers that refill many times over while
-            # decoding keeps up with playback (when it does not, the batch shrinks - see
-            # _min_prefetch_batch).
-            if ahead >= max(1, target // 2):
-                return
-            start = (center + 1 + ahead) % total
-            if start == center:
-                return
-            # Floor the run at a quarter second of playback. min(batch_size, radius - ahead)
-            # produced 1-2 frame runs: 368 decode runs for 368 displayed frames on a
-            # 120-frame 720p cine, i.e. one thread-pool round-trip amortised over a single
-            # ~2 ms decode. `target - ahead` still bounds the run, so the floor cannot push
-            # frames past what the cache retains.
-            batch = min(
-                max(self._min_prefetch_batch(), self._adaptive_batch_size),
-                target - ahead,
-                total,
-            )
-            if batch <= 0:
-                return
-
-        self._prefetch_request_id += 1
-        request_id = self._prefetch_request_id
-        self._prefetch_load_id = request_id
-        self._prefetch_load_count = batch
-        self._prefetch_load_started_at = perf_counter()
-        self._prefetch_batch_start = perf_counter()
-
-        worker = FrameLoaderWorker(
-            self._current_instance.path,
-            frame_index=start,
-            media_format=self._current_instance.media_format,
-            parent=self,
-            total_frames=total,
-            batch_size=batch,
-        )
-        worker.signals.batch_finished.connect(
-            partial(self._on_prefetch_batch_loaded, request_id, self._current_instance.path),
-            Qt.ConnectionType.QueuedConnection,
-        )
-
-        worker.signals.failed.connect(partial(self._on_prefetch_failed, request_id), Qt.ConnectionType.QueuedConnection)
-        # Worker-side decode cost: the signal that drives prefetch batch sizing.
-        if hasattr(worker.signals, "batch_decoded"):
-            worker.signals.batch_decoded.connect(
-                partial(self._on_prefetch_decode_timing, request_id),
-                Qt.ConnectionType.QueuedConnection,
-            )
-        self._retain_worker(worker)
-        worker.signals.batch_finished.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        if _FREEZE_DIAG:
-            _diag_log.warning(
-                "[prefetch_submit] req=%d start=%d batch=%d active_threads=%d",
-                request_id,
-                start,
-                batch,
-                self._thread_pool.activeThreadCount(),
-            )
-        self._start_frame_loader(worker, DecodePriority.PLAYBACK)
+        return prefetch_playback_buffer(self, center, frame_loader_worker_cls=FrameLoaderWorker)
 
     def _prefetch_timeout_sec(self) -> float:
         """Staleness budget for the in-flight prefetch run.
@@ -1807,33 +1148,7 @@ class AppController(QObject):
         return max(1, target)
 
     def _tune_playback_cache(self, want_frames: int) -> None:
-        """Size the frame cache budget and window for the loaded cine's prefetch target.
-
-        Never exceed the RAM share taken at startup; widen eviction with the budget.
-        """
-        cache = self._frame_cache
-        if want_frames <= 0:
-            return
-        frame_bytes = int(cache.average_frame_bytes())
-        if frame_bytes <= 0:
-            return
-        total = cache.frame_count()
-        if 0 < total <= _SMALL_CINE_MAX_FRAMES:
-            # A short cine is worth holding whole: loop wrap, rewind and scrubbing then
-            # never decode a frame twice, and require_full_cine() (speckle tracking) stops
-            # raising IncompleteCineError at 720p. The RAM cap below still decides whether
-            # the machine can afford it.
-            want_frames = max(want_frames, total)
-        budget = cache.memory_budget
-        needed = cache.budget_for_frames(want_frames)
-        if needed > budget:
-            cache.set_memory_budget(min(needed, self._cache_ram_cap_bytes))
-            budget = cache.memory_budget
-        if cache.evict_window < want_frames:
-            cache.set_evict_window(min(want_frames, max(1, budget // frame_bytes)))
-        services = services_of(self)
-        cap = services.unified_budget.full_cine_bytes if services is not None else self._cache_ram_cap_bytes
-        cache.set_full_cine_reservation_bytes(min(cap, self._cache_ram_cap_bytes))
+        return tune_playback_cache(self, want_frames)
 
     def _min_prefetch_batch(self) -> int:
         """Smallest prefetch run worth a thread-pool round-trip.
@@ -1880,55 +1195,7 @@ class AppController(QObject):
             self._adaptive_batch_size -= 1
 
     def _on_prefetch_batch_loaded(self, request_id: int, path: Path, frames: list) -> None:
-        if self._current_instance is None or self._current_instance.path != path:
-            return
-        is_current = request_id == self._prefetch_load_id
-        if is_current:
-            total_ms = (perf_counter() - self._prefetch_load_started_at) * 1000.0
-            self._prefetch_load_id = 0
-            self._prefetch_load_count = 0
-            if self._current_instance is None or self._current_instance.path != path:
-                return
-            # Wall-clock cost of the run (submit -> last frame back on the UI thread), kept
-            # for diagnostics only. Batch sizing is driven by worker-side decode time
-            # instead (_on_prefetch_decode_timing): this number also contains pool queueing
-            # and event-loop delivery, so feeding it back shrank batches to 2 frames
-            # whenever the UI thread was busy rendering — a loop back into itself.
-            batch_elapsed_ms = 0.0
-            if self._prefetch_batch_start > 0:
-                batch_elapsed_ms = (perf_counter() - self._prefetch_batch_start) * 1000.0
-                self._prefetch_batch_start = 0.0
-            # ── Playback diagnostics: prefetch round trip ──
-            # The worker already recorded this run's decode cost (on_decode_batch); logging
-            # it here as well counted every frame twice in the report.
-            if _playback_diag is not None and batch_elapsed_ms > 0:
-                _playback_diag.on_batch_round_trip(frames[0][0] if frames else 0, len(frames), batch_elapsed_ms)
-            if _FREEZE_DIAG:
-                _diag_log.warning(
-                    "[prefetch_batch] req=%d frames=%d batch_ms=%.1f total_ms=%.0f decode_ema=%.2fms/frame batch=%d",
-                    request_id,
-                    len(frames),
-                    batch_elapsed_ms,
-                    total_ms,
-                    self._prefetch_ema_decode_ms,
-                    self._adaptive_batch_size,
-                )
-        else:
-            if _FREEZE_DIAG:
-                _diag_log.warning(
-                    "[prefetch_batch] STALE req=%d (current=%d) frames=%d — caching anyway",
-                    request_id,
-                    self._prefetch_load_id,
-                    len(frames),
-                )
-        # Always cache frames even for stale requests — they may be
-        # needed if playback catches up to that region.
-        for idx, pixels in frames:
-            self._frame_cache.put(idx, pixels)
-        self._wake_playback_timer()
-        if self._state_manager.snapshot.is_playing:
-            current = self._state_manager.snapshot.current_frame_index
-            self._prefetch_playback_buffer(current)
+        return on_prefetch_batch_loaded(self, request_id, path, frames)
 
     def _on_prefetch_failed(self, request_id: int, message: str) -> None:
         if request_id != self._prefetch_load_id:
@@ -1939,231 +1206,15 @@ class AppController(QObject):
         self.status_message.emit(tr("status.prefetch_failed", message=message))
 
     def _advance_playback(self) -> None:
-        _t0 = perf_counter() if _FREEZE_DIAG else 0
-        # Taken before any rendering: every frame emitted by this tick stamps
-        # _last_frame_shown_at with it, so _reschedule_playback_timer() subtracts the work
-        # this tick already did from the next delay (period = max(interval, work)).
-        tick_started_at = perf_counter()
-        state = self._state_manager.snapshot
-        if not state.is_playing:
-            return
-        if self._pending_decode_id != 0:
-            if _FREEZE_DIAG:
-                _diag_log.warning("[advance] frame=%s PENDING_DECODE skip", state.current_frame_index)
-            return
-        if self._playback_warmup_pending:
-            cfg = self._playback_config
-            current = state.current_frame_index
-            if (
-                self._current_instance is not None
-                and self._current_instance.path is not None
-                and self._frame_cache.is_ready(self._current_instance.path)
-            ):
-                ahead = self._frame_cache.loaded_ahead(current)
-                if ahead >= self._startup_buffer_frames():
-                    self._playback_warmup_pending = False
-                    # Waiting for the buffer already held the first frame on screen for
-                    # longer than one interval, so the cadence starts on the next event-loop
-                    # pass instead of paying a second full interval before the first advance.
-                    # Poll mode stays armed: the tick decides, and wake-ups still shorten it.
-                    self._last_frame_shown_at = 0.0
-                    self._reschedule_playback_timer(poll=True)
-                    self._wake_playback_timer()
-                    return
-            self._reschedule_playback_timer(poll=True)
-            return
-        if self._last_frame_shown_at > 0:
-            interval_ms = self._playback_interval_ms(state)
-            elapsed_ms = (perf_counter() - self._last_frame_shown_at) * 1000.0
-            if elapsed_ms < interval_ms - 1:
-                self._timer.setInterval(max(1, int(interval_ms - elapsed_ms)))
-                return
-        if (
-            self._current_instance is not None
-            and self._current_instance.media_format in ("dicom", "mp4")
-            and self._current_instance.path is not None
-            and self._frame_cache.is_ready(self._current_instance.path)
-        ):
-            current = state.current_frame_index
-            total = state.total_frames
-            if total <= 0:
-                return
-            next_idx = self._state_manager.loop_next_frame(current)  # A→B armed: wrap the region, not the clip end
+        return advance_playback(
+            self,
+        )
 
-            if self._frame_cache.is_loaded(next_idx):
-                self._frame_cache.set_current(next_idx)
-                with self._own_frame_advance():
-                    self.step_frame(1)
-                self._last_frame_shown_at = tick_started_at
-                # ── Playback diagnostics: frame tick ──
-                self._diag_frame_tick(
-                    next_idx, phase="cache_hit", buffered_frames=self._frame_cache.loaded_ahead(next_idx)
-                )
-                self._prefetch_playback_buffer(next_idx)
-                self._reschedule_playback_timer()
-                if _FREEZE_DIAG:
-                    _diag_log.warning(
-                        "[advance] frame=%d→%d cache_hit=True elapsed=%.2fms",
-                        current,
-                        next_idx,
-                        (perf_counter() - _t0) * 1000,
-                    )
-                    self._diag_frame_counter += 1
-                    if self._diag_frame_counter % 50 == 0:
-                        # psutil, not /proc/<pid>/status: this diagnostic silently
-                        # printed nothing on Windows, the main deployment target.
-                        from echo_personal_tool.infrastructure.playback_diagnostics import (
-                            peak_rss_mb,
-                            process_rss_mb,
-                        )
+    def _on_frame_loaded(self, request_id: int, path: Path, frame_index: int, pixels: np.ndarray) -> None:
+        return on_frame_loaded(self, request_id, path, frame_index, pixels)
 
-                        _diag_log.warning(
-                            "[mem] RSS=%.0f MB peak=%.0f MB",
-                            process_rss_mb(),
-                            peak_rss_mb(),
-                        )
-                        _diag_log.warning(
-                            "[mem] cache_frames=%d cache_bytes=%.1fMB live_workers=%d",
-                            len(self._frame_cache._frame_store),
-                            self._frame_cache.memory_bytes() / (1024 * 1024),
-                            len(self._live_workers),
-                        )
-                return
-
-            # Double-next skip: if next frame is missing but next+1 is loaded, skip forward
-            next_next = self._state_manager.loop_next_frame(next_idx)
-            if self._frame_cache.is_loaded(next_next):
-                self._frame_cache.set_current(next_next)
-                with self._own_frame_advance():
-                    self._state_manager.set_frame(next_next)
-                    self._emit_cached_frame(next_next)
-                self._last_frame_shown_at = tick_started_at
-                # A displayed frame that never counted as a tick made "frames shown" and
-                # the jitter stats disagree with what the user saw.
-                self._diag_frame_tick(
-                    next_next, phase="skip_next", buffered_frames=self._frame_cache.loaded_ahead(next_next)
-                )
-                self._prefetch_playback_buffer(next_next)
-                self._reschedule_playback_timer()
-                return
-
-            cfg = self._playback_config
-            ahead = self._frame_cache.loaded_ahead(current)
-            if ahead > cfg.max_lag_frames:
-                skip_to = self._frame_cache.nearest_loaded_ahead(current)
-                if skip_to is not None:
-                    self._frame_cache.set_current(skip_to)
-                    with self._own_frame_advance():
-                        self._state_manager.set_frame(skip_to)
-                        self._emit_cached_frame(skip_to)
-                    self._last_frame_shown_at = tick_started_at
-                    self._diag_frame_tick(
-                        skip_to, phase="lag_skip", buffered_frames=self._frame_cache.loaded_ahead(skip_to)
-                    )
-                    self._prefetch_playback_buffer(skip_to)
-                    self._reschedule_playback_timer()
-                    return
-
-            self._prefetch_playback_buffer(current)
-            self._reschedule_playback_timer(poll=True)
-            # ── Playback diagnostics: cache miss ──
-            self._diag_frame_tick(current, phase="cache_miss", buffered_frames=ahead)
-            if _FREEZE_DIAG:
-                _diag_log.warning(
-                    "[advance] frame=%d cache_miss prefetch_pending elapsed=%.2fms",
-                    current,
-                    (perf_counter() - _t0) * 1000,
-                )
-            return
-
-        if self._pending_load_id != 0:
-            self._reschedule_playback_timer(poll=True)
-            return
-        with self._own_frame_advance():
-            self.step_frame(1)
-        self._last_frame_shown_at = tick_started_at
-        self._reschedule_playback_timer()
-
-    def _on_frame_loaded(
-        self,
-        request_id: int,
-        path: Path,
-        frame_index: int,
-        pixels: np.ndarray,
-    ) -> None:
-        if request_id != self._pending_load_id:
-            if _FREEZE_DIAG:
-                _diag_log.warning(
-                    "[frame_load_single] REJECTED req=%d current_pending=%d frame=%d",
-                    request_id,
-                    self._pending_load_id,
-                    frame_index,
-                )
-            return
-        if self._current_instance is None or self._current_instance.path != path:
-            return
-        self._pending_load_id = 0
-        self._pending_source_path = None
-        self._pending_frame_index = None
-        self._loaded_source_path = path
-        self._loaded_frame_index = frame_index
-        self._current_frame_pixels = pixels
-        self._frame_cache.put(frame_index, pixels)
-        self.frame_loaded.emit(pixels)
-
-    def _on_scroll_target_loaded(
-        self,
-        request_id: int,
-        path: Path,
-        frames: list,
-    ) -> None:
-        if request_id != self._scroll_load_id:
-            if _FREEZE_DIAG:
-                _diag_log.warning(
-                    "[scroll_target] REJECTED req=%d current_scroll_load=%d frames=%s",
-                    request_id,
-                    self._scroll_load_id,
-                    [idx for idx, _ in frames],
-                )
-            return
-        if self._current_instance is None or self._current_instance.path != path:
-            return
-        self._scroll_load_id = 0
-        self._batch_load_id = 0
-        self._pending_load_id = 0
-        self._pending_source_path = None
-        self._pending_frame_index = None
-        target = self._batch_target_frame
-        if _FREEZE_DIAG:
-            _diag_log.warning(
-                "[scroll_target] OK req=%d target=%d frames=%s",
-                request_id,
-                target,
-                [idx for idx, _ in frames],
-            )
-        emitted = False
-        for idx, pixels in frames:
-            self._frame_cache.put(idx, pixels)
-            if idx == target:
-                self._loaded_source_path = path
-                self._loaded_frame_index = idx
-                self._current_frame_pixels = pixels
-                self.frame_loaded.emit(pixels)
-                emitted = True
-        if not emitted and _FREEZE_DIAG:
-            _diag_log.warning(
-                "[scroll_target] NO_MATCH! target=%d not in frames=%s",
-                target,
-                [idx for idx, _ in frames],
-            )
-        if emitted and _playback_diag is not None:
-            # #553: live scrub-target latency (submit -> published), kept apart from the
-            # prefetch batch round trip. Superseded targets are cancelled, not counted.
-            _playback_diag.on_interactive_decode(
-                target,
-                (perf_counter() - self._scroll_load_started_at) * 1000.0,
-            )
-        self._maybe_start_scroll_neighbors(target)
+    def _on_scroll_target_loaded(self, request_id: int, path: Path, frames: list) -> None:
+        return on_scroll_target_loaded(self, request_id, path, frames)
 
     def _on_scroll_neighbors_loaded(
         self,
@@ -2203,122 +1254,16 @@ class AppController(QObject):
                 self.frame_loaded.emit(pixels)
 
     def _on_frame_load_failed(self, request_id: int, message: str) -> None:
-        if _FREEZE_DIAG:
-            _diag_log.warning(
-                "[load_failed] req=%d pending=%d scroll=%d",
-                request_id,
-                self._pending_load_id,
-                self._scroll_load_id,
-            )
-        is_current = False
-        if request_id == self._pending_load_id:
-            self._pending_load_id = 0
-            self._pending_source_path = None
-            self._pending_frame_index = None
-            is_current = True
-        if request_id == self._batch_load_id:
-            self._batch_load_id = 0
-        if request_id == self._scroll_load_id:
-            self._scroll_load_id = 0
-        if request_id == self._scroll_neighbor_load_id:
-            self._scroll_neighbor_load_id = 0
-        # Only clear pixels if the failed request was for the current frame
-        if is_current:
-            self._current_frame_pixels = None
-        self.status_message.emit(tr("status.load_failed", message=message))
-        self.frame_load_failed.emit(message)
+        return on_frame_load_failed(self, request_id, message)
 
     def _on_first_frame_ready(self, request_id: int, path: Path, first_frame: object) -> None:
-        """Show first frame immediately; store in cache for lazy scroll loading."""
-        if request_id != self._pending_decode_id:
-            return
-        if self._current_instance is None:
-            return
-        current_path = self._current_instance.path
-        if current_path is None or Path(path).resolve() != current_path.resolve():
-            return
-        if not isinstance(first_frame, np.ndarray):
-            return
-        self._frame_cache.put(0, first_frame)
-        self._current_frame_pixels = first_frame
-        self._loaded_source_path = path
-        self._loaded_frame_index = 0
-        self._pending_decode_id = 0
-        self._state_manager.set_decode_in_progress(False)
-        if self._pending_emit_after_decode:
-            self._pending_emit_after_decode = False
-            self._state_manager.emit_state()
-        self.frame_loaded.emit(first_frame)
-        self.status_message.emit(tr("status.first_frame_ready"))
-        self.decode_finished.emit()
-        if _playback_diag is not None:
-            _playback_diag.on_instance_switch_end()
+        return on_first_frame_ready(self, request_id, path, first_frame)
 
     def _on_dicom_decoded(self, request_id: int, path: Path, frames: object) -> None:
-        if request_id != self._pending_decode_id:
-            return
-        if self._current_instance is None:
-            return
-        current_path = self._current_instance.path
-        if current_path is None or Path(path).resolve() != current_path.resolve():
-            self._on_dicom_decode_failed(request_id, "DICOM path mismatch")
-            return
-        if not isinstance(frames, np.ndarray):
-            self._on_dicom_decode_failed(request_id, "Decoded frames are invalid")
-            return
-
-        leading_static = 0
-        if frames.shape[0] > 1:
-            ref = frames[0].astype(np.float32, copy=False)
-            for idx in range(1, min(frames.shape[0], 16)):
-                diff = float(np.mean(np.abs(frames[idx].astype(np.float32, copy=False) - ref)))
-                if diff > 1.0:
-                    break
-                leading_static = idx
-        self._leading_static_frames[path.resolve()] = leading_static
-        # Cap to prevent unbounded growth across sessions
-        if len(self._leading_static_frames) > 200:
-            self._leading_static_frames.clear()
-
-        self._frame_cache.load(path, frames)
-        from echo_personal_tool.infrastructure.dicom_session import get_thread_dicom_session
-
-        get_thread_dicom_session(path).release()
-        # A bulk load may legitimately exceed the playback budget (it is the whole cine in
-        # one array); warn when it goes past 1.5x, which is where the store stops being
-        # bounded by the tuning in _tune_playback_cache(). The old absolute 512 MB
-        # threshold was unreachable at the 64 MB default, so the warning never fired.
-        if self._frame_cache.memory_bytes() > int(self._frame_cache.memory_budget * _CACHE_WARN_BUDGET_FACTOR):
-            size_mb = self._frame_cache.memory_bytes() / (1024 * 1024)
-            self.status_message.emit(tr("status.dicom_cache_warning", size_mb=f"{size_mb:.1f}"))
-
-        frame_count = self._frame_cache.frame_count()
-        if frame_count != self._state_manager.snapshot.total_frames:
-            self._state_manager.set_total_frames(frame_count)
-
-        current_index = self._state_manager.snapshot.current_frame_index
-        self._loaded_source_path = path
-        self._loaded_frame_index = current_index
-        self._pending_decode_id = 0
-        self._state_manager.set_decode_in_progress(False)
-        self._emit_cached_frame(current_index)
-        self.decode_finished.emit()
-        self.status_message.emit(tr("system_bar.ready"))
+        return on_dicom_decoded(self, request_id, path, frames)
 
     def _on_dicom_decode_failed(self, request_id: int, message: str) -> None:
-        if request_id != self._pending_decode_id:
-            return
-        self._pending_decode_id = 0
-        self._frame_cache.clear()
-        self._loaded_source_path = None
-        self._loaded_frame_index = None
-        self._current_frame_pixels = None
-        self._state_manager.set_decode_in_progress(False)
-        if self._pending_emit_after_decode:
-            self._pending_emit_after_decode = False
-            self._state_manager.emit_state()
-        self.status_message.emit(tr("status.load_failed", message=message))
-        self.frame_load_failed.emit(message)
+        return on_dicom_decode_failed(self, request_id, message)
 
     def _emit_cached_frame(self, frame_index: int) -> bool:
         if self._current_instance is None or self._current_instance.path is None:
@@ -2426,67 +1371,7 @@ class AppController(QObject):
     # ── LA Auto Segment ────────────────────────────────────────────────
 
     def request_la_auto_segment(self) -> None:
-        """Request LA auto-segmentation on the current A4C ES frame."""
-        logger.debug("[LA-APP] request_la_auto_segment called")
-
-        if self._segment_in_progress:
-            self.status_message.emit(tr("status.segmentation_in_progress"))
-            return
-
-        state = self._state_manager.snapshot
-        if state.is_playing:
-            self.status_message.emit(tr("status.pause_before_segmentation"))
-            return
-
-        if self._current_frame_pixels is None or self._loaded_frame_index != state.current_frame_index:
-            self.status_message.emit(tr("status.frame_not_loaded"))
-            return
-
-        # LA auto is A4C ES only
-        view = "A4C"
-        phase = "ES"
-        chamber = "LA"
-
-        if not self._la_segmenter_available():
-            self.status_message.emit(tr("app.segmentation_unavailable"))
-            return
-
-        frame = np.ascontiguousarray(self._current_frame_pixels).copy()
-        original_shape = (int(frame.shape[0]), int(frame.shape[1]))
-        instance_path = self._current_instance.path if self._current_instance is not None else None
-        media_format = self._current_instance.media_format if self._current_instance is not None else "dicom"
-        frame_index = state.current_frame_index
-        roi_xyxy = self._resolve_segment_roi_bounds(
-            frame,
-            instance_path,
-            media_format=media_format,
-            phase=phase,
-        )
-        self._last_segment_roi_xyxy = roi_xyxy
-        crop_mode = echonet_crop_mode_for_media(media_format)
-
-        if media_format != "dicom" and frame.ndim == 3 and frame.shape[2] == 3:
-            gray = np.mean(frame[..., :3], axis=2).astype(np.uint8)
-            frame = np.stack([gray, gray, gray], axis=-1)
-
-        self._segment_in_progress = True
-        logger.debug("[LA-APP] starting ONNX worker with manifest_section=la_inference")
-        worker = OnnxWorker(
-            frame,
-            roi_xyxy=roi_xyxy,
-            crop_mode=crop_mode,
-            manifest_section="la_inference",
-            parent=self,
-        )
-        connect_segmentation(
-            self,
-            worker,
-            partial(
-                self._on_la_auto_segment_finished, phase, view, chamber, instance_path, frame_index, original_shape
-            ),
-            partial(self._on_auto_segment_failed, instance_path, frame_index),
-            partial(self._on_auto_segment_timed_out, instance_path, frame_index),
-        )
+        return request_la_auto_segment(self, onnx_worker_cls=OnnxWorker)
 
     def _la_segmenter_available(self) -> bool:
         return la_segmenter_available(self)
@@ -2513,68 +1398,14 @@ class AppController(QObject):
         user_lateral: tuple[float, float],
         user_apex: tuple[float, float],
     ) -> None:
-        """Run LA inference to assist manual contour placement.
-
-        Blends AI-derived landmarks with user-provided ones, then
-        creates a contour with the blended shape.
-        """
-        if not self._la_segmenter_available():
-            return
-
-        if self._current_frame_pixels is None:
-            return
-
-        frame = np.ascontiguousarray(self._current_frame_pixels).copy()
-        instance_path = self._current_instance.path if self._current_instance is not None else None
-        media_format = self._current_instance.media_format if self._current_instance is not None else "dicom"
-        roi_xyxy = self._resolve_segment_roi_bounds(
-            frame,
-            instance_path,
-            media_format=media_format,
-            phase="ES",
+        return request_la_assist_for_manual(
+            self,
+            frame_index=frame_index,
+            user_septal=user_septal,
+            user_lateral=user_lateral,
+            user_apex=user_apex,
+            onnx_worker_cls=OnnxWorker,
         )
-        crop_mode = echonet_crop_mode_for_media(media_format)
-
-        if media_format != "dicom" and frame.ndim == 3 and frame.shape[2] == 3:
-            gray = np.mean(frame[..., :3], axis=2).astype(np.uint8)
-            frame = np.stack([gray, gray, gray], axis=-1)
-
-        worker = OnnxWorker(
-            frame,
-            roi_xyxy=roi_xyxy,
-            crop_mode=crop_mode,
-            manifest_section="la_inference",
-            parent=self,
-        )
-        # Single-use publication ticket (#552): the newest request supersedes older
-        # ones, and delivery re-checks the document/frame context before proposing.
-        ticket = begin_assist_request(self, frame_index=frame_index)
-        worker.signals.finished.connect(
-            partial(
-                self._on_la_assist_finished,
-                ticket=ticket,
-                user_septal=user_septal,
-                user_lateral=user_lateral,
-                user_apex=user_apex,
-                frame_index=frame_index,
-            ),
-            Qt.ConnectionType.QueuedConnection,
-        )
-        worker.signals.failed.connect(
-            lambda _code: logger.warning("[LA-assist] inference failed"),
-            Qt.ConnectionType.QueuedConnection,
-        )
-        worker.signals.timed_out.connect(
-            lambda: logger.warning("[LA-assist] inference timed out"),
-            Qt.ConnectionType.QueuedConnection,
-        )
-
-        worker.setAutoDelete(False)
-        self._retain_worker(worker)
-        worker.signals.finished.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        worker.signals.timed_out.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        self._thread_pool.start(worker)
 
     def _on_la_assist_finished(
         self,
@@ -2623,51 +1454,11 @@ class AppController(QObject):
         )
 
     def _queue_neighbor_segment(
-        self,
-        neighbor_idx: int,
-        phase: str,
-        view: str,
-        chamber: str,
-        instance_path: Path | None,
-        ticket: FusionTicket,
+        self, neighbor_idx: int, phase: str, view: str, chamber: str, instance_path: Path | None, ticket: FusionTicket
     ) -> None:
-        """Load frame at neighbor_idx and segment it."""
-        if self._current_instance is None:
-            return
-
-        media_format = self._current_instance.media_format
-        instance_path_or_none = self._current_instance.path
-        if instance_path_or_none is None:
-            return
-
-        worker = FrameLoaderWorker(
-            instance_path_or_none,
-            frame_index=neighbor_idx,
-            media_format=media_format,
-            parent=self,
+        return queue_neighbor_segment(
+            self, neighbor_idx, phase, view, chamber, instance_path, ticket, frame_loader_worker_cls=FrameLoaderWorker
         )
-        worker.signals.finished.connect(
-            partial(
-                self._on_neighbor_frame_loaded,
-                phase=phase,
-                view=view,
-                chamber=chamber,
-                instance_path=instance_path,
-                neighbor_idx=neighbor_idx,
-                ticket=ticket,
-            ),
-            Qt.ConnectionType.QueuedConnection,
-        )
-
-        worker.signals.failed.connect(
-            partial(self._on_neighbor_segment_failed, neighbor_idx=neighbor_idx, ticket=ticket),
-            Qt.ConnectionType.QueuedConnection,
-        )
-        self._retain_worker(worker)
-        worker.signals.finished.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-
-        self._start_frame_loader(worker, DecodePriority.BACKGROUND)
 
     def _on_neighbor_frame_loaded(
         self,
@@ -2680,67 +1471,17 @@ class AppController(QObject):
         neighbor_idx: int,
         ticket: FusionTicket,
     ) -> None:
-        """Got neighbor frame pixels — segment them."""
-        if not fusion_jobs_of(self).owns(ticket):
-            # A superseded/revoked run: switching studies or starting a new run
-            # must leave this neighbor's late pixels unsegmented and unpublished.
-            return
-        if not isinstance(pixels, np.ndarray):
-            self._on_neighbor_segment_failed(neighbor_idx, ticket=ticket)
-            return
-
-        frame = np.ascontiguousarray(pixels).copy()
-        original_shape = (int(frame.shape[0]), int(frame.shape[1]))
-        media_format = self._current_instance.media_format if self._current_instance is not None else "dicom"
-
-        roi_xyxy = self._resolve_segment_roi_bounds(
-            frame,
-            instance_path,
-            media_format=media_format,
+        return on_neighbor_frame_loaded(
+            self,
+            pixels,
             phase=phase,
+            view=view,
+            chamber=chamber,
+            instance_path=instance_path,
+            neighbor_idx=neighbor_idx,
+            ticket=ticket,
+            onnx_worker_cls=OnnxWorker,
         )
-        crop_mode = echonet_crop_mode_for_media(media_format)
-
-        if media_format != "dicom" and frame.ndim == 3 and frame.shape[2] == 3:
-            gray = np.mean(frame[..., :3], axis=2).astype(np.uint8)
-            frame = np.stack([gray, gray, gray], axis=-1)
-
-        manifest_sec = "a2c_inference" if view.upper() == "A2C" else "inference"
-        worker = OnnxWorker(frame, roi_xyxy=roi_xyxy, crop_mode=crop_mode, manifest_section=manifest_sec, parent=self)
-        worker.signals.finished.connect(
-            partial(
-                self._on_neighbor_segment_finished,
-                view=view,
-                chamber=chamber,
-                instance_path=instance_path,
-                neighbor_idx=neighbor_idx,
-                original_shape=original_shape,
-                phase=phase,
-                ticket=ticket,
-            ),
-            Qt.ConnectionType.QueuedConnection,
-        )
-
-        worker.signals.failed.connect(
-            partial(self._on_neighbor_segment_failed, neighbor_idx=neighbor_idx, ticket=ticket),
-            Qt.ConnectionType.QueuedConnection,
-        )
-
-        worker.signals.timed_out.connect(
-            partial(self._on_neighbor_segment_failed, neighbor_idx=neighbor_idx, ticket=ticket),
-            Qt.ConnectionType.QueuedConnection,
-        )
-
-        # Same lifetime contract as the auto-segment and assist workers (#553/#552):
-        # the pool must not delete the runnables out from under queued signal
-        # deliveries, and every terminal signal releases the retained reference.
-        worker.setAutoDelete(False)
-        self._retain_worker(worker)
-        worker.signals.finished.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        worker.signals.timed_out.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-
-        self._thread_pool.start(worker)
 
     def _on_neighbor_segment_finished(
         self,
@@ -2790,128 +1531,15 @@ class AppController(QObject):
         manual_es: int | None = None,
         view: str = "A4C",
     ) -> None:
-        """Launch speckle tracking on current CINE frames."""
-        from echo_personal_tool.application.workers.speckle_worker import (
-            SpeckleTrackingWorker,
-        )
-        from echo_personal_tool.domain.services.myocardial_zone import (
-            create_myocardial_zone,
-        )
-
-        instance = self._current_instance or self._state_manager.snapshot.instance
-        # Use cached frames when the whole cine is already resident; otherwise
-        # the worker decodes the full clip from source on its own thread (the
-        # cache only holds a sliding window for large cines under the memory
-        # budget, so requiring the full cine up-front failed with a reload
-        # prompt even for a valid multi-frame clip).
-        try:
-            frames = self._frame_cache.require_full_cine()
-        except RuntimeError:
-            frames = None
-
-        if contour is None:
-            self.status_message.emit(tr("app.speckle_draw_contour"))
-            return
-
-        from echo_personal_tool.domain.models.contour import Contour
-
-        if not isinstance(contour, Contour) or len(contour.points) < 3:
-            self.status_message.emit(tr("app.speckle_contour_not_found"))
-            return
-
-        pixel_spacing = self._state_manager.snapshot.effective_pixel_spacing or (1.0, 1.0)
-        endo_points = np.array(contour.points, dtype=np.float64)
-
-        epicardial = next(
-            (
-                item
-                for item in self._state_manager.snapshot.contours
-                if item.chamber == "LV_EPI"
-                and item.view == contour.view
-                and item.phase == contour.phase
-                and item.frame_index == contour.frame_index
-            ),
-            None,
-        )
-
-        active_config = config or SpeckleConfig.preset_standard()
-        zone = create_myocardial_zone(
-            endo_points,
-            pixel_spacing,
-            active_config.wall_thickness_mm,
-            epi_points=(np.array(epicardial.points, dtype=np.float64) if epicardial else None),
-        )
-
-        frame_time_ms = self._state_manager.snapshot.frame_time_ms or 33.3
-        simpson_area_curve: tuple[tuple[int, float], ...] = ()
-        if instance is not None:
-            simpson_area_curve = self._measurement_session.get_simpson_area_curve(
-                self._resolve_study_uid(instance),
-                instance.sop_instance_uid,
-                contour.view,
-            )
-
-        source_path = None
-        if frames is None:
-            if instance is not None and instance.path is not None and instance.media_format in ("dicom", "mp4"):
-                # Decode the full clip inside the worker thread.
-                source_path = instance.path
-                self.status_message.emit(tr("app.speckle_loading_full_cine"))
-            else:
-                self.status_message.emit(tr("app.speckle_reload_cine"))
-                return
-
-        # Real ECG source (DICOM waveform) — always passed so the worker reads
-        # the ECG on its own thread even when the cine came from the frame
-        # cache; a clip without ECG simply yields None and the strip is hidden.
-        ecg_source_path = None
-        if instance is not None and instance.path is not None and instance.media_format == "dicom":
-            ecg_source_path = instance.path
-
-        self.status_message.emit(tr("app.speckle_compute"))
-        worker = SpeckleTrackingWorker(
-            frames=frames,
-            zone=zone,
-            pixel_spacing=pixel_spacing,
-            frame_time_ms=frame_time_ms,
-            config=active_config,
+        return run_speckle_tracking(
+            self,
+            contour,
+            config=config,
             config_preset=config_preset,
             manual_ed=manual_ed,
             manual_es=manual_es,
             view=view,
-            simpson_area_curve=simpson_area_curve,
-            source_path=source_path,
-            media_format=instance.media_format if instance is not None else "dicom",
-            ecg_source_path=ecg_source_path,
-            la_contours=self._state_manager.snapshot.contours,
-            rv_contours=self._state_manager.snapshot.contours,
         )
-        # As with ScanWorker, the result is delivered by a queued lambda.  Keep
-        # both the QRunnable and its signals QObject alive until the callback is
-        # consumed; otherwise a fast worker may silently lose the GLS result.
-        worker.setAutoDelete(False)
-        self._retain_worker(worker)
-
-        def current_basis() -> AnalysisBasis:
-            return analysis_basis(
-                self._state_manager.snapshot,
-                self._current_instance,
-                document_id=self._resolve_study_uid(),
-                generation=self._study_load_generation,
-            )
-
-        source_uid = contour.sop_instance_uid or (instance.sop_instance_uid if instance else "")
-        source = ContourLineage(contour.measurement_id, contour.revision, source_uid, contour.frame_index)
-        analysis_jobs_of(self).connect(
-            worker.signals,
-            current_basis,
-            partial(self._on_speckle_tracking_finished, source=source),
-            partial(tracking_failure, self.status_message.emit),
-            Qt.ConnectionType.QueuedConnection,
-        )
-        worker.signals.finished.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        worker.signals.error.connect(partial(self._release_worker, worker), Qt.ConnectionType.QueuedConnection)
-        self._thread_pool.start(worker)
 
     def _on_speckle_tracking_finished(self, result: object, source: ContourLineage | None = None) -> None:
         if not isinstance(result, StrainResult):
