@@ -13,10 +13,14 @@ from typing import Any
 from PySide6.QtWidgets import QSizePolicy, QStackedWidget
 
 from echo_personal_tool import __version__
+from echo_personal_tool.application.localization import tr
 from echo_personal_tool.presentation.loop_coordinator import LoopCoordinator
 from echo_personal_tool.presentation.start_page import StartPage
 from echo_personal_tool.presentation.study_loading_overlay import StudyLoadingOverlay
 from echo_personal_tool.presentation.view_recognition_ui import ViewRecognitionUi
+from echo_personal_tool.presentation.window.restore_frame_tools import (
+    restore_doppler_for_current_frame,
+)
 
 
 def build_viewer_stack(w: Any, view_coordinator: Any) -> None:
@@ -30,12 +34,12 @@ def build_viewer_stack(w: Any, view_coordinator: Any) -> None:
     w._viewer.set_protocol_active_provider(w.protocol.is_active)
     w._viewer.set_label_picker_enabled(w._user_preferences.label_picker_enabled)
     w._viewer.set_scroll_debounce_ms(w._controller.playback_config.scroll_debounce_ms)
-    w._viewer.play_pause_requested.connect(w._on_main_play_pause_requested)
+    w._viewer.play_pause_requested.connect(lambda: w._comparison.on_main_play_pause_requested())
     w._viewer.frame_selected.connect(w._on_slider_frame_selected)
     w._viewer.scroll_frame_selected.connect(lambda index: w._controller.state_manager.set_frame(index, scroll=True))
     LoopCoordinator(w._viewer, w._controller, w._show_status, parent=w)
     w._viewer.contour_completed.connect(w._on_contour_completed)
-    w._viewer.contour_landmark_rejected.connect(w._on_contour_landmark_rejected)
+    w._viewer.contour_landmark_rejected.connect(lambda _code: w._show_status(tr("status.contour_landmark_rejected")))
     w._viewer.contours_changed.connect(w._controller.on_contours_changed)
     w._viewer.linear_measurements_changed.connect(w._controller.on_linear_measurements_changed)
     # Edits stored with emit=False still need an explicit presenter forward.
@@ -54,18 +58,18 @@ def build_viewer_stack(w: Any, view_coordinator: Any) -> None:
     w._viewer.doppler_markers_changed.connect(w._controller.on_doppler_markers_changed)
     w._viewer.doppler_calibration_changed.connect(w._controller.on_doppler_calibration_changed)
     w._viewer.doppler_frame_changing.connect(w._on_doppler_frame_changing)
-    w._viewer.doppler_frame_changed.connect(w._on_doppler_frame_changed)
+    w._viewer.doppler_frame_changed.connect(lambda frame_index: restore_doppler_for_current_frame(w))
     w._viewer.mmode_time_calibration_completed.connect(w._controller.on_mmode_time_calibration)
     w._viewer.mmode_calibration_changed.connect(w._controller.on_mmode_calibration_changed)
     w._viewer.results_overlay_position_changed.connect(w._on_results_overlay_position_changed)
-    w._viewer.results_overlay_parameter_clicked.connect(w._on_results_overlay_parameter_clicked)
+    w._viewer.results_overlay_parameter_clicked.connect(lambda param_id: w._open_reference_dialog(param_id=param_id))
     w._viewer.gold_export_requested.connect(w._on_gold_export_requested)
     w._viewer.mmode_column_ready.connect(w._on_mmode_column_ready)
     w._viewer.mmode_line_completed.connect(w._on_mmode_line_completed)
     w._viewer.vessel_accept_requested.connect(w._on_vessel_accept_requested)
     w._viewer.context_calibration_bmode_requested.connect(w._on_calibration_requested)
     w._viewer.context_doppler_calibration_requested.connect(w._on_doppler_calibration_requested)
-    w._viewer.context_properties_requested.connect(w._show_properties_tab)
+    w._viewer.context_properties_requested.connect(lambda: w._tool_panel.show_properties_tab())
     w._viewer.context_reset_requested.connect(w._on_reset_measurements_requested)
     w._start_page = StartPage(
         recent_store=w._recent_store,
@@ -94,12 +98,12 @@ def build_viewer_stack(w: Any, view_coordinator: Any) -> None:
     w._start_page.continue_requested.connect(w._continue_last_session)
     w._start_page.recent_folder_requested.connect(w._open_recent_folder)
     w._start_page.references_requested.connect(w._show_references)
-    w._start_page.documents_requested.connect(w._open_user_reference_document)
+    w._start_page.documents_requested.connect(lambda: w._open_reference_dialog(open_document=True))
     w._start_page.feedback_requested.connect(w._show_support_feedback)
     w._start_page.settings_requested.connect(w._show_user_preferences)
     w._start_page.help_requested.connect(w._show_help)
-    w._start_page.theme_changed.connect(w._on_welcome_theme_changed)
-    w._start_page.language_changed.connect(w._on_welcome_language_changed)
+    w._start_page.theme_changed.connect(lambda theme: w._apply_welcome_preference("theme_mode", theme))
+    w._start_page.language_changed.connect(lambda language: w._apply_welcome_preference("language", language))
     w._start_page.recent_study_requested.connect(w._on_start_page_recent_study)
     # Cached summaries of the stored records; filled by the persistence
     # worker (QH-1a). None means "not read yet", never "nothing stored".

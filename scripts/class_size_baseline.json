@@ -5,20 +5,20 @@
   "module_limit": 2000,
   "classes": {
     "presentation/main_window.py::MainWindow": {
-      "lines": 4251,
-      "methods": 417
+      "lines": 2974,
+      "methods": 354
     },
     "presentation/viewer_widget.py::ViewerWidget": {
-      "lines": 2255,
-      "methods": 388
+      "lines": 2125,
+      "methods": 359
     }
   },
   "modules": {
-    "presentation/main_window.py": 4528,
-    "presentation/viewer_widget.py": 2594
+    "presentation/main_window.py": 3246,
+    "presentation/viewer_widget.py": 2447
   },
   "fields": {
-    "presentation/main_window.py::MainWindow": 79,
+    "presentation/main_window.py::MainWindow": 75,
     "presentation/viewer_widget.py::ViewerWidget": 35
   }
 }

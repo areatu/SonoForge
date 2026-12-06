@@ -3,7 +3,7 @@
   "origin_issue": 476,
   "python_version": "3.11",
   "total_files": 69,
-  "total_errors": 682,
+  "total_errors": 664,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
       "no-untyped-def": 7,
@@ -40,14 +40,12 @@
       "arg-type": 3
     },
     "src/echo_personal_tool/presentation/main_window.py": {
-      "arg-type": 13,
-      "attr-defined": 10,
-      "call-overload": 1,
-      "misc": 1,
-      "no-untyped-call": 12,
-      "no-untyped-def": 21,
-      "type-var": 2,
-      "union-attr": 6
+      "arg-type": 7,
+      "attr-defined": 7,
+      "no-untyped-call": 11,
+      "no-untyped-def": 18,
+      "type-var": 1,
+      "union-attr": 5
     },
     "src/echo_personal_tool/presentation/measurement_storage_dialog.py": {
       "no-untyped-call": 11,
@@ -276,7 +274,7 @@
       "assignment": 1,
       "attr-defined": 1,
       "no-any-return": 2,
-      "no-untyped-def": 30
+      "no-untyped-def": 29
     },
     "src/echo_personal_tool/presentation/web_reference/web_reference_bridge.py": {
       "attr-defined": 2

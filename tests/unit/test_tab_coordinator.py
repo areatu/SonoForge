@@ -758,3 +758,34 @@ def test_mixed_patient_tab_never_displays_a_surname() -> None:
     window._user_preferences.anonymize_frames = False
     assert "Иванов" not in coordinator.caption(coordinator.tabs.active)
     assert "Петров" not in coordinator.caption(coordinator.tabs.active)
+
+
+def test_background_signals_connect_directly_and_do_not_retain_the_coordinator() -> None:
+    import gc
+    import weakref
+
+    from PySide6.QtCore import Signal
+
+    class Sender(QObject):
+        finished = Signal(object)
+        failed = Signal(str)
+
+    sender = Sender()
+    coordinator, _ = _coordinator()
+    coordinator.acquire_for_load(TAB_ORIGIN_FOLDER, "/data/A", "")
+    tab_id = coordinator.tabs.active_tab_id
+    sender.finished.connect(coordinator.finish_background_load)
+    sender.failed.connect(coordinator.fail_background_load)
+    studies = _studies("background")
+    sender.finished.emit(tuple(studies))
+    assert coordinator.tabs.get(tab_id).studies == studies
+    assert isinstance(coordinator.tabs.get(tab_id).studies, list)
+    coordinator.loading_tab_id = tab_id
+    coordinator.restoring_parked_tab = True
+    sender.failed.emit("a static failure code")
+    assert coordinator.loading_tab_id is None
+    assert coordinator.restoring_parked_tab is False
+    reference = weakref.ref(coordinator)
+    del coordinator
+    gc.collect()
+    assert reference() is None, "a long-lived controller signal must not retain a closed window's coordinator"

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QKeyEvent, QPen, QPixmap
 
 # Kept importable for the save-image test surface (patch.object(QMessageBox, ...)).
@@ -77,7 +77,6 @@ from echo_personal_tool.presentation.viewer.caliper_drag import (
     finish_caliper_node_drag,
     handle_caliper_drag_release,
     select_caliper,
-    update_results_overlay_for_caliper_drag,
 )
 from echo_personal_tool.presentation.viewer.caliper_pens import refresh_caliper_line_pens
 from echo_personal_tool.presentation.viewer.compare_activation import (
@@ -102,9 +101,6 @@ from echo_personal_tool.presentation.viewer.context import (
 from echo_personal_tool.presentation.viewer.contour_click import (
     handle_contour_click,
     handle_contour_mouse_click,
-    is_close_first_point_click,
-    is_duplicate_point,
-    is_repeat_click,
     undo_last_contour_point,
 )
 from echo_personal_tool.presentation.viewer.contour_drag_apply import apply_rbf_drag_step, finalize_contour_point_drag
@@ -147,14 +143,11 @@ from echo_personal_tool.presentation.viewer.contour_start import (
     start_atrial_area_length_contour,
     start_closed_contour,
     start_contour,
-    start_contour_drawing,
     start_generic_area_contour,
     start_generic_volume_contour,
     start_model_contour,
-    start_trace_contour,
 )
 from echo_personal_tool.presentation.viewer.contours import ContourStateAttribute, ViewerContours
-from echo_personal_tool.presentation.viewer.controller_providers import init_controller_providers
 from echo_personal_tool.presentation.viewer.crosshair import (
     clear_crosshair,
     crosshair_panel_bounds,
@@ -167,7 +160,6 @@ from echo_personal_tool.presentation.viewer.display import ViewerDisplay
 from echo_personal_tool.presentation.viewer.dispose import dispose_viewer_resources
 from echo_personal_tool.presentation.viewer.doppler_controller import (
     DopplerController,
-    DopplerViewerPort,
 )
 from echo_personal_tool.presentation.viewer.drag_overlay import (
     begin_contour_node_drag,
@@ -192,7 +184,6 @@ from echo_personal_tool.presentation.viewer.drag_session import (
     start_drag_session,
 )
 from echo_personal_tool.presentation.viewer.drawing_preview import (
-    preview_open_arc_points,
     update_active_contour_item,
     update_freehand_preview,
     update_planimeter_progress_label,
@@ -224,7 +215,6 @@ from echo_personal_tool.presentation.viewer.ghost_overlay import (
 from echo_personal_tool.presentation.viewer.graphics_items import (
     ContourViewBox,
     ResultsOverlayLabel,
-    _CaliperNodeItem,
     _ComparisonState,
     _ContourNodeItem,
     _LoupeKeyRelay,
@@ -255,19 +245,15 @@ from echo_personal_tool.presentation.viewer.label_apply import (
     apply_picked_label,
 )
 from echo_personal_tool.presentation.viewer.label_offer import (
-    map_image_point_to_viewer,
     on_doppler_trace_committed,
     open_for_caliper,
     open_for_contour,
-    resolve_label_picker_context,
     should_show_label_picker,
 )
 from echo_personal_tool.presentation.viewer.label_picker_owner import ViewerLabelPicker
 from echo_personal_tool.presentation.viewer.linear_caliper_graphics import (
     clear_linear_caliper_graphics,
     clear_persistent_linear_calipers,
-    create_linear_graphics_items,
-    ensure_linear_caliper_graphics,
     render_persistent_linear_calipers,
     update_caliper_label_graphics,
     update_linear_caliper_label_preview,
@@ -293,11 +279,9 @@ from echo_personal_tool.presentation.viewer.loupe_key_relay import (
     update_loupe_key_relay_focus,
 )
 from echo_personal_tool.presentation.viewer.magnifier_controller import MagnifierController
-from echo_personal_tool.presentation.viewer.measurement_state import initialize_measurement_state
 from echo_personal_tool.presentation.viewer.mmode_controller import (
     MModeCalibrationKind,
     MModeController,
-    MModeViewerPort,
 )
 from echo_personal_tool.presentation.viewer.overlay_controller import (
     ResultsOverlayController,
@@ -310,13 +294,12 @@ from echo_personal_tool.presentation.viewer.overlay_labels import (
 )
 from echo_personal_tool.presentation.viewer.phase_annotation import PhaseAnnotationController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool
-from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
 from echo_personal_tool.presentation.viewer.scene_mouse import handle_scene_mouse_moved
 from echo_personal_tool.presentation.viewer.simpson_lines import append_simpson_lines, update_simpson_lines
 from echo_personal_tool.presentation.viewer.state_sync import apply_viewer_state
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController, show_speckle_result
 from echo_personal_tool.presentation.viewer.tool_cancel import cancel_active_tool
-from echo_personal_tool.presentation.viewer.transport import ViewerTransport, build_cine_transport, relay_frame_selected
+from echo_personal_tool.presentation.viewer.transport import ViewerTransport, relay_frame_selected
 from echo_personal_tool.presentation.viewer.transport_state import set_transport_state
 from echo_personal_tool.presentation.viewer.user_preferences import (
     _results_overlay_style as _results_overlay_style,
@@ -564,15 +547,12 @@ class ViewerWidget(QWidget):
         build_viewer_contours_calipers(self)
         build_viewer_overlays_transport(self, loop_controls=loop_controls)
 
-    def _initialize_measurement_state(self) -> None:
-        initialize_measurement_state(self)
-
     def _on_scene_mouse_moved(self, scene_pos) -> None:
         handle_scene_mouse_moved(self, scene_pos)
 
     def showEvent(self, event) -> None:
         # Z must reach the loupe even when focus sits on the gallery or the tool panel.
-        self._install_loupe_key_relay()
+        install_loupe_key_relay(self)
         # Item 6 of the 2026-11-17 list: the very first Z press froze the app on
         # Windows 10 for seconds, because that keystroke paid for imports, the
         # SVG cursor and the first translucent widget of the process.  The
@@ -586,10 +566,6 @@ class ViewerWidget(QWidget):
         self._remove_loupe_key_relay()
         super().hideEvent(event)
 
-    def _install_loupe_key_relay(self) -> None:
-        """Relay Z from the focused control, never from QApplication."""
-        install_loupe_key_relay(self)
-
     def _update_loupe_key_relay_focus(self, _old: QWidget | None, focused: QWidget | None) -> None:
         """Re-attach the relay to the newly focused control."""
         update_loupe_key_relay_focus(self, _old, focused)
@@ -598,13 +574,10 @@ class ViewerWidget(QWidget):
         """Detach the relay from every target and free it (no deleteLater race)."""
         remove_loupe_key_relay(self)
 
-    def _loupe_key_from_app(self, watched, event) -> bool:  # type: ignore[no-untyped-def]  # mypy does not check this file (outside tool.mypy.files)
-        return self._keyboard_dispatcher.app_key_event(watched, event)
-
     def eventFilter(self, watched, event) -> bool:
         badge = getattr(self, "_view_badge", None)
         if badge is not None and watched is badge and event.type() in (QEvent.Type.Show, QEvent.Type.Resize):
-            self._position_view_badge()
+            position_view_badge(self)
             return False
         if not hasattr(self, "_graphics") or self._graphics is None:
             return super().eventFilter(watched, event)
@@ -767,10 +740,6 @@ class ViewerWidget(QWidget):
         self.doppler.reload_text()
         self._ste_sensitivity.reload_text()
 
-    def _build_cine_transport(self) -> None:
-        """Build the shared cine timeline through its transport owner."""
-        build_cine_transport(self)
-
     def _relay_frame_selected(self, value: int) -> None:
         """Keep the historical guard: programmatic state sync is silent."""
         relay_frame_selected(self, value)
@@ -886,13 +855,6 @@ class ViewerWidget(QWidget):
     def add_view_badge(self, badge: QWidget) -> None:
         """Mount the view-recognition badge over the image (issue 639)."""
         add_view_badge(self, badge)
-
-    def _position_view_badge(self) -> None:
-        """Keep the badge in the top-right corner of the image area."""
-        position_view_badge(self)
-
-    def _position_overlay_label(self) -> None:
-        self._position_overlay_labels()
 
     def _show_save_context_menu(self, ev: Any) -> None:
         self._export_controller.show_save_context_menu(ev)
@@ -1162,9 +1124,6 @@ class ViewerWidget(QWidget):
     def start_calibration_caliper(self) -> bool:
         return self._calibration_press_controller.start_caliper(self)
 
-    def _detect_calibration_ticks(self) -> list[float]:
-        return self._calibration_press_controller.detect_ticks(self)
-
     def current_instance_uid(self) -> str | None:
         if self._current_state is None or self._current_state.instance is None:
             return None
@@ -1208,9 +1167,6 @@ class ViewerWidget(QWidget):
     def _position_vessel_sensitivity_overlay(self) -> None:
         self._vessel_tools_controller.position_sensitivity_overlay()
 
-    def _on_vessel_preset_changed(self, preset: str) -> None:
-        self._vessel_tools_controller.on_preset_changed(preset)
-
     def average_vessel_cycles(self) -> bool:
         """Average PSV/EDV over up to 3 ECG cycles."""
         return self._vessel_tools_controller.average_cycles()
@@ -1246,10 +1202,6 @@ class ViewerWidget(QWidget):
         """Load ECG for the strip; shows it only when a usable waveform exists."""
         ecg_strip_loader.load_ecg_for_strip(self)
 
-    def _build_doppler_port(self) -> DopplerViewerPort:
-        """Late-bound access the Doppler controller needs (issue 420)."""
-        return build_doppler_port(self)
-
     def _arm_doppler_velocity_calibration(self, x: float, start_y: float | None) -> None:
         self._calibration_kind = "doppler_velocity"
         self._calibration_active = True
@@ -1260,10 +1212,6 @@ class ViewerWidget(QWidget):
         self._measurement_label.setText(text)
         if show:
             self._measurement_label.show()
-
-    def _build_mmode_port(self) -> MModeViewerPort:
-        """Late-bound access the M-mode controller needs (issue 479)."""
-        return build_mmode_port(self)
 
     def _arm_mmode_calibration(self, kind: MModeCalibrationKind, x: float | None) -> None:
         """Arm the generic calibration caliper for an M-mode step (x: depth caliper column)."""
@@ -1322,7 +1270,7 @@ class ViewerWidget(QWidget):
         self._caliper_sequence = []
         self._caliper_sequence_size = 0
         self._last_caliper_sequence_labels = ()
-        return self._begin_linear_caliper(label)
+        return begin_linear_caliper(self, label)
 
     def activate_linear_caliper(self) -> bool:
         """Start (or restart) click-click caliper for the next Dist label."""
@@ -1338,14 +1286,11 @@ class ViewerWidget(QWidget):
         self._caliper_sequence = list(labels[1:])
         self._caliper_sequence_size = len(labels)
         self._last_caliper_sequence_labels = tuple(labels)
-        return self._begin_linear_caliper(labels[0])
+        return begin_linear_caliper(self, labels[0])
 
     def last_caliper_sequence(self) -> tuple[str, ...]:
         """Labels of the last started caliper sequence (empty for a single one)."""
         return self._last_caliper_sequence_labels
-
-    def _begin_linear_caliper(self, label: str) -> bool:
-        return begin_linear_caliper(self, label)
 
     def cycle_caliper_label(self) -> None:
         cycle_caliper_label(self)
@@ -1368,16 +1313,6 @@ class ViewerWidget(QWidget):
     ) -> bool:
         """Start a manual draw: freehand trace when enabled, landmarks otherwise."""
         return start_contour(self, phase=phase, view=view, chamber=chamber, force_landmarks=force_landmarks)
-
-    def _start_trace_contour(
-        self,
-        *,
-        phase: str | None = None,
-        view: str = "A4C",
-        chamber: str = "LV",
-    ) -> bool:
-        """Freehand manual contour: line-only stroke, release pauses, Enter finishes."""
-        return start_trace_contour(self, phase=phase, view=view, chamber=chamber)
 
     def start_model_contour(
         self,
@@ -1404,17 +1339,6 @@ class ViewerWidget(QWidget):
     def start_generic_volume_contour(self) -> bool:
         """Closed polygon → Simpson volume (Объем1, Объем2, …)."""
         return start_generic_volume_contour(self)
-
-    def _start_contour_drawing(
-        self,
-        *,
-        mode_kind: Literal["manual", "model", "closed"],
-        pen: pg.QtGui.QPen,
-        phase: str | None = None,
-        view: str = "A4C",
-        chamber: str = "LV",
-    ) -> bool:
-        return start_contour_drawing(self, mode_kind=mode_kind, pen=pen, phase=phase, view=view, chamber=chamber)
 
     def set_contour_from_domain(self, contour: Contour) -> None:
         self.contour_state.upsert(self._tag_contour_instance(contour))
@@ -1675,9 +1599,6 @@ class ViewerWidget(QWidget):
         """The lines of the frame overlay, in the order they were added."""
         return self._frame_overlay_model.lines()
 
-    def _clear_frame_overlay(self) -> None:
-        self.clear_frame_overlay()
-
     def _refresh_frame_overlay(self) -> None:
         """Render the overlay model into the child label (one binding block)."""
         style, min_width = self._frame_overlay_model.style()
@@ -1691,7 +1612,7 @@ class ViewerWidget(QWidget):
         self._overlay_label.adjustSize()
         self._overlay_label.show()
         self._overlay_label.raise_()
-        self._position_overlay_label()
+        self._position_overlay_labels()
 
     def _clear_linear_caliper(self) -> None:
         clear_linear_caliper(self)
@@ -1796,19 +1717,6 @@ class ViewerWidget(QWidget):
         if pos is None:
             return None
         return float(pos.x()), float(pos.y())
-
-    def _is_repeat_click(
-        self,
-        screen_point: tuple[float, float] | None,
-        *,
-        qt_double: bool,
-    ) -> bool:
-        """True when this click lands on the previous one (a real double-click)."""
-        return is_repeat_click(self, screen_point, qt_double=qt_double)
-
-    def _is_close_first_point_click(self, screen_point: tuple[float, float] | None) -> bool:
-        """True when the click lands on the first polygon point (click-to-close)."""
-        return is_close_first_point_click(self, screen_point)
 
     def _set_contour_nodes_pickable(self, enabled: bool) -> None:
         buttons = Qt.MouseButton.LeftButton if enabled else Qt.MouseButton.NoButton
@@ -2124,9 +2032,6 @@ class ViewerWidget(QWidget):
     def _build_comparison_d_overlay(self) -> str:
         return build_comparison_d_overlay(self._comparison_state, self._length_display_unit)
 
-    def _refresh_lv_frame_overlay(self, *, extra_lines: tuple[str, ...] = ()) -> None:
-        self._refresh_frame_overlays(extra_lines=extra_lines)
-
     def _linear_measurement_key(self, measurement: LinearMeasurement) -> tuple[str, int]:
         return linear_measurement_key(measurement)
 
@@ -2141,14 +2046,6 @@ class ViewerWidget(QWidget):
     def _render_persistent_linear_calipers(self) -> None:
         render_persistent_linear_calipers(self)
 
-    def _create_linear_graphics_items(
-        self,
-        start: tuple[float, float],
-        end: tuple[float, float],
-        caliper_key: tuple[str, int],
-    ) -> tuple[pg.PlotDataItem, _CaliperNodeItem, _CaliperNodeItem]:
-        return create_linear_graphics_items(self, start, end, caliper_key)
-
     def _pixel_spacing(self) -> tuple[float, float] | None:
         spacing, _calibrated = self._effective_pixel_spacing()
         return spacing
@@ -2156,14 +2053,6 @@ class ViewerWidget(QWidget):
     def _handle_contour_mouse_click(self, ev) -> bool:
         """Qt-level dispatch: right-click undoes, left-click routes by stage."""
         return handle_contour_mouse_click(self, ev)
-
-    def _is_duplicate_point(
-        self,
-        view_point: tuple[float, float],
-        screen_point: tuple[float, float] | None,
-    ) -> bool:
-        """True when the click repeats the previous point (trembling hand)."""
-        return is_duplicate_point(self, view_point, screen_point)
 
     def _undo_last_contour_point(self) -> bool:
         """Remove the most recently placed point of the active contour."""
@@ -2186,14 +2075,6 @@ class ViewerWidget(QWidget):
         septal, lateral = self.contour_state.active_mitral_annulus
         self._active_ma_chord_item.setData([septal[0], lateral[0]], [septal[1], lateral[1]])
 
-    def _preview_open_arc_points(
-        self,
-        septal: tuple[float, float],
-        lateral: tuple[float, float],
-        apex: tuple[float, float],
-    ) -> list[tuple[float, float]]:
-        return preview_open_arc_points(self, septal, lateral, apex)
-
     def _update_active_contour_item(self) -> None:
         update_active_contour_item(self)
 
@@ -2204,17 +2085,11 @@ class ViewerWidget(QWidget):
     def _handle_calibration_mouse_press(self, ev) -> bool:
         return self._calibration_press_controller.handle_mouse_press(self, ev)
 
-    def _ensure_calibration_graphics(self) -> None:
-        self._calibration_press_controller.ensure_graphics(self)
-
     def _update_calibration_preview(self, start_y: float, end_y: float) -> None:
         self._calibration_press_controller.update_preview(self, start_y, end_y)
 
     def _update_mmode_time_preview(self, x_start: float, x_end: float, y: float) -> None:
         self._calibration_press_controller.update_mmode_time_preview(self, x_start, x_end, y)
-
-    def _prompt_calibration_distance(self, length_px: float) -> None:
-        self._calibration_press_controller.prompt_distance(self, length_px)
 
     def _handle_linear_caliper_mouse_press(self, ev) -> bool:
         return handle_linear_caliper_mouse_press(self, ev)
@@ -2262,9 +2137,6 @@ class ViewerWidget(QWidget):
     ) -> bool:
         """Closed polygon for an atrial area, then the length caliper prompt."""
         return start_atrial_area_length_contour(self, chamber=chamber, view=view, phase=phase)
-
-    def _ensure_linear_caliper_graphics(self) -> None:
-        ensure_linear_caliper_graphics(self)
 
     def _update_linear_caliper_preview(
         self,
@@ -2316,9 +2188,6 @@ class ViewerWidget(QWidget):
 
     # ── Label picker after free measurement (TP-4, spec §4.4) ──────
 
-    def _ensure_label_picker(self):
-        return self.label_picker_owner.picker()
-
     def label_picker(self):
         """Return (creating if needed) the viewer's :class:`LabelPicker` widget."""
         return self.label_picker_owner.picker()
@@ -2339,10 +2208,6 @@ class ViewerWidget(QWidget):
 
     def set_protocol_active_provider(self, provider: Callable[[], bool] | None) -> None:
         self._protocol_active_provider = provider
-
-    def _init_controller_providers(self) -> None:
-        """Reset the provider slots and construct the widget-scoped controllers."""
-        init_controller_providers(self)
 
     def set_last_segment_roi_provider(
         self,
@@ -2405,12 +2270,6 @@ class ViewerWidget(QWidget):
     def _should_show_label_picker(self) -> bool:
         return should_show_label_picker(self)
 
-    def _resolve_label_picker_context(self, *, doppler_measurement: bool = False) -> str:
-        return resolve_label_picker_context(self, doppler_measurement=doppler_measurement)
-
-    def _map_image_point_to_viewer(self, point: tuple[float, float]) -> QPoint:
-        return map_image_point_to_viewer(self, point)
-
     def _open_label_picker_for_contour(
         self,
         contour: Contour,
@@ -2427,10 +2286,7 @@ class ViewerWidget(QWidget):
         protocol and names the row in place.  The contour is the single source
         of the name, so the overlay and the report follow the same edit.
         """
-        return self._apply_contour_label(f"id:{measurement_id}", label)
-
-    def _apply_contour_label(self, reference: object, label: str) -> bool:
-        return apply_contour_label(self, reference, label)
+        return apply_contour_label(self, f"id:{measurement_id}", label)
 
     def _open_label_picker_for_caliper(
         self,
@@ -2483,9 +2339,6 @@ class ViewerWidget(QWidget):
 
     def _finish_caliper_node_drag(self, *, cancel: bool = False) -> None:
         finish_caliper_node_drag(self, cancel=cancel)
-
-    def _update_results_overlay_for_caliper_drag(self, measurement: LinearMeasurement) -> None:
-        update_results_overlay_for_caliper_drag(self, measurement)
 
     def _handle_caliper_drag_release(self, ev) -> bool:
         return handle_caliper_drag_release(self, ev)

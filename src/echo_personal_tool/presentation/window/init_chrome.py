@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from echo_personal_tool.presentation.system_bar import SystemBar
 from echo_personal_tool.presentation.tab_bar import EmptyTabPlaceholder, TabStrip
 from echo_personal_tool.presentation.thumbnail_gallery import ThumbnailGalleryWidget
+from echo_personal_tool.presentation.window.app_menu import build_app_menu
 from echo_personal_tool.presentation.window_chrome import WindowTitleBar
 
 
@@ -42,7 +43,7 @@ def build_window_chrome(w: Any) -> None:
     w._controller.decode_progress.connect(w._system_bar.show_decode_progress)
     w._controller.decode_finished.connect(w._system_bar.hide_decode_progress)
     w._title_bar = WindowTitleBar()
-    w._title_bar.set_app_menu(w._build_app_menu())
+    w._title_bar.set_app_menu(build_app_menu(w))
     w._title_bar.set_window_controls_visible(not w.is_native_window_frame())
     w._title_bar.minimize_requested.connect(w.showMinimized)
     w._title_bar.maximize_requested.connect(w._toggle_maximize)
@@ -53,8 +54,8 @@ def build_window_chrome(w: Any) -> None:
     w._title_bar.adopt_tab_strip(w._tab_strip)
     w._tab_strip.tab_selected.connect(w._on_tab_selected)
     w._tab_strip.tab_close_requested.connect(w._on_tab_close_requested)
-    w._tab_strip.tab_close_others_requested.connect(w._on_tab_close_others_requested)
-    w._tab_strip.tab_moved.connect(w._on_tab_moved)
+    w._tab_strip.tab_close_others_requested.connect(lambda keep_tab_id: w._tab_coordinator.close_others(keep_tab_id))
+    w._tab_strip.tab_moved.connect(lambda from_index, to_index: w._tab_coordinator.move_tab(from_index, to_index))
     w._sync_command_choices()
     w._root_layout.addWidget(w._title_bar)
     w._root_layout.addWidget(w._system_bar)

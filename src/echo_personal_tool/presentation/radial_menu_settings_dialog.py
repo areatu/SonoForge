@@ -438,7 +438,7 @@ def build_window_radial_controller(window: Any) -> Any:
     return RadialMenuController(
         sectors=window._radial_sector_labels,
         on_tool=window._on_radial_tool,
-        on_more=window._on_radial_more,
+        on_more=lambda: window._viewer._show_save_context_menu(None),
         on_configure=lambda: open_radial_menu_settings(window),
         parent=parent,
     )

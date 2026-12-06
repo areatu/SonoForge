@@ -21,6 +21,7 @@ from echo_personal_tool.presentation.viewer.doppler_controller import DopplerCon
 from echo_personal_tool.presentation.viewer.graphics_items import ContourViewBox
 from echo_personal_tool.presentation.viewer.mmode_controller import MModeController
 from echo_personal_tool.presentation.viewer.pixel_pool import PixelPool
+from echo_personal_tool.presentation.viewer.ports import build_doppler_port, build_mmode_port
 from echo_personal_tool.presentation.viewer.ste_overlay import SteOverlayController
 
 #: Caliper labels measured along the image vertical / the time axis.
@@ -55,7 +56,7 @@ def _build_graphics(v: Any) -> None:
 def _build_doppler(v: Any) -> None:
     # Spectral Doppler calibration, mode, auto-detect and overlay tools
     # (issue 420): owned by DopplerController; the widget re-emits its signals.
-    v.doppler = DopplerController(v._build_doppler_port(), eager_overlay=True, parent=v)
+    v.doppler = DopplerController(build_doppler_port(v), eager_overlay=True, parent=v)
     v.doppler.markers_changed.connect(v.doppler_markers_changed)
     v.doppler.calibration_changed.connect(v.doppler_calibration_changed)
     v.doppler.spectral_calibration_completed.connect(v.spectral_calibration_completed)
@@ -79,7 +80,7 @@ def _build_strain_and_vessel_overlays(v: Any) -> None:
     v._ste_sensitivity = SteSensitivityOverlay(v)
     v._ste_sensitivity.smoothness_changed.connect(v._on_ste_smoothness_changed)
     v._vessel_sensitivity = VesselSensitivityOverlay(v)
-    v._vessel_sensitivity.preset_changed.connect(v._on_vessel_preset_changed)
+    v._vessel_sensitivity.preset_changed.connect(lambda preset: v._vessel_tools_controller.on_preset_changed(preset))
     v._vessel_direction = None
     v._vessel_site_label = ""
     v._vessel_current_preset = "normal"
@@ -88,7 +89,7 @@ def _build_strain_and_vessel_overlays(v: Any) -> None:
 def _build_mmode(v: Any) -> None:
     # M-mode calibration, scan line and frame calipers (issue 479): the
     # controller owns that state; the widget re-emits its signals.
-    v.mmode = MModeController(v._build_mmode_port(), parent=v)
+    v.mmode = MModeController(build_mmode_port(v), parent=v)
     v.mmode.calibration_changed.connect(v.mmode_calibration_changed)
     v.mmode.time_calibration_completed.connect(v.mmode_time_calibration_completed)
     v.mmode.line_completed.connect(v.mmode_line_completed)
