@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).parents[2]
 PRESENTATION = ROOT / "src" / "echo_personal_tool" / "presentation"
-REMOVED = json.loads((ROOT / "tests/architecture/removed_shell_proxies.json").read_text())
+REMOVED = json.loads((ROOT / "tests/architecture/removed_shell_proxies.json").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize(
@@ -26,7 +26,7 @@ def test_deleted_proxy_names_have_no_definitions_or_internal_calls(class_name, f
     paths = [PRESENTATION / filename, *sorted((PRESENTATION / package).glob("*.py"))]
     found = []
     for path in paths:
-        tree = ast.parse(path.read_text())
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             name = None
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -42,6 +42,6 @@ def test_deleted_proxy_names_have_no_definitions_or_internal_calls(class_name, f
 
 
 def test_deleted_widget_proxies_are_outside_the_reviewed_contract():
-    contract = json.loads((ROOT / "tests/architecture/viewer_contract_allowlist.json").read_text())
+    contract = json.loads((ROOT / "tests/architecture/viewer_contract_allowlist.json").read_text(encoding="utf-8"))
     protected = set(contract["facade"]) | set(contract["promoted"]) | set(contract["other_objects"])
     assert not (set(REMOVED["ViewerWidget"]) & protected)
