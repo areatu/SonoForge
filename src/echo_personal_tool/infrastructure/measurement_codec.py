@@ -387,16 +387,130 @@ def _validate_bsa_basis(basis: BsaBasis | None) -> None:
             raise MeasurementStorageError("invalid")
 
 
-def _validate_simpson_basis(basis: object) -> None:
-    return
+# ── validation of a decoded study ───────────────────────────────────────────
+#
+# ``validate_data`` is a thin dispatcher over :data:`_DATA_VALIDATORS`: each
+# rule family is one small function, and the families run in a fixed order.
+# The first failing rule decides the error code (``invalid``, ``source``,
+# ``limit`` or ``unaccepted``), so the order of the table is part of the
+# storage contract — a new family goes where it belongs, not at the end.
+# Every rule is written as the condition that *rejects* the document.
+
+#: The ``sources`` map of a document: SOP Instance UID → fingerprint/frames/spacing.
+_Sources = dict[str, Any]
+#: One rule family of a stored study; raises :class:`MeasurementStorageError`.
+_DataValidator = Callable[[StudyMeasurementData, _Sources], None]
+
+#: Body metrics: value field, source field and the widest physiological value.
+_ANTHROPOMETRY: tuple[tuple[str, str, int], ...] = (
+    ("height_cm", "height_source", 300),
+    ("weight_kg", "weight_source", 700),
+)
+_ANTHROPOMETRY_SOURCES = ("unset", "dicom", "manual", "cleared")
+#: Sources that mean «no value»: a value is present exactly when the source is not one of them.
+_ANTHROPOMETRY_EMPTY_SOURCES = ("cleared", "unset")
+_DOPPLER_MODES = ("", "CW", "PW", "TDI")
+_FRESHNESS_STATES = ("fresh", "stale", "unverified", "unavailable")
+_QC_STATES = ("valid", "review", "invalid", "unverified")
+#: Every ``*_by_instance[_frame]`` collection; a ``_frame`` one is keyed by (UID, frame).
+#: Sorted, so the first reported error does not depend on string hashing.
+_INSTANCE_FIELDS: tuple[str, ...] = tuple(sorted(name for name in FIELDS if "by_instance" in name))
+_CALIBRATION_FIELDS = (
+    "doppler_calibration_by_instance",
+    "doppler_calibration_by_instance_frame",
+    "mmode_calibration_by_instance",
+)
+_DOPPLER_FIELDS = ("doppler_by_instance", "doppler_by_instance_frame")
+_PRIMARY_FIELDS = ("contours", "linear_measurements", "vessel_measurements")
 
 
-def _validate_doppler_basis(basis: object) -> None:
-    return
+def _reject(condition: bool, code: str = "invalid") -> None:
+    """Raise the safe storage error ``code`` when ``condition`` holds."""
+    if condition:
+        raise MeasurementStorageError(code)
 
 
-def _validate_derived_snapshot(snapshot: object) -> None:
-    return
+def _reject_text(value: str, limit: int, *, required: bool = False) -> None:
+    """A string longer than ``limit`` (or empty, when ``required``) is invalid."""
+    _reject((required and not value) or len(value) > limit)
+
+
+def _reject_count(items: tuple[Any, ...], limit: int) -> None:
+    """More than ``limit`` items is a ``limit`` error, not corruption."""
+    _reject(len(items) > limit, "limit")
+
+
+def _reject_unknown_source(sources: _Sources, uid: str, frame: int | None = None) -> None:
+    """The UID must be a source of the document and the frame (when given) one of its frames."""
+    _reject(uid not in sources, "source")
+    count = sources[uid]["frames"]
+    if frame is not None:
+        _reject(type(frame) is not int or not 0 <= frame < count, "source")
+
+
+def _validate_imt(data: StudyMeasurementData, sources: _Sources) -> None:
+    try:
+        validate_imt_storage(data.imt_measurements, sources)
+    except ImtRefusal as exc:
+        raise MeasurementStorageError("invalid") from exc
+
+
+def _validate_anthropometry(data: StudyMeasurementData, sources: _Sources) -> None:
+    """Height and weight: a known source, a physiological value, a value exactly when the source has one."""
+    for value_field, source_field, limit in _ANTHROPOMETRY:
+        value = getattr(data, value_field)
+        source = getattr(data, source_field)
+        _reject(source not in _ANTHROPOMETRY_SOURCES)
+        _reject(value is not None and not 0 < value <= limit)
+        _reject((source in _ANTHROPOMETRY_EMPTY_SOURCES) != (value is None))
+
+
+def _validate_bsa(data: StudyMeasurementData, sources: _Sources) -> None:
+    """The manual BSA input and the basis of the stored results."""
+    _reject(data.manual_bsa_m2 is not None and not 0 < data.manual_bsa_m2 <= MAX_MANUAL_BSA_M2)
+    _validate_bsa_basis(data.bsa_basis)
+
+
+def _validate_primary_sources(data: StudyMeasurementData, sources: _Sources) -> None:
+    """Contours, calipers and vessels name a known source and frame; a multi-frame clip needs the frame."""
+    for field in _PRIMARY_FIELDS:
+        for item in getattr(data, field):
+            _reject_unknown_source(sources, item.sop_instance_uid, item.frame_index)
+            _reject(item.frame_index is None and sources[item.sop_instance_uid]["frames"] > 1, "source")
+            _reject(isinstance(item, Contour) and item.review_pending, "unaccepted")
+
+
+def _validate_instance_entries(data: StudyMeasurementData, sources: _Sources) -> None:
+    """Per-instance collections reference known sources/frames, each key at most once."""
+    for name in _INSTANCE_FIELDS:
+        seen: set[tuple[str, int | None]] = set()
+        for entry in getattr(data, name):
+            frame = entry[1] if name.endswith("_frame") else None
+            _reject_unknown_source(sources, entry[0], frame)
+            key = (entry[0], frame)
+            _reject(key in seen)
+            seen.add(key)
+
+
+def _validate_calibration_state(calibration: DopplerCalibrationState | MmodeCalibrationState) -> None:
+    _reject(calibration.roi.width <= 0 or calibration.roi.height <= 0)
+    if isinstance(calibration, DopplerCalibrationState):
+        _reject(
+            calibration.velocity_sign not in (-1, 1)
+            or calibration.time_span_ms < 0
+            or calibration.velocity_span_cm_s < 0
+            or calibration.velocity_per_pixel_cm_s == 0
+        )
+        return
+    for value in (calibration.vertical_mm_per_pixel, calibration.horizontal_ms_per_pixel):
+        _reject(value is not None and value <= 0)
+
+
+def _validate_calibration_states(data: StudyMeasurementData, sources: _Sources) -> None:
+    """Doppler and M-mode calibrations have a non-empty ROI and usable scales."""
+    for field in _CALIBRATION_FIELDS:
+        for entry in getattr(data, field):
+            _validate_calibration_state(entry[-1])
 
 
 def _validate_contour(item: Contour) -> None:
@@ -410,221 +524,198 @@ def _validate_contour(item: Contour) -> None:
         raise MeasurementStorageError("invalid")
 
 
-def validate_data(data: StudyMeasurementData, sources: dict) -> None:
-    try:
-        validate_imt_storage(data.imt_measurements, sources)
-    except ImtRefusal as exc:
-        raise MeasurementStorageError("invalid") from exc
-    for name, limit in (("height", 300), ("weight", 700)):
-        value = getattr(data, "height_cm" if name == "height" else "weight_kg")
-        source = getattr(data, name + "_source")
-        if source not in ("unset", "dicom", "manual", "cleared"):
-            raise MeasurementStorageError("invalid")
-        if value is not None and not 0 < value <= limit:
-            raise MeasurementStorageError("invalid")
-        if (source in ("cleared", "unset")) != (value is None):
-            raise MeasurementStorageError("invalid")
-
-    # the manual BSA input and the basis of the stored results.
-    if data.manual_bsa_m2 is not None and not 0 < data.manual_bsa_m2 <= MAX_MANUAL_BSA_M2:
-        raise MeasurementStorageError("invalid")
-    _validate_bsa_basis(data.bsa_basis)
-    # per-family recorded bases (optional, validated below)
-    _validate_simpson_basis(getattr(data, "simpson_basis", None))
-    _validate_doppler_basis(getattr(data, "doppler_basis", None))
-    _validate_derived_snapshot(getattr(data, "derived_snapshot", None))
-
-    def check(uid: str, frame: int | None = None) -> None:
-        if uid not in sources:
-            raise MeasurementStorageError("source")
-        count = sources[uid]["frames"]
-        if frame is None:
-            return
-        if type(frame) is not int or not 0 <= frame < count:
-            raise MeasurementStorageError("source")
-
-    for field in ("contours", "linear_measurements", "vessel_measurements"):
-        for item in getattr(data, field):
-            check(item.sop_instance_uid, item.frame_index)
-            if item.frame_index is None and sources[item.sop_instance_uid]["frames"] > 1:
-                raise MeasurementStorageError("source")
-            if isinstance(item, Contour) and item.review_pending:
-                raise MeasurementStorageError("unaccepted")
-    for name in FIELDS:
-        if "by_instance" in name:
-            seen = set()
-            for entry in getattr(data, name):
-                frame = entry[1] if name.endswith("_frame") else None
-                check(entry[0], frame)
-                key = (entry[0], frame)
-                if key in seen:
-                    raise MeasurementStorageError("invalid")
-                seen.add(key)
-    for field in (
-        "doppler_calibration_by_instance",
-        "doppler_calibration_by_instance_frame",
-        "mmode_calibration_by_instance",
-    ):
-        for entry in getattr(data, field):
-            calibration = entry[-1]
-            if calibration.roi.width <= 0 or calibration.roi.height <= 0:
-                raise MeasurementStorageError("invalid")
-            if isinstance(calibration, DopplerCalibrationState):
-                if (
-                    calibration.velocity_sign not in (-1, 1)
-                    or calibration.time_span_ms < 0
-                    or calibration.velocity_span_cm_s < 0
-                    or calibration.velocity_per_pixel_cm_s == 0
-                ):
-                    raise MeasurementStorageError("invalid")
-            else:
-                for value in (calibration.vertical_mm_per_pixel, calibration.horizontal_ms_per_pixel):
-                    if value is not None and value <= 0:
-                        raise MeasurementStorageError("invalid")
+def _validate_contours(data: StudyMeasurementData, sources: _Sources) -> None:
     for item in data.contours:
         _validate_contour(item)
+
+
+def _validate_linear_measurements(data: StudyMeasurementData, sources: _Sources) -> None:
     for item in data.linear_measurements:
-        if len(item.label) > 256 or item.pixel_length < 0 or type(item.submillimeter) is not bool:
-            raise MeasurementStorageError("invalid")
-        if item.doppler_mode not in ("", "CW", "PW", "TDI"):
-            raise MeasurementStorageError("invalid")
-    seen_ids: set[tuple[str, str]] = set()
-    per_label: dict[str, int] = {}
+        _reject(len(item.label) > 256 or item.pixel_length < 0 or type(item.submillimeter) is not bool)
+        _reject(item.doppler_mode not in _DOPPLER_MODES)
 
-    def check_repeats(label: str, measurement_id: str, mode: str = "", accepted: object = True) -> None:
-        if len(label) > 256 or len(measurement_id) > 256:
-            raise MeasurementStorageError("invalid")
-        if mode not in ("", "CW", "PW", "TDI") or type(accepted) is not bool:
-            raise MeasurementStorageError("invalid")
-        # An empty id keeps the historical identity: at most one marker per
-        # label may omit it, so old documents stay unambiguous.
+
+class _RepeatLedger:
+    """Repeat rules of one marker list (the peaks, intervals or traces of one DTO).
+
+    An empty id keeps the historical identity: at most one marker per label
+    may omit it, so old documents stay unambiguous.  A label holds at most
+    :data:`MAX_REPEATS_PER_PARAMETER` repeats.
+    """
+
+    def __init__(self) -> None:
+        self._seen: set[tuple[str, str]] = set()
+        self._per_label: dict[str, int] = {}
+
+    def add(self, label: str, measurement_id: str, mode: str = "", accepted: object = True) -> None:
+        _reject(len(label) > 256 or len(measurement_id) > 256)
+        _reject(mode not in _DOPPLER_MODES or type(accepted) is not bool)
         key = (label, measurement_id)
-        if key in seen_ids:
-            raise MeasurementStorageError("invalid")
-        seen_ids.add(key)
-        count = per_label.get(label, 0) + 1
-        if count > MAX_REPEATS_PER_PARAMETER:
-            raise MeasurementStorageError("limit")
-        per_label[label] = count
+        _reject(key in self._seen)
+        self._seen.add(key)
+        count = self._per_label.get(label, 0) + 1
+        _reject(count > MAX_REPEATS_PER_PARAMETER, "limit")
+        self._per_label[label] = count
 
-    for field in ("doppler_by_instance", "doppler_by_instance_frame"):
+
+def _validate_doppler_repeats(data: StudyMeasurementData, sources: _Sources) -> None:
+    """Every peak/interval/trace list of every Doppler DTO obeys the repeat rules on its own."""
+    for field in _DOPPLER_FIELDS:
         for entry in getattr(data, field):
             dto = entry[-1]
-            for values in (dto.peaks, dto.intervals, dto.traces):
-                seen_ids.clear()
-                per_label.clear()
-                for item in values:
+            for markers in (dto.peaks, dto.intervals, dto.traces):
+                ledger = _RepeatLedger()
+                for item in markers:
                     # Intervals carry no acquisition mode (ms need no units).
-                    check_repeats(item.label, item.measurement_id, getattr(item, "mode", ""), item.accepted)
+                    ledger.add(item.label, item.measurement_id, getattr(item, "mode", ""), item.accepted)
+
+
+def _validate_simpson_areas(data: StudyMeasurementData, sources: _Sources) -> None:
     for uid, _, frame, area in data.simpson_area_by_frame:
-        check(uid, frame)
-        if area < 0:  # noqa: E701 - keep validate_data inside its line ratchet
-            raise MeasurementStorageError("invalid")
+        _reject_unknown_source(sources, uid, frame)
+        _reject(area < 0)
+
+
+def _validate_manual_spacing(data: StudyMeasurementData, sources: _Sources) -> None:
     for _, spacing in data.manual_spacing_by_instance:
-        if any(v <= 0 for v in spacing):
-            raise MeasurementStorageError("invalid")
+        _reject(any(v <= 0 for v in spacing))
+
+
+def _validate_mmode_time(data: StudyMeasurementData, sources: _Sources) -> None:
     for _, value in data.mmode_time_by_instance:
-        if value <= 0:
-            raise MeasurementStorageError("invalid")
-    # validate measurement_id / revision for primary measurements
+        _reject(value <= 0)
+
+
+def _validate_primary_identity(data: StudyMeasurementData, sources: _Sources) -> None:
+    """The measurement id and revision of every primary measurement."""
     primaries: tuple[Contour | LinearMeasurement | VesselMeasurement, ...] = (
         *data.contours,
         *data.linear_measurements,
         *data.vessel_measurements,
     )
     for primary in primaries:
-        if len(primary.measurement_id) > 256:
-            raise MeasurementStorageError("invalid")
-        if type(primary.revision) is not int or primary.revision < 0:
-            raise MeasurementStorageError("invalid")
-    # an explicit disk allowlist for primary manual calculator values.
-    # The registry chooses the canonical unit; this snapshot deliberately stores
-    # no localized widget string, display cache, SOP UID or frame for them.
+        _reject(len(primary.measurement_id) > 256)
+        _reject(type(primary.revision) is not int or primary.revision < 0)
+
+
+def _manual_value_out_of_range(manual: ManualCalculatorInput) -> bool:
+    """The input id is unknown to the calculator registry, or the value is outside its editor range."""
     from echo_personal_tool.domain.calculators.registry import input_spec
 
-    seen_manual_inputs: set[str] = set()
-    if len(data.manual_calculator_inputs) > 64:
-        raise MeasurementStorageError("limit")
-    for manual in data.manual_calculator_inputs:
-        if not manual.input_id or len(manual.input_id) > 64 or manual.input_id in seen_manual_inputs:
-            raise MeasurementStorageError("invalid")
-        seen_manual_inputs.add(manual.input_id)
-        if manual.origin != MANUAL_CALCULATOR_ORIGIN:
-            raise MeasurementStorageError("invalid")
-        if type(manual.revision) is not int or not 1 <= manual.revision <= 1_000_000_000:
-            raise MeasurementStorageError("invalid")
-        spec = input_spec(manual.input_id)
-        if (
-            spec is None
-            or type(manual.value) not in (int, float)
-            or not math.isfinite(manual.value)
-            or not spec.editor_range[0] <= manual.value <= spec.editor_range[1]
-        ):
-            raise MeasurementStorageError("invalid")
+    spec = input_spec(manual.input_id)
+    return (
+        spec is None
+        or type(manual.value) not in (int, float)
+        or not math.isfinite(manual.value)
+        or not spec.editor_range[0] <= manual.value <= spec.editor_range[1]
+    )
 
-    # validate result_provenance
-    seen_result_ids: set[str] = set()
+
+def _validate_manual_calculator_inputs(data: StudyMeasurementData, sources: _Sources) -> None:
+    """An explicit disk allowlist for primary manual calculator values.
+
+    The registry chooses the canonical unit; this snapshot deliberately stores
+    no localized widget string, display cache, SOP UID or frame for them.
+    """
+    _reject_count(data.manual_calculator_inputs, 64)
+    seen: set[str] = set()
+    for manual in data.manual_calculator_inputs:
+        _reject(not manual.input_id or len(manual.input_id) > 64 or manual.input_id in seen)
+        seen.add(manual.input_id)
+        _reject(manual.origin != MANUAL_CALCULATOR_ORIGIN)
+        _reject(type(manual.revision) is not int or not 1 <= manual.revision <= 1_000_000_000)
+        _reject(_manual_value_out_of_range(manual))
+
+
+def _validate_method_identity(method: MethodIdentity) -> None:
+    _reject_text(method.method_id, 256, required=True)
+    _reject(method.semantics_version < 0 or method.semantics_version > 100)
+    for text in (method.algorithm_version, method.config_digest, method.model_id, method.model_hash):
+        _reject_text(text, 256)
+
+
+def _validate_input_reference(ref: InputReference) -> None:
+    _reject_text(ref.measurement_id, 256, required=True)
+    _reject(type(ref.revision) is not int or ref.revision < 0)
+    _reject_text(ref.kind, 64)
+    _reject_text(ref.label, 256)
+
+
+def _validate_calibration_ref(cal: CalibrationRef) -> None:
+    _reject_text(cal.kind, 64)
+    _reject_text(cal.version or "", 64)
+
+
+def _validate_result_qc(qc: ResultQC) -> None:
+    _reject(qc.status not in _QC_STATES)
+    _reject_count(qc.reasons, 16)
+    for reason in qc.reasons:
+        _reject_text(reason, 256)
+    _reject_text(qc.fallback, 256)
+
+
+def _validate_source_identity(source: SourceIdentity) -> None:
+    _reject_text(source.study_uid, 256, required=True)
+    _reject_text(source.sop_instance_uid, 256)
+    _reject_text(source.series_uid, 256)
+    _reject(source.frame_index is not None and (type(source.frame_index) is not int or source.frame_index < 0))
+
+
+def _validate_one_provenance(prov: ResultProvenance) -> None:
+    """Bounds of one result's provenance record, field by field."""
+    _validate_method_identity(prov.method)
+    _reject(prov.freshness not in _FRESHNESS_STATES)
+    _reject_count(prov.freshness_reasons, 16)
+    for reason in prov.freshness_reasons:
+        _reject_text(reason, 64)
+    _reject_count(prov.inputs, 1000)
+    for ref in prov.inputs:
+        _validate_input_reference(ref)
+    _reject_count(prov.calibration, 32)
+    for cal in prov.calibration:
+        _validate_calibration_ref(cal)
+    _reject_text(prov.units, 64)
+    _reject_text(prov.definition, 1024)
+    _reject_text(prov.family, 64)
+    _validate_result_qc(prov.qc)
+    if prov.source is not None:
+        _validate_source_identity(prov.source)
+
+
+def _validate_result_provenances(data: StudyMeasurementData, sources: _Sources) -> None:
+    """Each derived result has a unique, bounded id and a bounded provenance record."""
+    seen: set[str] = set()
     for prov in data.result_provenance:
-        if not prov.result_id or len(prov.result_id) > 256:
-            raise MeasurementStorageError("invalid")
-        if prov.result_id in seen_result_ids:
-            raise MeasurementStorageError("invalid")
-        seen_result_ids.add(prov.result_id)
-        if not prov.method.method_id or len(prov.method.method_id) > 256:
-            raise MeasurementStorageError("invalid")
-        if prov.method.semantics_version < 0 or prov.method.semantics_version > 100:
-            raise MeasurementStorageError("invalid")
-        if len(prov.method.algorithm_version) > 256 or len(prov.method.config_digest) > 256:
-            raise MeasurementStorageError("invalid")
-        if len(prov.method.model_id) > 256 or len(prov.method.model_hash) > 256:
-            raise MeasurementStorageError("invalid")
-        if prov.freshness not in ("fresh", "stale", "unverified", "unavailable"):
-            raise MeasurementStorageError("invalid")
-        if len(prov.freshness_reasons) > 16:
-            raise MeasurementStorageError("limit")
-        for reason in prov.freshness_reasons:
-            if len(reason) > 64:
-                raise MeasurementStorageError("invalid")
-        if len(prov.inputs) > 1000:
-            raise MeasurementStorageError("limit")
-        for ref in prov.inputs:
-            if not ref.measurement_id or len(ref.measurement_id) > 256:
-                raise MeasurementStorageError("invalid")
-            if type(ref.revision) is not int or ref.revision < 0:
-                raise MeasurementStorageError("invalid")
-            if len(ref.kind) > 64 or len(ref.label) > 256:
-                raise MeasurementStorageError("invalid")
-        if len(prov.calibration) > 32:
-            raise MeasurementStorageError("limit")
-        for cal in prov.calibration:
-            if len(cal.kind) > 64:
-                raise MeasurementStorageError("invalid")
-            if cal.version and len(cal.version) > 64:
-                raise MeasurementStorageError("invalid")
-        if len(prov.units) > 64 or len(prov.definition) > 1024:
-            raise MeasurementStorageError("invalid")
-        if len(prov.family) > 64:
-            raise MeasurementStorageError("invalid")
-        # QC
-        if prov.qc.status not in ("valid", "review", "invalid", "unverified"):
-            raise MeasurementStorageError("invalid")
-        if len(prov.qc.reasons) > 16:
-            raise MeasurementStorageError("limit")
-        for r in prov.qc.reasons:
-            if len(r) > 256:
-                raise MeasurementStorageError("invalid")
-        if len(prov.qc.fallback) > 256:
-            raise MeasurementStorageError("invalid")
-        # Source
-        if prov.source is not None:
-            if not prov.source.study_uid or len(prov.source.study_uid) > 256:
-                raise MeasurementStorageError("invalid")
-            if len(prov.source.sop_instance_uid) > 256 or len(prov.source.series_uid) > 256:
-                raise MeasurementStorageError("invalid")
-            if prov.source.frame_index is not None and (
-                type(prov.source.frame_index) is not int or prov.source.frame_index < 0
-            ):
-                raise MeasurementStorageError("invalid")
+        _reject_text(prov.result_id, 256, required=True)
+        _reject(prov.result_id in seen)
+        seen.add(prov.result_id)
+        _validate_one_provenance(prov)
+
+
+#: Every rule family of a stored study, in the order they run (see above).
+_DATA_VALIDATORS: tuple[_DataValidator, ...] = (
+    _validate_imt,
+    _validate_anthropometry,
+    _validate_bsa,
+    _validate_primary_sources,
+    _validate_instance_entries,
+    _validate_calibration_states,
+    _validate_contours,
+    _validate_linear_measurements,
+    _validate_doppler_repeats,
+    _validate_simpson_areas,
+    _validate_manual_spacing,
+    _validate_mmode_time,
+    _validate_primary_identity,
+    _validate_manual_calculator_inputs,
+    _validate_result_provenances,
+)
+
+
+def validate_data(data: StudyMeasurementData, sources: dict) -> None:
+    """Check a decoded study against its ``sources``; the first violated rule raises its safe error code."""
+    for validator in _DATA_VALIDATORS:
+        validator(data, sources)
 
 
 def dumps(record: dict) -> bytes:
