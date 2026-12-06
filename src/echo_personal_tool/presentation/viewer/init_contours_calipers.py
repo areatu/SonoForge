@@ -17,8 +17,14 @@ from PySide6.QtCore import Qt
 from echo_personal_tool.presentation import dark_theme
 from echo_personal_tool.presentation.viewer.armed_next import ArmedNextChain
 from echo_personal_tool.presentation.viewer.contours import ViewerContours
+from echo_personal_tool.presentation.viewer.controller_providers import (
+    init_controller_providers,
+)
 from echo_personal_tool.presentation.viewer.frame_overlay import FrameOverlayModel
 from echo_personal_tool.presentation.viewer.label_picker_owner import ViewerLabelPicker
+from echo_personal_tool.presentation.viewer.measurement_state import (
+    initialize_measurement_state,
+)
 from echo_personal_tool.presentation.viewer.zoom import ViewerZoom
 
 #: Default magnetic-snap tuning until the user preferences are applied.
@@ -33,7 +39,7 @@ def build_viewer_contours_calipers(v: Any) -> None:
     _build_contour_pens(v)
     v._frame_overlay_model = FrameOverlayModel()
     v._pending_viewer_state = None
-    v._initialize_measurement_state()
+    initialize_measurement_state(v)
     # A4: the naming popup and the caliper-label cycle live in their own
     # owner; the viewer keeps only the clinical apply path.
     v.label_picker_owner = ViewerLabelPicker(
@@ -42,7 +48,7 @@ def build_viewer_contours_calipers(v: Any) -> None:
         can_cycle_label=lambda: not v._caliper_repeat_mode,
         cardiac_provider=v._header_cardiac_context,
     )
-    v._init_controller_providers()
+    init_controller_providers(v)
     #: The second half of a paired tool armed for the *next click* (the chain
     #: resolves on the click: scrolling cancels a running tool, ТЗ 2026-10-23
     #: п. 2) and the ``(frame, clip)`` it was armed on — item 13: a click on the

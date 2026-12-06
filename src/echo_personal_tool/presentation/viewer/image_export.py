@@ -23,6 +23,7 @@ from PySide6.QtGui import QCursor, QPainter, QPixmap
 from PySide6.QtWidgets import QMenu, QMessageBox, QWidget
 
 from echo_personal_tool.application.localization import tr
+from echo_personal_tool.presentation.icon_loader import load_action_icon
 from echo_personal_tool.presentation.viewer.dicom_window_menu import add_dicom_window_actions
 
 _JPEG_SUFFIXES = frozenset({".jpg", ".jpeg", ".jpe", ".jfif"})
@@ -51,7 +52,6 @@ class ExportController:
 
     def show_save_context_menu(self, ev: Any) -> None:
         v = self._viewer
-        from echo_personal_tool.presentation.system_bar import _load_icon
 
         menu = QMenu(v)
         menu.addAction(tr("viewer.context_save_as"), v._save_viewer_image)
@@ -59,19 +59,19 @@ class ExportController:
         add_dicom_window_actions(menu, v.display)
         menu.addSeparator()
         menu.addAction(
-            _load_icon("tune"),
+            load_action_icon("tune"),
             tr("system_bar.calibration_bmode"),
             v.context_calibration_bmode_requested.emit,
         )
         menu.addAction(
-            _load_icon("show_chart"),
+            load_action_icon("show_chart"),
             tr("system_bar.calibration_doppler"),
             v.context_doppler_calibration_requested.emit,
         )
         menu.addAction(tr("tool_panel.properties"), v.context_properties_requested.emit)
         menu.addSeparator()
         menu.addAction(
-            _load_icon("refresh"),
+            load_action_icon("refresh"),
             tr("system_bar.reset"),
             v.context_reset_requested.emit,
         )

@@ -21,7 +21,7 @@ roadmap row N-08 (new code must not grow ``main_window.py``).
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import AbstractContextManager
 from typing import Protocol
 
@@ -676,13 +676,16 @@ class TabCoordinator:
         self.refresh_strip()
         return loading_id
 
-    def finish_background_load(self, studies: list[StudyMetadata]) -> None:
+    def finish_background_load(self, studies: Iterable[StudyMetadata]) -> None:
         """A download finished after the user switched to another tab (D-29).
 
         The studies belong to the tab that started the download — the one
         still carrying the loading mark — and never touch the surface the
         user is looking at. Once the mark is gone the tab is switchable.
         """
+        # This is also the controller signal receiver; normalize its payload
+        # here instead of retaining a shell-capturing lambda in the controller.
+        studies = list(studies)
         window = self._window
         loading_id = self.loading_tab_id
         self.loading_tab_id = None
@@ -698,7 +701,7 @@ class TabCoordinator:
         self.refresh_strip()
         self.update_main_stack()
 
-    def fail_background_load(self) -> None:
+    def fail_background_load(self, _message: str = "") -> None:
         """A background download failed: drop the «loading» mark, keep the view."""
         self.loading_tab_id = None
         self.restoring_parked_tab = False

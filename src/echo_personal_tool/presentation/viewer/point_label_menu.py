@@ -32,6 +32,10 @@ from echo_personal_tool.domain.models.linear_measurement import LinearMeasuremen
 from echo_personal_tool.domain.services.nomenclature import is_renamable_caliper_label
 from echo_personal_tool.domain.translation import tr
 from echo_personal_tool.presentation.viewer.contours import ViewerContours
+from echo_personal_tool.presentation.viewer.label_context import (
+    map_image_point_to_viewer,
+    resolve_label_picker_context,
+)
 from echo_personal_tool.presentation.viewer.label_picker_owner import ViewerLabelPicker
 
 #: Screen radius of the point-menu hit: the nearest caliper end / contour node
@@ -71,14 +75,10 @@ class PointNamingHost(Protocol):
 
     def _current_frame_index(self) -> int | None: ...
 
-    def _map_image_point_to_viewer(self, point: tuple[float, float]) -> QPoint: ...
-
     def _graphics_content_geometry(self) -> QRect: ...
 
     @property
     def _length_display_unit(self) -> str: ...
-
-    def _resolve_label_picker_context(self, *, doppler_measurement: bool = False) -> str: ...
 
     def _open_label_picker_for_contour(
         self,
@@ -110,7 +110,7 @@ def find_point(
             best = (distance, payload, point)
 
     def screen_distance(image_point: tuple[float, float]) -> float:
-        viewer_point = host._map_image_point_to_viewer(image_point)
+        viewer_point = map_image_point_to_viewer(host, image_point)
         dx: float = float(viewer_point.x() - local.x())
         dy: float = float(viewer_point.y() - local.y())
         return math.hypot(dx, dy)
@@ -167,7 +167,7 @@ def offer_at_image_point(host: PointNamingHost, image_point: tuple[float, float]
     so the grab radius is exact whatever the view transform and the window
     position are.
     """
-    viewer_point = host._map_image_point_to_viewer(image_point)
+    viewer_point = map_image_point_to_viewer(host, image_point)
     return offer_point(host, QPointF(host.mapToGlobal(viewer_point)))
 
 
@@ -184,11 +184,11 @@ def offer_caliper(
     if point is None:
         # A caliper without a placed end point has nothing to anchor a popup to.
         return
-    anchor = host._map_image_point_to_viewer(point)
+    anchor = map_image_point_to_viewer(host, point)
     host.label_picker_owner.offer(
         target=("caliper", key),
         value_text=caliper_value_text(host, measurement),
-        context=host._resolve_label_picker_context(doppler_measurement=measurement.doppler),
+        context=resolve_label_picker_context(host, doppler_measurement=measurement.doppler),
         anchor=anchor,
         bounds=host._graphics_content_geometry(),
         allow_free_text=allow_free_text,

@@ -194,3 +194,16 @@ def test_constructor_pdf_exporter_writes_valid_pdf(qapp: object, tmp_path: Path)
     export_to_pdf(model, target)
     assert target.is_file()
     assert target.read_bytes().startswith(b"%PDF")
+
+
+def test_committed_strict_modules_do_not_import_baselined_presentation_debt() -> None:
+    """A clean entry point is not a strict slice if a new import reaches known debt."""
+    pres_root = _REPO_ROOT / "src" / "echo_personal_tool" / "presentation"
+    all_pres = ratchet.presentation_files(pres_root)
+    baseline, problems = ratchet.load_baseline(
+        _REPO_ROOT / "scripts" / "mypy_presentation_baseline.json", set(all_pres)
+    )
+    assert problems == []
+    clean = ratchet.transitively_clean_files(pres_root, set(baseline["files"]))
+    strict = ratchet.strict_presentation_files(_REPO_ROOT / "pyproject.toml", all_pres)
+    assert strict <= clean, f"strict modules importing known presentation debt: {sorted(strict - clean)}"

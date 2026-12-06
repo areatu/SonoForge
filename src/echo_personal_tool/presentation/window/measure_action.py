@@ -29,6 +29,13 @@ from echo_personal_tool.presentation.mode_caliper_actions import (
     start_mode_caliper,
     start_mode_caliper_hint,
 )
+from echo_personal_tool.presentation.window.chamber_contour import (
+    on_lav_bi,
+    start_chamber_contour,
+)
+from echo_personal_tool.presentation.window.mmode_surface import (
+    start_mmode_frame_sequence_or_calibrate,
+)
 
 
 def _run_dialog_action(window: Any, opener: Callable[[Any], None]) -> None:
@@ -81,8 +88,17 @@ def on_measure_action(
         MeasurementAction.LA_DIAMETER: w._on_la_diameter,
         MeasurementAction.LAV_4C: w._on_lav_4c,
         MeasurementAction.LAV_4C_AUTO: w._on_lav_4c_auto,
-        MeasurementAction.LAV_4C_AI_PLUS: w._on_lav_4c_ai_plus,
-        MeasurementAction.LAV_BI: w._on_lav_bi,
+        MeasurementAction.LAV_4C_AI_PLUS: lambda: start_chamber_contour(
+            w,
+            "LA",
+            "ES",
+            "A4C",
+            model=False,
+            force_landmarks=True,
+            overlay=tr("status.lav4c_ai_plus_overlay"),
+            status=tr("status.lav4c_ai_plus_status"),
+        ),
+        MeasurementAction.LAV_BI: lambda: on_lav_bi(w),
         MeasurementAction.RA_DIAMETER: w._on_ra_diameter,
         MeasurementAction.RA_AREA: w._on_ra_area,
         MeasurementAction.RAV_VOLUME: w._on_rav_volume,
@@ -103,11 +119,13 @@ def on_measure_action(
         MeasurementAction.MMODE: w._toggle_mmode,
         MeasurementAction.MMODE_CALIPER: w._on_mmode_caliper_requested,
         MeasurementAction.MMODE_TIME_HR: w._on_mmode_time_hr_from_menu,
-        MeasurementAction.TEICHHOLZ_ED: w._on_teichholz_ed_from_menu,
-        MeasurementAction.TEICHHOLZ_ES: w._on_teichholz_es_from_menu,
-        MeasurementAction.AREA_COMPARE: w._on_area_compare_requested,
+        MeasurementAction.TEICHHOLZ_ED: lambda: start_mmode_frame_sequence_or_calibrate(
+            w, ("IVSd", "LVEDD", "LVPWd"), ed=True
+        ),
+        MeasurementAction.TEICHHOLZ_ES: lambda: start_mmode_frame_sequence_or_calibrate(w, ("LVESD",), ed=False),
+        MeasurementAction.AREA_COMPARE: lambda: w._viewer.start_area_compare(kind="area"),
         MeasurementAction.AR_JET_DIAMETER_COMPARE: (lambda: w._on_diameter_compare_requested("ar_jet_diameter")),
-        MeasurementAction.AR_JET_AREA_COMPARE: lambda: w._on_area_compare_requested("ar_jet_area"),
+        MeasurementAction.AR_JET_AREA_COMPARE: lambda: w._viewer.start_area_compare(kind="ar_jet_area"),
         MeasurementAction.HEART_RATE: w._on_heart_rate_requested,
     }
     if action == MeasurementAction.CALIPER:

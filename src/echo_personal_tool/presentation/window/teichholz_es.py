@@ -13,6 +13,9 @@ from typing import Any
 
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.domain.measurement_catalog import format_measurement as _fmt
+from echo_personal_tool.presentation.window.mmode_surface import (
+    start_mmode_frame_sequence_or_calibrate,
+)
 
 
 def on_teichholz_es_complete(w: Any, measurement) -> None:
@@ -85,5 +88,5 @@ def handle_mmode_lv_sequence_completed(w: Any, highlight_es_action: Any) -> bool
     if measure is not None and hasattr(measure, "highlight_action"):
         measure.highlight_action(highlight_es_action)
     if not w._viewer.is_protocol_active():
-        w._start_mmode_frame_sequence_or_calibrate(("LVESD",), ed=False)
+        start_mmode_frame_sequence_or_calibrate(w, ("LVESD",), ed=False)
     return True

@@ -17,6 +17,7 @@ from echo_personal_tool.application.localization import tr
 from echo_personal_tool.presentation.coordinators.user_session_coordinator import (
     bind_main_window_user_session,
 )
+from echo_personal_tool.presentation.window.wire_ui import wire_ui
 
 _TOOL_PANEL_WIDTH = 280
 
@@ -38,7 +39,7 @@ def finish_window_init(w: Any) -> None:
     w._wire_wl_persistence()
     w._apply_user_preferences(w._user_preferences)
     w._controller.state_manager.state_changed.connect(w._on_state_changed)
-    w._wire_ui()
+    wire_ui(w)
     w._viewer.installEventFilter(w)
     for _ef in (w._viewer._graphics, w._viewer._view):
         _ef.installEventFilter(w)
@@ -74,5 +75,5 @@ def finish_window_init(w: Any) -> None:
     w._rebuild_layout()
     bind_main_window_user_session(w, w)
     w._tab_coordinator.open_empty_tab()
-    w._refresh_tab_strip()
+    w._tab_coordinator.refresh_strip()
     w._update_main_stack()

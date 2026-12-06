@@ -28,6 +28,7 @@
 
 ## Unreleased
 
+- `refactor(arch)`: шаг 5, первый срез — 45 методов MainWindow вынесены в leaf-модули, удалены 92 приватных прокси MainWindow / ViewerWidget; patch-точки и ViewerContract сохранены, size/mypy baseline снижены. ([полностью](changelog.d/019-refactor-shell-delegate-floor.md))
 - `refactor(arch)`: #97919 — AppController < 1500/2000 строк и выпущен из size-базы (швы 146–150): 24 метода → `controller/*` листья, worker-классы разрешаются в момент вызова, monkeypatch-швы сохранены. ([полностью](changelog.d/018-refactor-arch-97919.md))
 - `fix(prefs)`: окно настроек снимает ButtonFeedback-оверлеи при любом закрытии, редактор бланка — bound-слоты вместо лямбд; teardown GUI-теста без SIGSEGV воркера. ([полностью](changelog.d/017-fix-prefs-dialog-teardown.md))
 

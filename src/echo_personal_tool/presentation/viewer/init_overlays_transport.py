@@ -30,6 +30,7 @@ from echo_personal_tool.presentation.viewer.overlay_controller import (
     TagsOverlayController,
 )
 from echo_personal_tool.presentation.viewer.overlay_styles import DEFAULT_OVERLAY_STYLE, hint_bar_style
+from echo_personal_tool.presentation.viewer.transport import build_cine_transport
 from echo_personal_tool.presentation.viewer.user_preferences import _results_overlay_style
 
 #: Height (px) of the tool-hint strip drawn in the viewport letterbox.
@@ -59,7 +60,7 @@ def build_viewer_overlays_transport(v: Any, *, loop_controls: bool) -> None:
     # The whole transport lives in one widget so the focus view (UI-6) can
     # hide it and show its floating cine plate instead — without touching
     # the timeline, the frame cache or any playback state.
-    v._build_cine_transport()
+    build_cine_transport(v)
     _assemble_layout(v)
     _install_graphics_filters(v)
 

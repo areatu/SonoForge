@@ -649,7 +649,7 @@ class _LoupeKeyRelay(QObject):
             self._viewer = None
             return False
         try:
-            return bool(viewer._loupe_key_from_app(watched, event))
+            return bool(viewer._keyboard_dispatcher.app_key_event(watched, event))
         except RuntimeError:
             self._viewer = None
             return False

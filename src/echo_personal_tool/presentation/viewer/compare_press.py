@@ -44,10 +44,10 @@ from echo_personal_tool.presentation.viewer.compare_recalc import (
 from echo_personal_tool.presentation.viewer.compare_tools import (
     AREA_HINTS,
     DIAMETER_HINTS,
+    _ComparisonState,
     compare_labels,
     percent_d,
 )
-from echo_personal_tool.presentation.viewer.graphics_items import _ComparisonState
 
 # ── overlay texts (pure builders over the comparison state) ──────────
 

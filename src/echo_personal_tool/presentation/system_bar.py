@@ -42,6 +42,8 @@ from PySide6.QtWidgets import (
 )
 
 from echo_personal_tool.keyboard_shortcuts import append_shortcut_hint, shortcut_label
+from echo_personal_tool.presentation.icon_loader import ACTION_ICON_EDGE as DEFAULT_ACTION_ICON_EDGE
+from echo_personal_tool.presentation.icon_loader import ACTION_ICON_GAP as DEFAULT_ACTION_ICON_GAP
 from echo_personal_tool.presentation.ui_animations import HoverButtonMixin
 from echo_personal_tool.presentation.ui_metrics import line_height, text_width
 from echo_personal_tool.presentation.window_chrome.caption_drag import CaptionDragMixin
@@ -57,13 +59,13 @@ PATIENT_LINE_HEIGHT_PX = 42
 #: icon size of a QPushButton comes from the style (16 px on Fusion, a different
 #: value on the Windows style), which is why the same row looked spaced
 #: differently on Windows and Linux.
-ACTION_ICON_EDGE = 16
+ACTION_ICON_EDGE = DEFAULT_ACTION_ICON_EDGE
 #: Gap between that glyph and its caption.  Qt draws a button icon a fixed 4 px
 #: from the text and offers no stylesheet knob for it, so the icon box carries
 #: the gap itself (see :func:`presentation.icon_loader.load_svg_icon`): the
 #: caption sits 4 px of the style plus 4 px of the box away from the glyph, as in
 #: the design, instead of the label starting on top of the pictogram.
-ACTION_ICON_GAP = 4
+ACTION_ICON_GAP = DEFAULT_ACTION_ICON_GAP
 #: Vertical room kept around the controls of the row when the font is large.
 _PATIENT_LINE_PADDING_PX = 16
 
