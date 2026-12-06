@@ -29,6 +29,10 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 #: Edge the glyphs are rasterised at; ``QIcon`` scales it down to ``iconSize``.
 ICON_RENDER_EDGE = 48
 
+#: Shared metrics for captioned action icons (system bar and viewer menus).
+ACTION_ICON_EDGE = 16
+ACTION_ICON_GAP = 4
+
 _ICON_DIR = Path(__file__).resolve().parent.parent / "resources" / "icons"
 
 
@@ -55,6 +59,15 @@ def svg_source(name: str, color: str | None = None) -> str | None:
     if color:
         text = text.replace("currentColor", color)
     return text
+
+
+def load_action_icon(name: str) -> QIcon:
+    """Render a captioned action glyph without depending on a shell widget.
+
+    The extra icon-box width keeps the caption clear of the glyph, using
+    the same metrics as the system-bar buttons.
+    """
+    return load_svg_icon(name, gap_ratio=ACTION_ICON_GAP / ACTION_ICON_EDGE)
 
 
 def load_svg_icon(

@@ -184,3 +184,21 @@ def test_the_widget_style_is_pinned_to_fusion():
         pass
 
     assert widget_style.apply_widget_style(_MissingApp(), create=lambda _name: None) is None
+
+
+def test_viewer_action_icons_preserve_the_system_bar_caption_gap(monkeypatch):
+    from echo_personal_tool.presentation import icon_loader
+    from echo_personal_tool.presentation.system_bar import ACTION_ICON_EDGE, ACTION_ICON_GAP
+
+    calls = []
+    sentinel = object()
+
+    def record(name, *, gap_ratio):
+        calls.append((name, gap_ratio))
+        return sentinel
+
+    monkeypatch.setattr(icon_loader, "load_svg_icon", record)
+    for name in ("tune", "show_chart", "refresh"):
+        assert icon_loader.load_action_icon(name) is sentinel
+    assert calls == [(name, ACTION_ICON_GAP / ACTION_ICON_EDGE) for name in ("tune", "show_chart", "refresh")]
+    assert ACTION_ICON_GAP / ACTION_ICON_EDGE == 0.25
