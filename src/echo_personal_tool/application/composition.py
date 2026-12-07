@@ -474,10 +474,15 @@ def _resolve_measurements_at_rest_cipher(
     if not capabilities.measurement_storage:
         return None
     enabled = bool(getattr(prefs, "measurements_at_rest_encrypted", False))
-    if not enabled and not _store_holds_envelopes(root):
+    holds_envelopes = _store_holds_envelopes(root)
+    if not enabled and not holds_envelopes:
         return None
     try:
-        cipher = load_or_create_cipher(root)
+        # Never generate a replacement vault key over an existing encrypted
+        # store.  A missing OS-keychain entry/device vault is a recoverability
+        # failure, not a fresh-install path; creating a new key would make the
+        # original records look like damaged files forever.
+        cipher = load_or_create_cipher(root, allow_create=not holds_envelopes)
     except MeasurementStorageError as exc:
         log_boundary_failure(logger, "measurements.vault", exc, code=exc.code, level=logging.WARNING)
         return None
