@@ -219,8 +219,8 @@ def _read_vault_key_file(path: Path) -> dict[str, Any]:
     return document
 
 
-def _portable_cipher(root: Path) -> MeasurementsCipher:
-    """Unwrap (or create) the record key wrapped under the device secret."""
+def _portable_cipher(root: Path, *, allow_create: bool) -> MeasurementsCipher:
+    """Unwrap (or, for a new store, create) the device-wrapped record key."""
     from echo_personal_tool.infrastructure.server_settings import portable_device_secret_for_wrapping
 
     secret = portable_device_secret_for_wrapping()
@@ -243,6 +243,11 @@ def _portable_cipher(root: Path) -> MeasurementsCipher:
         if document.get("key_id") != key_id_for(raw):
             raise MeasurementStorageError("key_unavailable")
         return MeasurementsCipher(raw)
+    if not allow_create:
+        # Existing encrypted records without their vault key are not a fresh
+        # store.  Refuse to mint a new key: doing so would permanently replace
+        # a recoverable key source with an unrelated one.
+        raise MeasurementStorageError("key_unavailable")
     key = os.urandom(_KEY_BYTES)
     cipher = MeasurementsCipher(key)
     nonce = os.urandom(_NONCE_BYTES)
@@ -280,8 +285,8 @@ def _keyring_errors() -> tuple[type[BaseException], ...]:
     return (KeyringError, RuntimeError, OSError, ValueError, TypeError, AttributeError)
 
 
-def _keyring_cipher() -> MeasurementsCipher:
-    """Load (or generate) the record key from the OS keychain."""
+def _keyring_cipher(*, allow_create: bool) -> MeasurementsCipher:
+    """Load (or, for a new store, generate) the OS-keychain record key."""
     try:
         import keyring
     except ImportError as exc:  # pragma: no cover - keyring is a hard dependency
@@ -296,6 +301,10 @@ def _keyring_cipher() -> MeasurementsCipher:
         except ValueError as exc:
             raise MeasurementStorageError("key_unavailable") from exc
         return MeasurementsCipher(key)
+    if not allow_create:
+        # Do not replace a missing key for an existing encrypted store with a
+        # newly generated key that can never decrypt its old records.
+        raise MeasurementStorageError("key_unavailable")
     key = os.urandom(_KEY_BYTES)
     try:
         keyring.set_password(KEY_SERVICE, KEY_USERNAME, key.hex())
@@ -304,17 +313,24 @@ def _keyring_cipher() -> MeasurementsCipher:
     return MeasurementsCipher(key)
 
 
-def load_or_create_cipher(root: Path, *, portable: bool | None = None) -> MeasurementsCipher:
+def load_or_create_cipher(
+    root: Path,
+    *,
+    portable: bool | None = None,
+    allow_create: bool = True,
+) -> MeasurementsCipher:
     """Resolve the at-rest cipher for *root* according to the active profile.
 
     ``portable`` overrides profile detection (tests); ``None`` follows
-    ``profile.portable_enabled()``.  Never falls back to plaintext: any key
-    problem raises ``MeasurementStorageError`` with a stable code.
+    ``profile.portable_enabled()``.  ``allow_create=False`` is used when the
+    caller has already found encrypted records: a missing key must stay a
+    recoverability error, never become a newly generated incompatible key.
+    Never falls back to plaintext: any key problem raises a stable code.
     """
     if portable is None:
         from echo_personal_tool.infrastructure.profile import portable_enabled
 
         portable = portable_enabled()
     if portable:
-        return _portable_cipher(root)
-    return _keyring_cipher()
+        return _portable_cipher(root, allow_create=allow_create)
+    return _keyring_cipher(allow_create=allow_create)
