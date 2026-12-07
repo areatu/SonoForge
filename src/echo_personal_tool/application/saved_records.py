@@ -79,6 +79,20 @@ STATUSES = (STATUS_READABLE, STATUS_CORRUPT, STATUS_UNSUPPORTED, STATUS_UNAVAILA
 #: (corrupt), so the declared value is read back on this error path only.
 _VERSION_CODE = "version"
 
+#: An encrypted envelope was found, but this process cannot authenticate/decrypt
+#: it.  It is not honest to call that payload corrupt: without the right vault
+#: key the bytes have not been read at all.  Keep these rows visible as
+#: unavailable so retry/key recovery never turns into an overwrite.
+_ENCRYPTED_UNAVAILABLE_CODES = frozenset(
+    {
+        "encrypted_unavailable",
+        "key_unavailable",
+        "vault_locked",
+        "key_mismatch",
+        "decryption_failed",
+    }
+)
+
 #: Measurement families shown as counts, in display order.
 _KINDS = (
     ("contour", "contours"),
@@ -279,7 +293,15 @@ def _read_one(path: Path, *, repository: MeasurementRepository | None = None) ->
             size = path.stat().st_size
         except OSError:
             size = 0
-        status = STATUS_UNAVAILABLE if exc.code == "encrypted_unavailable" else STATUS_CORRUPT
+        if exc.code == "unsupported_envelope":
+            status = STATUS_UNSUPPORTED
+        elif exc.code in _ENCRYPTED_UNAVAILABLE_CODES:
+            # A wrong/missing vault key and an authenticated-decryption failure
+            # are both key/readability failures at this boundary.  The envelope
+            # is still protected from writes; do not accuse it of corruption.
+            status = STATUS_UNAVAILABLE
+        else:
+            status = STATUS_CORRUPT
         return SavedRecordSummary(key=key, size_bytes=size, status=status, error=code)
     except OSError as exc:
         # A per-record failure stays a per-record row; it is still logged (allowlisted

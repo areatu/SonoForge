@@ -160,6 +160,7 @@ _CODES = frozenset(
         "unsafe_path",
         "blocked",
         "permission",
+        "corrupt",
         "corrupt_store",
         "corrupt_tail",
         "short_write",
@@ -174,6 +175,15 @@ _CODES = frozenset(
         "move_destination",
         "all_sources_failed",
         "no_adapters",
+        "scan",
+        "load",
+        "encrypted_unavailable",
+        "key_unavailable",
+        "key_mismatch",
+        "decryption_failed",
+        "encryption_failed",
+        "unsupported_envelope",
+        "vault_locked",
         "unexpected",
     }
 )
@@ -241,7 +251,9 @@ def safe_failure_code(code: object, *, fallback: str = "unexpected") -> str:
     status or log line as arbitrary text, where it can carry a path, UID or
     payload fragment.
     """
-    return code if type(code) is str and code in _CODES else fallback
+    if type(code) is str and code in _CODES:
+        return code
+    return fallback if type(fallback) is str and fallback in _CODES else "unexpected"
 
 
 def safe_error_category(error: BaseException | object) -> str:
