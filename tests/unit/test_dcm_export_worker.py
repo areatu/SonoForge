@@ -13,6 +13,7 @@ from echo_personal_tool.application.workers.dcm_export_worker import (
     DCM_EXPORT_FAILURE_CODE,
     DcmRangeExportWorker,
 )
+from echo_personal_tool.presentation.anonymization_filter import frame_masker
 from tests.fixtures.generate_synthetic_dicom import write_synthetic_multiframe_dicom
 
 
@@ -146,3 +147,26 @@ class TestDcmRangeExportWorker:
         assert "operation=dcm.export code=unexpected" in caplog.text
         assert "PHI_PATIENT_SECRET_483" not in caplog.text
         assert all(record.exc_info is None for record in caplog.records)
+
+
+def test_anonymized_range_removes_identifiers_and_remaps_uid(tmp_path: Path) -> None:
+    src = write_synthetic_multiframe_dicom(tmp_path / "source.dcm", frame_count=3, rows=24, cols=32)
+    ds = pydicom.dcmread(src)
+    ds.PatientName = "Sensitive^Patient"
+    ds.PatientID = "sensitive-id"
+    ds.StudyDate = "20200101"
+    old_uid = ds.SOPInstanceUID
+    ds.save_as(src, enforce_file_format=True)
+    dest = tmp_path / "out.dcm"
+    worker = DcmRangeExportWorker(src, dest, frame_range=(1, 2), anonymize=True, mask=frame_masker(src))
+    failed = []
+    worker.signals.failed.connect(failed.append)
+    worker.run()
+    assert not failed
+    out = pydicom.dcmread(dest)
+    assert "Sensitive" not in str(out.get("PatientName", ""))
+    assert "sensitive-id" not in str(out.get("PatientID", ""))
+    assert not out.get("StudyDate")
+    assert out.SOPInstanceUID != old_uid
+    assert out.file_meta.MediaStorageSOPInstanceUID == out.SOPInstanceUID
+    assert int(out.NumberOfFrames) == 2

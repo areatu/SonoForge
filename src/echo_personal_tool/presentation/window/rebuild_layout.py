@@ -106,6 +106,7 @@ def rebuild_layout(w: Any) -> None:
                 w._content_splitter.setChildrenCollapsible(True)
                 w._content_splitter.blockSignals(True)
                 w._content_splitter.addWidget(column)
+                column.show()
                 w._content_splitter.addWidget(w._tool_panel)
                 w._content_splitter.setStretchFactor(0, 1)
                 w._content_splitter.setStretchFactor(1, 0)

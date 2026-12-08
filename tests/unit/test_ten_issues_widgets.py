@@ -336,7 +336,7 @@ def test_issue_5_styled_file_dialog_recents_bar_layout_and_localization(qtbot) -
         # Standard QFileDialog labels & buttons localized in Russian:
         assert dlg.labelText(QFileDialog.DialogLabel.LookIn) == "Папка:"
         assert dlg.labelText(QFileDialog.DialogLabel.FileName) == "Имя папки:"
-        assert dlg.labelText(QFileDialog.DialogLabel.Accept) == "Открыть"
+        assert dlg.labelText(QFileDialog.DialogLabel.Accept) == "Выбрать"
         assert dlg.labelText(QFileDialog.DialogLabel.Reject) == "Отмена"
     finally:
         set_language(prev_lang)
