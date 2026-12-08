@@ -24,10 +24,16 @@ def request_dicom_export(
     frame_range = ask_frame_range(instance)
     if frame_range is False:
         return
+    anonymize = True
+    if isinstance(frame_range, tuple) and len(frame_range) == 2 and isinstance(frame_range[1], bool):
+        frame_range, anonymize = frame_range
     from echo_personal_tool.presentation.styled_dialogs import styled_save_file
 
     dest, _ = styled_save_file(
-        parent, tr("dialog.export_dcm_range.title"), instance.path.stem + ".dcm", "DICOM (*.dcm)"
+        parent,
+        tr("dialog.export_dcm_range.title"),
+        ("anonymous.dcm" if anonymize else instance.path.stem + ".dcm"),
+        "DICOM (*.dcm)",
     )
     if not dest:
         return
@@ -35,7 +41,7 @@ def request_dicom_export(
 
     show_status(tr("status.dcm_exporting"))
     worker = DcmRangeExportWorker(
-        source_path=instance.path, dest_path=Path(dest), frame_range=frame_range, parent=parent
+        source_path=instance.path, dest_path=Path(dest), frame_range=frame_range, anonymize=anonymize, parent=parent
     )
     worker.signals.progress.connect(
         lambda current, total: show_status(tr("status.dcm_export_progress", current=current, total=total)),

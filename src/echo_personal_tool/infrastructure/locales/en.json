@@ -1,4 +1,8 @@
 {
+  "export_range.anonymize": "De-identify patient data",
+  "export_range.anonymize_hint": "When selected, identifiers are removed and the known header area is masked. Inspect the image: identifying data may remain elsewhere.",
+  "preferences.research_banner": "⚠️ Show warning on report sheet",
+  "preferences.research_banner_hint": "Hiding the warning does not change the research-only purpose of this software.",
   "welcome.recent_folders": "Recent folders",
   "welcome.subtitle": "Open a folder or load a study from the server",
   "welcome.all_folders": "Show all folders",

@@ -32,6 +32,10 @@ def on_export_mp4_requested(w: Any, instance: object) -> None:
     frame_range = w._ask_frame_range(instance)
     if frame_range is False:
         return
+    # Also accept legacy range-only callers.
+    anonymize = True
+    if isinstance(frame_range, tuple) and len(frame_range) == 2 and isinstance(frame_range[1], bool):
+        frame_range, anonymize = frame_range
     from echo_personal_tool.presentation.styled_dialogs import styled_save_file
 
     dest, _ = styled_save_file(
@@ -45,7 +49,7 @@ def on_export_mp4_requested(w: Any, instance: object) -> None:
     # The mask resolves the profile from the exported file's own header, not
     # from whatever the viewer happens to show, so exporting a clip from the
     # gallery anonymizes it like the preview of that clip does.
-    mask = frame_masker(instance.path, enabled=w._viewer.phi_masking_enabled)
+    mask = frame_masker(instance.path, enabled=anonymize)
     if instance.media_format == "mp4" and mask is None and frame_range is None:
         import shutil as _shutil
 

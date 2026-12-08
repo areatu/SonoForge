@@ -183,6 +183,7 @@ _SECTION_FIELDS: dict[str, tuple[str, ...]] = {
         "measurements_at_rest_encrypted",
     ),
     "settings_section_report": (
+        "report_research_watermark",
         "show_dicom_tag_inspector",
         "interesting_dicom_tags",
         "confirm_reset",
@@ -1361,6 +1362,9 @@ class UserPreferencesDialog(QDialog):
         self._interesting_tags.setToolTip(tr("preferences.tags_tooltip"))
         self._confirm_reset = QCheckBox()
         self._confirm_reset.setChecked(current.confirm_reset)
+        self._research_banner = QCheckBox()
+        self._research_banner.setChecked(current.report_research_watermark)
+        self._research_banner.setToolTip(tr("preferences.research_banner_hint"))
         self._pdf_font_spin = QSpinBox()
         self._pdf_font_spin.setRange(MIN_PDF_FONT_SIZE, MAX_PDF_FONT_SIZE)
         self._pdf_font_spin.setSuffix(" pt")
@@ -1385,6 +1389,7 @@ class UserPreferencesDialog(QDialog):
         report_form.addRow(tr("preferences.inspector_tags"), self._show_dicom_inspector)
         report_form.addRow(tr("preferences.tags_overlay"), self._interesting_tags)
         report_form.addRow(tr("preferences.confirm_reset"), self._confirm_reset)
+        report_form.addRow(tr("preferences.research_banner"), self._research_banner)
         report_form.addRow(tr("preferences.pdf_font"), self._pdf_font_spin)
         report_form.addRow(tr("preferences.report_institution"), self._report_institution)
         report_form.addRow(tr("preferences.report_equipment"), self._report_equipment)
@@ -1762,6 +1767,7 @@ class UserPreferencesDialog(QDialog):
             interesting_dicom_tags=self._interesting_tags.text().strip(),
             confirm_reset=self._confirm_reset.isChecked(),
             pdf_font_size=self._pdf_font_spin.value(),
+            report_research_watermark=self._research_banner.isChecked(),
             report_institution=self._report_institution.text().strip(),
             report_equipment=self._report_equipment.text().strip(),
             report_physician=self._report_physician.text().strip(),

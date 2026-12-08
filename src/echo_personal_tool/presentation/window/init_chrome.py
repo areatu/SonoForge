@@ -13,6 +13,7 @@ from typing import Any
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QHBoxLayout,
+    QSizePolicy,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
@@ -63,6 +64,9 @@ def build_window_chrome(w: Any) -> None:
     w._content_widget = QWidget()
     w._empty_tab_page = EmptyTabPlaceholder()
     w._main_stack = QStackedWidget()
+    # A tall report must not steal height from the patient/action row.
+    w._main_stack.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+    w._main_stack.setMinimumHeight(0)
     w._main_stack.addWidget(w._content_widget)
     w._main_stack.addWidget(w._empty_tab_page)
     w._root_layout.addWidget(w._main_stack, stretch=1)

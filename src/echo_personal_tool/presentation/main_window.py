@@ -2137,18 +2137,18 @@ class MainWindow(QMainWindow):
     def _refresh_start_page_recents(self) -> None:
         refresh_start_page_recents(self)
 
-    def _ask_frame_range(self, instance: InstanceMetadata) -> tuple[int, int] | None | bool:
+    def _ask_frame_range(self, instance: InstanceMetadata) -> tuple[tuple[int, int] | None, bool] | bool:
         """Ask «whole file or a consecutive frame range?» before an export.
 
-        Returns a 0-based inclusive range, ``None`` for the whole file, or
-        ``False`` when the user cancelled.
+        Returns the range (or ``None`` for the whole file) and the privacy
+        choice, or ``False`` when the user cancelled.
         """
         from echo_personal_tool.presentation.frame_range_export_dialog import FrameRangeExportDialog
 
         dialog = FrameRangeExportDialog(self, total_frames=max(1, instance.number_of_frames))
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return False
-        return dialog.frame_range()
+        return (dialog.frame_range(), dialog.anonymize())
 
     def _on_export_mp4_requested(self, instance: object) -> None:
         on_export_mp4_requested(self, instance)

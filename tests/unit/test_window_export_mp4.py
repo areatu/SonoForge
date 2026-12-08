@@ -183,3 +183,16 @@ def test_the_worker_enters_the_global_pool(_patch) -> None:
     w = FakeWindow()
     export_mp4.on_export_mp4_requested(w, _instance())
     assert _patch.state["pool_log"] == [("start", (_patch.workers[0],), {})]
+
+
+def test_export_privacy_choice_overrides_viewer_setting(_patch) -> None:
+    w = FakeWindow(phi=False, frame_range=((3, 9), True))
+    export_mp4.on_export_mp4_requested(w, _instance())
+    assert _patch.state["masker_args"][1] is True
+    assert _patch.workers[0].kwargs["frame_range"] == (3, 9)
+
+
+def test_export_privacy_can_be_disabled(_patch) -> None:
+    w = FakeWindow(phi=True, frame_range=(None, False))
+    export_mp4.on_export_mp4_requested(w, _instance())
+    assert _patch.state["masker_args"][1] is False

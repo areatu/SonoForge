@@ -9,6 +9,7 @@ range the export workers slice with.
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -66,6 +67,13 @@ class FrameRangeExportDialog(QDialog):
         range_row = QHBoxLayout()
         range_row.addLayout(range_form)
         layout.addLayout(range_row)
+        self._anonymize = QCheckBox(tr("export_range.anonymize"), self)
+        self._anonymize.setChecked(True)
+        self._anonymize.setToolTip(tr("export_range.anonymize_hint"))
+        layout.addWidget(self._anonymize)
+        warning = QLabel(tr("export_range.anonymize_hint"), self)
+        warning.setWordWrap(True)
+        layout.addWidget(warning)
         layout.addWidget(buttons)
 
         self._range_radio.toggled.connect(self._update_enabled)
@@ -79,6 +87,9 @@ class FrameRangeExportDialog(QDialog):
         enabled = self._range_radio.isChecked()
         self._from_spin.setEnabled(enabled)
         self._to_spin.setEnabled(enabled)
+
+    def anonymize(self) -> bool:
+        return self._anonymize.isChecked()
 
     def frame_range(self) -> tuple[int, int] | None:
         """0-based inclusive frame range, or ``None`` for the whole file."""

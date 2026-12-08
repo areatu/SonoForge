@@ -1,14 +1,14 @@
 """Background worker that exports a DICOM clip as a compact JPEG Baseline DICOM.
 
 The gallery's «Экспорт в DICOM…» asks for the whole clip or a consecutive frame
-range.  Both paths decode the requested frames from the already de-identified
-working file and write a new multi-frame DICOM with JPEG Baseline pixel data.
+range. Both paths decode the requested frames and write a new multi-frame
+DICOM with JPEG Baseline pixel data. Optional de-identification cleans the
+metadata and masks the known header area, not arbitrary burned-in text.
 The source bytes are never copied verbatim: slicing encapsulated JPEG/JPEG2000
 fragments is not lossless, and the export must stay small (12–40 MiB for a
 typical cine) instead of duplicating a hundreds-of-megabytes raw file.
 
-Copying the original *with* PHI is the separate «Скопировать DICOM-файл…»
-action; this worker always inherits de-identification from its input file.
+The source may contain identifying data; callers choose whether to clean it.
 """
 
 from __future__ import annotations
@@ -73,11 +73,14 @@ class DcmRangeExportWorker(QRunnable):
         dest_path: Path,
         frame_range: tuple[int, int] | None = None,
         parent: QObject | None = None,
+        *,
+        anonymize: bool = False,
     ) -> None:
         super().__init__()
         self._source_path = Path(source_path)
         self._dest_path = Path(dest_path)
         self._frame_range = frame_range
+        self._anonymize = anonymize
         self.signals = DcmExportSignals()
         self.setAutoDelete(True)
 
@@ -112,6 +115,28 @@ class DcmRangeExportWorker(QRunnable):
             selected[offset] = decoded[index]
 
         ds = pydicom.dcmread(str(self._source_path))
+        if self._anonymize:
+            from echo_personal_tool.infrastructure.dicom_dataset_profile import (
+                UidRemapper,
+                apply_dataset_profile,
+                stamp_deidentification_method,
+            )
+            from echo_personal_tool.infrastructure.dicom_deidentifier import (
+                DeidentificationOptions,
+                clean_tags,
+                with_export_salt,
+            )
+            from echo_personal_tool.presentation.anonymization_filter import frame_masker
+
+            options = with_export_salt(DeidentificationOptions(dataset_transfer=True)).effective()
+            clean_tags(ds, options)
+            apply_dataset_profile(ds, UidRemapper(salt=options.uid_salt))
+            ds.file_meta.MediaStorageSOPInstanceUID = ds.SOPInstanceUID
+            mask = frame_masker(self._source_path)
+            if mask is not None:
+                for index in range(len(selected)):
+                    selected[index] = mask(selected[index])
+            stamp_deidentification_method(ds, pixels_cleaned=False)
         self._write_compressed(ds, selected)
         self.signals.finished.emit(str(self._dest_path))
 
