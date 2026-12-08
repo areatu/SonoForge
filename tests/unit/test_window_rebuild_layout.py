@@ -250,6 +250,7 @@ def test_the_tool_panel_splitter_carries_the_row(_patch) -> None:
     adds = [e for e in w.log if e[0] == "splitter.addWidget"]
     assert len(adds) == 2
     assert isinstance(adds[0][1][0], FakeColumn)
+    assert ("column.show", (), {}) in w.log
     assert adds[1][1] == (w._tool_panel,)
     sizes = [e for e in w.log if e[0] == "splitter.setSizes"]
     assert sizes[0][1] == ([800, 300],)

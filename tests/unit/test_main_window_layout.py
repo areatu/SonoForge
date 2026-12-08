@@ -245,8 +245,6 @@ def test_viewer_stack_switches_between_welcome_and_loaded_viewer(qtbot) -> None:
     window._has_loaded_study = True
     window._set_start_page_visible(False)
     assert window._viewer_stack.currentWidget() is window._viewer
-    if window._content_splitter.indexOf(window._viewer_column) >= 0:
-        assert not window._viewer_column.isHidden()
 
     window.show_empty_start_page()
     assert window._viewer_stack.currentWidget() is window._start_page
