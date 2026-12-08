@@ -159,12 +159,15 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
     assert isinstance(stack, QStackedWidget)
     stack.setCurrentWidget(viewer)
     viewer.window().show()
+    # An offscreen window can be visible before its native surface is exposed.
+    # Mouse input sent in that interval is discarded, making the drag a no-op.
+    qtbot.waitExposed(viewer.window())
     graphics = viewer.findChild(pg.GraphicsLayoutWidget)
     assert graphics is not None
     view_box = graphics.getItem(0, 0)
     qtbot.waitUntil(lambda: graphics.viewport().isVisible())
     start = graphics.mapFromScene(view_box.mapViewToScene(QPointF(x, y)))
-    end = graphics.mapFromScene(view_box.mapViewToScene(QPointF(x + 1.0, y + 1.0)))
+    end = graphics.mapFromScene(view_box.mapViewToScene(QPointF(x + 5.0, y + 5.0)))
     qtbot.mousePress(graphics.viewport(), Qt.MouseButton.LeftButton, pos=start)
     qtbot.mouseMove(graphics.viewport(), pos=end)
     qtbot.mouseRelease(graphics.viewport(), Qt.MouseButton.LeftButton, pos=end)
