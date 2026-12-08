@@ -253,7 +253,8 @@ class TestCommittedBaseline:
         baseline = check_class_size.load_baseline(BASELINE_FILE)
         expected_sources = {
             "presentation/main_window.py::MainWindow": REPO_ROOT / "src/echo_personal_tool/presentation/main_window.py",
-            "presentation/viewer_widget.py::ViewerWidget": REPO_ROOT / "src/echo_personal_tool/presentation/viewer_widget.py",
+            "presentation/viewer_widget.py::ViewerWidget": REPO_ROOT
+            / "src/echo_personal_tool/presentation/viewer_widget.py",
         }
 
         for identifier, source in expected_sources.items():

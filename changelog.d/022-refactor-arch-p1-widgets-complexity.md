@@ -31,6 +31,11 @@ Qt stub activation in CI is made reproducible.
   «Открыть». The GUI regression test explicitly simulates that overwrite.
 - Removed a broad-except ratchet regression in the Samsung fallback refactor
   and replaced a new type-ignore with an explicit typed call boundary.
+- Refreshed the function-length, ID-reference, type-ignore, and untested-module
+  ratchets after the extraction, and registered the two Samsung fallback
+  diagnostic operations with the safe support-log projection allowlist.
+- Added facade/mixin composition regressions so every extracted feature module
+  remains explicitly covered by the public widget classes.
 
 ## Validation
 

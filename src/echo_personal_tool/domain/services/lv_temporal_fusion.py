@@ -539,7 +539,9 @@ def _align_and_filter_neighbors(
             )
             for i in valid_neighbor_ids
         }
-        valid_neighbor_ids = [i for i in valid_neighbor_ids if confidence_scores.get(i, 0.0) >= config.min_confidence_score]
+        valid_neighbor_ids = [
+            i for i in valid_neighbor_ids if confidence_scores.get(i, 0.0) >= config.min_confidence_score
+        ]
         aligned_masks = _aligned_vote_masks(
             center_mask=center_mask,
             neighbor_masks=neighbor_masks,
@@ -556,7 +558,10 @@ def _open_arc_from_fused_mask(
     center_contour: Contour,
     phase: str,
     original_shape: tuple[int, int],
-) -> tuple[list[tuple[float, float]], tuple[tuple[float, float], tuple[float, float]], tuple[float, float], np.ndarray] | None:
+) -> (
+    tuple[list[tuple[float, float]], tuple[tuple[float, float], tuple[float, float]], tuple[float, float], np.ndarray]
+    | None
+):
     """Convert a fused mask into an open arc, or reject an empty/invalid mask."""
     if int(np.count_nonzero(fused_mask)) < 80:
         return None
@@ -674,9 +679,7 @@ def _lock_apex_and_pin_annulus(
 
     center_annulus = center_contour.mitral_annulus or annulus
     neighbor_annuli = [
-        annulus_i
-        for i in valid_neighbor_ids
-        if (annulus_i := aligned_neighbor_contours[i].mitral_annulus) is not None
+        annulus_i for i in valid_neighbor_ids if (annulus_i := aligned_neighbor_contours[i].mitral_annulus) is not None
     ]
     delta = config.annulus_max_shift_ratio(phase) * ma_len
     fused_annulus = fuse_annulus_endpoints(center_annulus, neighbor_annuli, delta)

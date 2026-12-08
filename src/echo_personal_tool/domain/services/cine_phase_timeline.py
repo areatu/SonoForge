@@ -797,19 +797,14 @@ def _signal_prominence_ratio(signal: _Signal) -> float:
         lo = max(1, int(idx) - 2)
         hi = min(signal.y.size - 1, int(idx) + 2)
         prominence += abs(signal.y[int(idx)] - 0.5 * (signal.y[lo] + signal.y[hi]))
-    return _clamp(
-        prominence
-        / max(1e-9, len(signal.ed_idx) + len(signal.es_idx))
-        / max(1e-9, rng)
-    )
+    return _clamp(prominence / max(1e-9, len(signal.ed_idx) + len(signal.es_idx)) / max(1e-9, rng))
 
 
 def _score_signal(signal: _Signal) -> None:
     gaps = np.diff(signal.ed_idx)
     regularity = 1.0 - _clamp(float(np.std(gaps)) / max(1e-9, float(np.mean(gaps)))) if gaps.size >= 2 else 0.6
     signal.q_signal = _clamp(
-        (0.5 * signal.strength + 0.3 * _signal_prominence_ratio(signal) + 0.2 * regularity)
-        * signal.polarity_margin
+        (0.5 * signal.strength + 0.3 * _signal_prominence_ratio(signal) + 0.2 * regularity) * signal.polarity_margin
     )
 
 
