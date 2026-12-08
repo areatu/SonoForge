@@ -108,7 +108,12 @@ class ViewerDragMixin:
         return float(mapped.x()), float(mapped.y())
 
     def _cursor_from_global(self: Any, global_pos: Any) -> tuple[float, float] | None:
-        local = self._graphics.mapFromGlobal(global_pos.toPoint())
+        viewport = self._graphics.viewport()
+        if viewport is None:
+            return None
+        # QGraphicsView.mapToScene expects viewport-local coordinates, whereas
+        # mapping through the outer widget includes the frame offset.
+        local = viewport.mapFromGlobal(global_pos.toPoint())
         scene_pos = self._graphics.mapToScene(local)
         mapped = self._view.mapSceneToView(scene_pos)
         if mapped is None:
