@@ -6,8 +6,9 @@ import numpy as np
 import pydicom
 import pyqtgraph as pg
 import pytest
-from PySide6.QtCore import QPointF, Qt, QThreadPool
-from PySide6.QtWidgets import QStackedWidget
+from PySide6.QtCore import QEvent, QPointF, Qt, QThreadPool
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QApplication, QStackedWidget
 
 from echo_personal_tool.application.app_controller import AppController
 from echo_personal_tool.application.composition import in_memory_app_services
@@ -168,9 +169,20 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
     qtbot.waitUntil(lambda: graphics.viewport().isVisible())
     start = graphics.mapFromScene(view_box.mapViewToScene(QPointF(x, y)))
     end = graphics.mapFromScene(view_box.mapViewToScene(QPointF(x + 5.0, y + 5.0)))
-    qtbot.mousePress(graphics.viewport(), Qt.MouseButton.LeftButton, pos=start)
-    qtbot.mouseMove(graphics.viewport(), pos=end)
-    qtbot.mouseRelease(graphics.viewport(), Qt.MouseButton.LeftButton, pos=end)
+    viewport = graphics.viewport()
+    qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+    # QTest.mouseMove does not carry the pressed-button state on every Qt
+    # platform, so pyqtgraph can treat it as hover instead of a node drag.
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        QPointF(end),
+        QPointF(viewport.mapToGlobal(end)),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QApplication.sendEvent(viewport, move)
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
     [edited] = controller.state_manager.snapshot.contours
     assert edited.auto_edited and edited.review_pending
     assert tuple(edited.points) != original_points
