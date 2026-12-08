@@ -164,10 +164,26 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
     qtbot.waitExposed(viewer.window())
     graphics = viewer.findChild(pg.GraphicsLayoutWidget)
     assert graphics is not None
-    view_box = graphics.getItem(0, 0)
     qtbot.waitUntil(lambda: graphics.viewport().isVisible())
-    start = graphics.mapFromScene(view_box.mapViewToScene(QPointF(x, y)))
-    end = graphics.mapFromScene(view_box.mapViewToScene(QPointF(x + 5.0, y + 5.0)))
+    # Target the actual rendered node item, not a separately reconstructed
+    # data-to-scene transform that can drift while the view is laying out.
+    node = None
+    for item in graphics.scene().items():
+        if not isinstance(item, pg.ScatterPlotItem) or item.zValue() != 30:
+            continue
+        node_x, node_y = item.getData()
+        if (
+            node_x is not None
+            and node_y is not None
+            and len(node_x) == len(node_y) == 1
+            and np.isclose(node_x[0], x)
+            and np.isclose(node_y[0], y)
+        ):
+            node = item
+            break
+    assert node is not None
+    start = graphics.mapFromScene(node.mapToScene(node.boundingRect().center()))
+    end = graphics.mapFromScene(node.mapToScene(node.boundingRect().center() + QPointF(5.0, 5.0)))
     viewport = graphics.viewport()
     qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
     qtbot.mouseMove(viewport, pos=end)
