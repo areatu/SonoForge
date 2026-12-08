@@ -182,9 +182,9 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
             node = item
             break
     assert node is not None
-    start_scene = node.mapToScene(node.boundingRect().center())
+    start_scene = node.mapToScene(QPointF(x, y))
     start = graphics.mapFromScene(start_scene)
-    end = graphics.mapFromScene(node.mapToScene(node.boundingRect().center() + QPointF(5.0, 5.0)))
+    end = graphics.mapFromScene(node.mapToScene(QPointF(x + 5.0, y + 5.0)))
     assert graphics.itemAt(start) is node
     viewport = graphics.viewport()
     qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
