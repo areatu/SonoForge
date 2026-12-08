@@ -1044,8 +1044,13 @@ class TestOnExportMp4Requested:
     """The exported MP4 has to be anonymized like the preview (PR #120 follow-up)."""
 
     @staticmethod
-    def _whole_file_range_dialog():
-        """Patch the frame-range dialog so the export covers the whole file."""
+    def _whole_file_range_dialog(*, anonymize=True):
+        """Patch the frame-range dialog so the export covers the whole file.
+
+        ``anonymize`` controls the value returned by the mocked dialog's
+        anonymize checkbox — export masking now follows that choice, not the
+        viewer's PHI filter.
+        """
         from PySide6.QtWidgets import QDialog
 
         return patch(
@@ -1053,6 +1058,7 @@ class TestOnExportMp4Requested:
             **{
                 "return_value.exec.return_value": QDialog.DialogCode.Accepted,
                 "return_value.frame_range.return_value": None,
+                "return_value.anonymize.return_value": anonymize,
             },
         )
 
@@ -1096,7 +1102,7 @@ class TestOnExportMp4Requested:
         instance = self._instance(tmp_path)
         main_window._viewer._phi_filter.set_enabled(False)
         with (
-            self._whole_file_range_dialog(),
+            self._whole_file_range_dialog(anonymize=False),
             patch(
                 "echo_personal_tool.presentation.styled_dialogs.styled_save_file",
                 return_value=(str(tmp_path / "out.mp4"), ""),
@@ -1112,7 +1118,7 @@ class TestOnExportMp4Requested:
         dest = tmp_path / "copy.mp4"
         main_window._viewer._phi_filter.set_enabled(False)
         with (
-            self._whole_file_range_dialog(),
+            self._whole_file_range_dialog(anonymize=False),
             patch(
                 "echo_personal_tool.presentation.styled_dialogs.styled_save_file",
                 return_value=(str(dest), ""),
