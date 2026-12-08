@@ -277,6 +277,227 @@ class PhaseTimeline:
         )
 
 
+# ── Public API helpers ───────────────────────────────────────────────────────
+
+
+_RawSignal = tuple[str, np.ndarray, float, bool]
+
+
+def _phase_frame_context(frame_time_ms: float | None) -> tuple[float | None, float, float, set[str]]:
+    """Normalise frame timing and collect the timing warning once."""
+    warnings: set[str] = set()
+    ft = float(frame_time_ms) if frame_time_ms and frame_time_ms > 0 else None
+    ft_eff = ft if ft else _DEFAULT_FRAME_TIME_MS
+    if ft is None:
+        warnings.add("frame_time_unknown")
+    return ft, ft_eff, 1000.0 / ft_eff, warnings
+
+
+def _collect_raw_signals(
+    *,
+    n: int,
+    frames: np.ndarray | None,
+    area_curve: np.ndarray | None,
+    strain_curve: np.ndarray | None,
+    unlabelled_curve: np.ndarray | None,
+    exclude_mask: np.ndarray | None,
+) -> list[_RawSignal]:
+    """Build the ordered raw-signal list from supplied curves and pixels."""
+    gray, _color = _prepare_frames(frames, n)
+    raw_signals: list[_RawSignal] = []
+    supplied_area = _as_vector(area_curve, n)
+    if supplied_area is not None:
+        raw_signals.append(("area", supplied_area, _SOURCE_WEIGHTS["area"], True))
+    supplied_strain = _as_vector(strain_curve, n)
+    if supplied_strain is not None:
+        # Longitudinal strain is ~0 at ED and negative at ES => ED is the max.
+        raw_signals.append(("strain", supplied_strain, _SOURCE_WEIGHTS["strain"], True))
+    supplied_unlabelled = _as_vector(unlabelled_curve, n)
+    if supplied_unlabelled is not None:
+        raw_signals.append(("unlabelled", supplied_unlabelled, _SOURCE_WEIGHTS["unlabelled"], False))
+    if gray is not None:
+        dark, inten, _motion = image_phase_signals(gray, exclude_mask=exclude_mask)
+        if dark.size == n:
+            raw_signals.append(("dark_pool", dark, _SOURCE_WEIGHTS["dark_pool"], True))
+        if inten.size == n:
+            # Bright myocardium fills the fixed ROI in systole => invert so ED = max.
+            raw_signals.append(("intensity", -inten, _SOURCE_WEIGHTS["intensity"], True))
+        # Motion can have two bursts per beat and has no ED/ES polarity.
+        # It must never become the phase source or shift area/ECG extrema.
+        # A static ECG trace's width is NOT the cine duration. Without sweep
+        # calibration there is no valid x->frame mapping. Only explicitly
+        # aligned burned_ecg_r_peaks_ms may supply electrical timing.
+    return raw_signals
+
+
+def _resolve_ecg_peaks(
+    *,
+    ecg_r_peaks_ms: np.ndarray | None,
+    burned_ecg_r_peaks_ms: np.ndarray | None,
+    ecg_confidence: float,
+    warnings: set[str],
+) -> tuple[np.ndarray, float, bool]:
+    """Prefer a real ECG, falling back to an explicitly aligned burned trace."""
+    r_peaks = _as_peak_times(ecg_r_peaks_ms)
+    ecg_weight = float(ecg_confidence)
+    ecg_is_burned = False
+    burned = _as_peak_times(burned_ecg_r_peaks_ms)
+    if r_peaks.size < 2 and burned.size >= 2:
+        # A trace burned into the pixels already shares the video time base.
+        r_peaks = burned
+        ecg_is_burned = True
+        ecg_weight = 0.6
+        warnings.add("burned_ecg")
+    return r_peaks, ecg_weight, ecg_is_burned
+
+
+def _best_image_cycles(
+    signals: list[_Signal],
+    *,
+    n: int,
+    frame_time_ms: float,
+    warnings: set[str],
+) -> tuple[_Signal | None, list[PhaseCycle], str, float]:
+    """Select the best image signal and its cycles, if any."""
+    if not signals:
+        return None, [], SOURCE_UNAVAILABLE, 0.0
+    best, cycles, _ = _best_signal_cycles(signals, n, frame_time_ms, warnings)
+    if not cycles:
+        return best, [], SOURCE_UNAVAILABLE, 0.0
+    agreement = _fuse_extrema(cycles, signals, best)
+    confidence = _clamp(best.weight * (0.75 * best.q_signal + 0.25 * agreement))
+    return best, cycles, best.name, confidence
+
+
+def _infer_ecg_frame_time(
+    ft: float | None,
+    *,
+    r_peaks: np.ndarray,
+    ecg_weight: float,
+    best: _Signal | None,
+    n: int,
+    warnings: set[str],
+) -> float | None:
+    """Infer missing cine frame timing from ECG RR and clip duration."""
+    if ft is not None or r_peaks.size < 3 or ecg_weight < 0.3:
+        return ft
+    rr_vals = np.diff(r_peaks)
+    median_rr = float(np.median(rr_vals)) if rr_vals.size else 0.0
+    if median_rr <= 0:
+        return ft
+    if best is not None and best.period > 0:
+        inferred = median_rr / float(best.period)
+    else:
+        # Estimate integer beats in the clip from a provisional ~30 fps assumption.
+        est_beats = max(1.0, round(n / (median_rr / _DEFAULT_FRAME_TIME_MS)))
+        inferred = median_rr * est_beats / n
+    if 10.0 <= inferred <= 100.0:  # 10–100 fps plausibility gate
+        warnings.add("frame_time_inferred")
+        return inferred
+    return ft
+
+
+def _ecg_result_metadata(
+    ecg: _EcgCycles,
+    *,
+    ecg_weight: float,
+    ecg_is_burned: bool,
+) -> tuple[str, float, bool]:
+    """Derive source/confidence labels from an ECG cycle result."""
+    has_image_es = any(c.source == "ecg+area" for c in ecg.cycles)
+    source = ("burned_ecg" if ecg_is_burned else "ecg") + ("+area" if has_image_es else "+prior")
+    alignment_factor = 0.70 + 0.30 * ecg.alignment_quality
+    confidence = _clamp(ecg_weight * alignment_factor * (0.95 if has_image_es else 0.75))
+    if ecg.irregular:
+        confidence *= 0.85
+    return source, confidence, ecg.irregular
+
+
+def _burned_ecg_cycles(cycles: list[PhaseCycle]) -> list[PhaseCycle]:
+    return [replace(cycle, source=cycle.source.replace("ecg", "burned_ecg")) for cycle in cycles]
+
+
+def _apply_ecg_cycles(
+    *,
+    r_peaks: np.ndarray,
+    ecg_weight: float,
+    frame_time_ms: float | None,
+    best: _Signal | None,
+    manual_anchor: tuple[int, str] | None,
+    ecg_offset_ms: float,
+    align_ecg: bool,
+    ecg_is_burned: bool,
+    n: int,
+    cycles: list[PhaseCycle],
+    source: str,
+    confidence: float,
+    warnings: set[str],
+) -> tuple[list[PhaseCycle], str, float]:
+    """Let ECG provide ED/RR while retaining image-derived ES where possible."""
+    if r_peaks.size >= 2 and ecg_weight >= 0.3 and frame_time_ms is not None:
+        ecg = _cycles_from_ecg(
+            r_peaks,
+            n,
+            frame_time_ms,
+            best.y if best is not None and (best.polarity_known or manual_anchor is not None) else None,
+            offset_ms=ecg_offset_ms,
+            align=align_ecg and not ecg_is_burned,
+            trusted_alignment=ecg_is_burned,
+            warnings=warnings,
+        )
+        if not ecg.cycles:
+            warnings.add("ecg_unusable")
+            return cycles, source, confidence
+        cycles = ecg.cycles
+        source, confidence, irregular = _ecg_result_metadata(
+            ecg,
+            ecg_weight=ecg_weight,
+            ecg_is_burned=ecg_is_burned,
+        )
+        if irregular:
+            warnings.add("irregular_rhythm")
+        if ecg_is_burned:
+            cycles = _burned_ecg_cycles(cycles)
+        return cycles, source, confidence
+    if r_peaks.size >= 2:
+        warnings.add("ecg_unusable")
+    return cycles, source, confidence
+
+
+def _finalize_phase_timeline(
+    *,
+    n: int,
+    ft: float | None,
+    cycles: list[PhaseCycle],
+    source: str,
+    confidence: float,
+    min_confidence: float,
+    warnings: set[str],
+) -> PhaseTimeline:
+    """Apply the confidence gate and materialise the immutable result."""
+    if not cycles:
+        warnings.add("no_cycles")
+        return _unavailable(n, ft, tuple(sorted(warnings)))
+    labels = _labels_from_cycles(n, cycles)
+    if confidence < min_confidence:
+        warnings.add("low_confidence")
+        labels = (PHASE_UNKNOWN,) * n
+        # Keeping guessed cycles here used to paint ED/ES chips and coloured
+        # segments even though phase_at() honestly returned unknown.
+        cycles = []
+    if any(c.partial for c in cycles):
+        warnings.add("partial_cycles")
+    return PhaseTimeline(
+        n_frames=n,
+        frame_time_ms=ft,
+        labels=labels,
+        cycles=tuple(cycles),
+        source=source,
+        confidence=round(confidence, 4),
+        warnings=tuple(sorted(warnings)),
+    )
+
+
 # ── Public API ──────────────────────────────────────────────────────────────
 
 
@@ -336,132 +557,63 @@ def build_phase_timeline(
     if n <= 0:
         return _unavailable(0, frame_time_ms, ("no_frames",))
 
-    warnings: set[str] = set()
-    ft: float | None = float(frame_time_ms) if frame_time_ms and frame_time_ms > 0 else None
-    ft_eff = ft if ft else _DEFAULT_FRAME_TIME_MS
-    fps = 1000.0 / ft_eff
-    if ft is None:
-        warnings.add("frame_time_unknown")
-
-    gray, _color = _prepare_frames(frames, n)
-    raw_signals: list[tuple[str, np.ndarray, float, bool]] = []  # name, values, weight, polarity_known
-
-    supplied_area = _as_vector(area_curve, n)
-    if supplied_area is not None:
-        raw_signals.append(("area", supplied_area, _SOURCE_WEIGHTS["area"], True))
-    supplied_strain = _as_vector(strain_curve, n)
-    if supplied_strain is not None:
-        # Longitudinal strain is ~0 at ED and negative at ES => ED is the max.
-        raw_signals.append(("strain", supplied_strain, _SOURCE_WEIGHTS["strain"], True))
-    supplied_unlabelled = _as_vector(unlabelled_curve, n)
-    if supplied_unlabelled is not None:
-        raw_signals.append(("unlabelled", supplied_unlabelled, _SOURCE_WEIGHTS["unlabelled"], False))
-
-    if gray is not None:
-        dark, inten, _motion = image_phase_signals(gray, exclude_mask=exclude_mask)
-        if dark.size == n:
-            raw_signals.append(("dark_pool", dark, _SOURCE_WEIGHTS["dark_pool"], True))
-        if inten.size == n:
-            # Bright myocardium fills the fixed ROI in systole => invert so ED = max.
-            raw_signals.append(("intensity", -inten, _SOURCE_WEIGHTS["intensity"], True))
-        # Motion can have two bursts per beat and has no ED/ES polarity.
-        # It must never become the phase source or shift area/ECG extrema.
-        # A static ECG trace's width is NOT the cine duration. Without sweep
-        # calibration there is no valid x->frame mapping. Only explicitly
-        # aligned burned_ecg_r_peaks_ms may supply electrical timing.
-
+    ft, ft_eff, fps, warnings = _phase_frame_context(frame_time_ms)
+    raw_signals = _collect_raw_signals(
+        n=n,
+        frames=frames,
+        area_curve=area_curve,
+        strain_curve=strain_curve,
+        unlabelled_curve=unlabelled_curve,
+        exclude_mask=exclude_mask,
+    )
     signals = _build_signals(raw_signals, fps, ft_eff, manual_anchor)
-    r_peaks = _as_peak_times(ecg_r_peaks_ms)
-    ecg_weight = float(ecg_confidence)
-    ecg_is_burned = False
-    burned = _as_peak_times(burned_ecg_r_peaks_ms)
-    if r_peaks.size < 2 and burned.size >= 2:
-        # A trace burned into the pixels already shares the video time base.
-        r_peaks = burned
-        ecg_is_burned = True
-        ecg_weight = 0.6
-        warnings.add("burned_ecg")
+    r_peaks, ecg_weight, ecg_is_burned = _resolve_ecg_peaks(
+        ecg_r_peaks_ms=ecg_r_peaks_ms,
+        burned_ecg_r_peaks_ms=burned_ecg_r_peaks_ms,
+        ecg_confidence=ecg_confidence,
+        warnings=warnings,
+    )
     if not signals and r_peaks.size < 2:
         warnings.add("no_periodic_signal")
         return _unavailable(n, ft, tuple(sorted(warnings)))
 
-    best: _Signal | None = None
-    cycles: list[PhaseCycle] = []
-    source = SOURCE_UNAVAILABLE
-    confidence = 0.0
-    if signals:
-        best, cycles, _ = _best_signal_cycles(signals, n, ft_eff, warnings)
-        if cycles:
-            agreement = _fuse_extrema(cycles, signals, best)
-            source = best.name
-            confidence = _clamp(best.weight * (0.75 * best.q_signal + 0.25 * agreement))
-
-    # ── ECG path: electrical timing for ED, image timing for ES ─────────────
-    # When frame_time_ms is missing, infer it from the ECG heart rate and
-    # clip duration — many DICOMs carry an ECG waveform but omit FrameTime.
-    ft_ecg = ft
-    if ft_ecg is None and r_peaks.size >= 3 and ecg_weight >= 0.3:
-        rr_vals = np.diff(r_peaks)
-        median_rr = float(np.median(rr_vals)) if rr_vals.size else 0.0
-        if median_rr > 0:
-            if best is not None and best.period > 0:
-                inferred = median_rr / float(best.period)
-            else:
-                # Estimate integer beats in the clip from a provisional ~30 fps assumption.
-                est_beats = max(1.0, round(n / (median_rr / _DEFAULT_FRAME_TIME_MS)))
-                inferred = median_rr * est_beats / n
-            if 10.0 <= inferred <= 100.0:  # 10–100 fps plausibility gate
-                ft_ecg = inferred
-                warnings.add("frame_time_inferred")
-    if r_peaks.size >= 2 and ecg_weight >= 0.3 and ft_ecg is not None:
-        ecg = _cycles_from_ecg(
-            r_peaks,
-            n,
-            ft_ecg,
-            best.y if best is not None and (best.polarity_known or manual_anchor is not None) else None,
-            offset_ms=ecg_offset_ms,
-            align=align_ecg and not ecg_is_burned,
-            trusted_alignment=ecg_is_burned,
-            warnings=warnings,
-        )
-        if ecg.cycles:
-            cycles = ecg.cycles
-            has_image_es = any(c.source == "ecg+area" for c in cycles)
-            source = ("burned_ecg" if ecg_is_burned else "ecg") + ("+area" if has_image_es else "+prior")
-            alignment_factor = 0.70 + 0.30 * ecg.alignment_quality
-            confidence = _clamp(ecg_weight * alignment_factor * (0.95 if has_image_es else 0.75))
-            if ecg.irregular:
-                warnings.add("irregular_rhythm")
-                confidence *= 0.85
-            if ecg_is_burned:
-                cycles = [replace(c, source=c.source.replace("ecg", "burned_ecg")) for c in cycles]
-        else:
-            warnings.add("ecg_unusable")
-    elif r_peaks.size >= 2:
-        warnings.add("ecg_unusable")
-
-    if not cycles:
-        warnings.add("no_cycles")
-        return _unavailable(n, ft, tuple(sorted(warnings)))
-
-    labels = _labels_from_cycles(n, cycles)
-    if confidence < min_confidence:
-        warnings.add("low_confidence")
-        labels = (PHASE_UNKNOWN,) * n
-        # Keeping guessed cycles here used to paint ED/ES chips and coloured
-        # segments even though phase_at() honestly returned unknown.
-        cycles = []
-    if any(c.partial for c in cycles):
-        warnings.add("partial_cycles")
-
-    return PhaseTimeline(
-        n_frames=n,
-        frame_time_ms=ft,
-        labels=labels,
-        cycles=tuple(cycles),
+    best, cycles, source, confidence = _best_image_cycles(
+        signals,
+        n=n,
+        frame_time_ms=ft_eff,
+        warnings=warnings,
+    )
+    ft_ecg = _infer_ecg_frame_time(
+        ft,
+        r_peaks=r_peaks,
+        ecg_weight=ecg_weight,
+        best=best,
+        n=n,
+        warnings=warnings,
+    )
+    cycles, source, confidence = _apply_ecg_cycles(
+        r_peaks=r_peaks,
+        ecg_weight=ecg_weight,
+        frame_time_ms=ft_ecg,
+        best=best,
+        manual_anchor=manual_anchor,
+        ecg_offset_ms=ecg_offset_ms,
+        align_ecg=align_ecg,
+        ecg_is_burned=ecg_is_burned,
+        n=n,
+        cycles=cycles,
         source=source,
-        confidence=round(confidence, 4),
-        warnings=tuple(sorted(warnings)),
+        confidence=confidence,
+        warnings=warnings,
+    )
+    return _finalize_phase_timeline(
+        n=n,
+        ft=ft,
+        cycles=cycles,
+        source=source,
+        confidence=confidence,
+        min_confidence=min_confidence,
+        warnings=warnings,
     )
 
 
@@ -481,6 +633,45 @@ def intensity_signal(gray_frames: np.ndarray, *, exclude_mask: np.ndarray | None
 def motion_signal(gray_frames: np.ndarray, *, exclude_mask: np.ndarray | None = None) -> np.ndarray:
     """Gain-normalised inter-frame difference, never an ED/ES polarity cue."""
     return image_phase_signals(gray_frames, exclude_mask=exclude_mask)[2]
+
+
+def _trace_column_medians(trace_mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    columns = np.nonzero(np.any(trace_mask, axis=0))[0]
+    if columns.size == 0:
+        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.float64)
+    x0, x1 = int(columns.min()), int(columns.max())
+    trace = np.full(x1 - x0 + 1, np.nan, dtype=np.float64)
+    for offset, x in enumerate(range(x0, x1 + 1)):
+        ys = np.nonzero(trace_mask[:, x])[0]
+        if ys.size >= 1:
+            trace[offset] = float(np.median(ys))
+    return np.arange(x0, x1 + 1, dtype=np.int64), trace
+
+
+def _interpolated_trace(trace_mask: np.ndarray) -> np.ndarray | None:
+    columns, trace = _trace_column_medians(trace_mask)
+    if columns.size == 0:
+        return None
+    good = np.isfinite(trace)
+    if good.sum() < trace.size * 0.5:
+        return None
+    idx = np.arange(trace.size)
+    return np.asarray(np.interp(idx, idx[good], trace[good]), dtype=np.float64)
+
+
+def _burned_peak_times(trace: np.ndarray, *, n_frames: int, frame_time_ms: float) -> np.ndarray | None:
+    span = float(np.percentile(trace, 95) - np.percentile(trace, 5))
+    if span < 3.0:
+        return None
+    peaks, _ = find_peaks(-trace, prominence=max(2.0, 0.2 * span), distance=max(3, trace.size // 12))
+    if peaks.size < 2 or peaks.size > 14:
+        return None
+    duration_ms = n_frames * frame_time_ms
+    times = peaks / max(1, trace.size - 1) * duration_ms
+    rr = np.diff(times)
+    if rr.size and (np.median(rr) < 60000.0 / _MAX_HR_BPM or np.median(rr) > 60000.0 / _MIN_HR_BPM):
+        return None
+    return np.asarray(times, dtype=np.float64)
 
 
 def burned_ecg_signal(
@@ -515,35 +706,12 @@ def burned_ecg_signal(
     strip = detect_burned_ecg_strip(color_frames, n_frames=n_frames)
     if strip is None or strip.pixel_mask is None:
         return None
-    trace_mask = strip.pixel_mask
-    columns = np.nonzero(np.any(trace_mask, axis=0))[0]
-    if columns.size == 0:
-        return None
     # Map x over the trace's own span, not the full frame: a strip that
     # covers only part of the width would otherwise compress every RR.
-    x0, x1 = int(columns.min()), int(columns.max())
-    trace = np.full(x1 - x0 + 1, np.nan, dtype=np.float64)
-    for offset, x in enumerate(range(x0, x1 + 1)):
-        ys = np.nonzero(trace_mask[:, x])[0]
-        if ys.size >= 1:
-            trace[offset] = float(np.median(ys))
-    good = np.isfinite(trace)
-    if good.sum() < trace.size * 0.5:
+    trace = _interpolated_trace(strip.pixel_mask)
+    if trace is None:
         return None
-    idx = np.arange(trace.size)
-    trace = np.interp(idx, idx[good], trace[good])
-    span = float(np.percentile(trace, 95) - np.percentile(trace, 5))
-    if span < 3.0:
-        return None
-    peaks, _ = find_peaks(-trace, prominence=max(2.0, 0.2 * span), distance=max(3, trace.size // 12))
-    if peaks.size < 2 or peaks.size > 14:
-        return None
-    duration_ms = n_frames * frame_time_ms
-    times = peaks / max(1, trace.size - 1) * duration_ms
-    rr = np.diff(times)
-    if rr.size and (np.median(rr) < 60000.0 / _MAX_HR_BPM or np.median(rr) > 60000.0 / _MIN_HR_BPM):
-        return None
-    return np.asarray(times, dtype=np.float64)
+    return _burned_peak_times(trace, n_frames=n_frames, frame_time_ms=frame_time_ms)
 
 
 # ── Internal: signal preparation ────────────────────────────────────────────
@@ -571,78 +739,149 @@ class _EcgCycles:
     irregular: bool
 
 
+def _prepare_signal(
+    name: str,
+    values: np.ndarray,
+    weight: float,
+    polarity_known: bool,
+    fps: float,
+) -> _Signal | None:
+    y = _normalise_signal(values)
+    if y is None:
+        return None
+    period_info = _estimate_period(y, fps)
+    if period_info is None:
+        return None
+    period, strength = period_info
+    # White noise reaches ACF ≈ 0.33 somewhere in the HR search band;
+    # 0.30 lets real-but-noisy echo clips through while still rejecting
+    # pure noise (downstream extrema/regularity validation filters the rest).
+    if strength < 0.30:
+        return None
+    return _Signal(
+        name=name,
+        y=y,
+        weight=weight,
+        polarity_known=polarity_known,
+        ed_at_max=True,
+        period=period,
+        strength=strength,
+        ed_idx=np.zeros(0, dtype=np.int64),
+        es_idx=np.zeros(0, dtype=np.int64),
+        q_signal=0.0,
+    )
+
+
+def _reconcile_signal_periods(prepared: list[_Signal]) -> None:
+    """Correct harmonic periods against polarity-known signal consensus."""
+    periods = [float(signal.period) for signal in prepared if signal.polarity_known]
+    consensus = float(np.median(periods)) if periods else 0.0
+    for signal in prepared:
+        if consensus > 0 and signal.period < 0.7 * consensus:
+            signal.period = max(3, int(round(signal.period * 2)))
+
+
+def _signal_spacing_is_plausible(signal: _Signal) -> bool:
+    gaps = np.diff(signal.ed_idx)
+    if signal.ed_idx.size < 2 and signal.strength < 0.6:
+        return False
+    if gaps.size and (float(np.min(gaps)) < 0.70 * signal.period or float(np.max(gaps)) > 1.50 * signal.period):
+        return False
+    return True
+
+
+def _signal_prominence_ratio(signal: _Signal) -> float:
+    rng = float(np.percentile(signal.y, 95) - np.percentile(signal.y, 5))
+    prominence = 0.0
+    for idx in np.concatenate([signal.ed_idx, signal.es_idx]):
+        lo = max(1, int(idx) - 2)
+        hi = min(signal.y.size - 1, int(idx) + 2)
+        prominence += abs(signal.y[int(idx)] - 0.5 * (signal.y[lo] + signal.y[hi]))
+    return _clamp(
+        prominence
+        / max(1e-9, len(signal.ed_idx) + len(signal.es_idx))
+        / max(1e-9, rng)
+    )
+
+
+def _score_signal(signal: _Signal) -> None:
+    gaps = np.diff(signal.ed_idx)
+    regularity = 1.0 - _clamp(float(np.std(gaps)) / max(1e-9, float(np.mean(gaps)))) if gaps.size >= 2 else 0.6
+    signal.q_signal = _clamp(
+        (0.5 * signal.strength + 0.3 * _signal_prominence_ratio(signal) + 0.2 * regularity)
+        * signal.polarity_margin
+    )
+
+
 def _build_signals(
     raw: list[tuple[str, np.ndarray, float, bool]],
     fps: float,
     frame_time_ms: float,
     manual_anchor: tuple[int, str] | None,
 ) -> list[_Signal]:
-    prepared: list[_Signal] = []
-    periods: list[float] = []
-    for name, values, weight, polarity_known in raw:
-        y = _normalise_signal(values)
-        if y is None:
-            continue
-        period_info = _estimate_period(y, fps)
-        if period_info is None:
-            continue
-        period, strength = period_info
-        # White noise reaches ACF ≈ 0.33 somewhere in the HR search band;
-        # 0.30 lets real-but-noisy echo clips through while still rejecting
-        # pure noise (downstream extrema/regularity validation filters the rest).
-        if strength < 0.30:
-            continue
-        prepared.append(
-            _Signal(
-                name=name,
-                y=y,
-                weight=weight,
-                polarity_known=polarity_known,
-                ed_at_max=True,
-                period=period,
-                strength=strength,
-                ed_idx=np.zeros(0, dtype=np.int64),
-                es_idx=np.zeros(0, dtype=np.int64),
-                q_signal=0.0,
-            )
-        )
-        if polarity_known:
-            periods.append(float(period))
+    prepared = [
+        signal
+        for name, values, weight, polarity_known in raw
+        if (signal := _prepare_signal(name, values, weight, polarity_known, fps)) is not None
+    ]
     if not prepared:
         return []
-
-    # An image proxy may report a harmonic rather than the beat period.
-    # Reconcile against the consensus of the polarity-known signals.
-    consensus = float(np.median(periods)) if periods else 0.0
-    for signal in prepared:
-        if consensus > 0 and signal.period < 0.7 * consensus:
-            signal.period = max(3, int(round(signal.period * 2)))
+    _reconcile_signal_periods(prepared)
 
     valid: list[_Signal] = []
     for signal in prepared:
         _fill_extrema(signal, frame_time_ms, manual_anchor)
         if signal.ed_idx.size == 0 or signal.es_idx.size == 0:
             continue
-        # Extrema must follow the period we measured.  Random spikes with a
+        # Extrema must follow the period we measured. Random spikes with a
         # single huge gap are artefacts, not cardiac cycles.
-        gaps = np.diff(signal.ed_idx)
-        if signal.ed_idx.size < 2 and signal.strength < 0.6:
+        if not _signal_spacing_is_plausible(signal):
             continue
-        if gaps.size and (float(np.min(gaps)) < 0.70 * signal.period or float(np.max(gaps)) > 1.50 * signal.period):
-            continue
-        rng = float(np.percentile(signal.y, 95) - np.percentile(signal.y, 5))
-        prom = 0.0
-        # Prominence proxy: how far an extremum stands out from its neighbours.
-        for idx in np.concatenate([signal.ed_idx, signal.es_idx]):
-            lo, hi = max(1, int(idx) - 2), min(signal.y.size - 1, int(idx) + 2)
-            prom += abs(signal.y[int(idx)] - 0.5 * (signal.y[lo] + signal.y[hi]))
-        prom_ratio = _clamp(prom / max(1e-9, len(signal.ed_idx) + len(signal.es_idx)) / max(1e-9, rng))
-        gaps = np.diff(signal.ed_idx)
-        regularity = 1.0 - _clamp(float(np.std(gaps)) / max(1e-9, float(np.mean(gaps)))) if gaps.size >= 2 else 0.6
-        signal.q_signal = _clamp((0.5 * signal.strength + 0.3 * prom_ratio + 0.2 * regularity) * signal.polarity_margin)
+        _score_signal(signal)
         valid.append(signal)
-
     return valid
+
+
+def _extrema_polarity(
+    signal: _Signal,
+    y: np.ndarray,
+    hi: np.ndarray,
+    lo: np.ndarray,
+    frame_time_ms: float,
+    manual_anchor: tuple[int, str] | None,
+) -> bool:
+    if signal.polarity_known:
+        return True
+    if manual_anchor is not None:
+        anchor_frame, anchor_kind = manual_anchor
+        nearest_hi = int(hi[np.argmin(np.abs(hi - anchor_frame))])
+        nearest_lo = int(lo[np.argmin(np.abs(lo - anchor_frame))])
+        if anchor_kind == "ed":
+            return abs(nearest_hi - anchor_frame) <= abs(nearest_lo - anchor_frame)
+        return abs(nearest_lo - anchor_frame) <= abs(nearest_hi - anchor_frame)
+    ed_at_max, margin = _score_polarity(y, hi, lo, signal.period, frame_time_ms)
+    # An ambiguous prior is evidence of uncertainty, not a free decision.
+    signal.polarity_margin = 0.3 + 0.7 * (1.0 - np.exp(-margin))
+    return ed_at_max
+
+
+def _snap_anchor_to_extrema(
+    ed: np.ndarray,
+    es: np.ndarray,
+    *,
+    signal: _Signal,
+    manual_anchor: tuple[int, str] | None,
+) -> None:
+    if manual_anchor is None:
+        return
+    anchor_frame, anchor_kind = manual_anchor
+    target = ed if anchor_kind == "ed" else es
+    if not target.size:
+        return
+    nearest = int(np.argmin(np.abs(target - anchor_frame)))
+    if abs(int(target[nearest]) - anchor_frame) <= max(2, signal.period // 2):
+        target[nearest] = int(anchor_frame)
+        target.sort()
 
 
 def _fill_extrema(signal: _Signal, frame_time_ms: float, manual_anchor: tuple[int, str] | None) -> None:
@@ -656,37 +895,42 @@ def _fill_extrema(signal: _Signal, frame_time_ms: float, manual_anchor: tuple[in
     if hi.size == 0 or lo.size == 0:
         return
 
-    if signal.polarity_known:
-        ed_at_max = True
-    elif manual_anchor is not None:
-        anchor_frame, anchor_kind = manual_anchor
-        nearest_hi = int(hi[np.argmin(np.abs(hi - anchor_frame))])
-        nearest_lo = int(lo[np.argmin(np.abs(lo - anchor_frame))])
-        if anchor_kind == "ed":
-            ed_at_max = abs(nearest_hi - anchor_frame) <= abs(nearest_lo - anchor_frame)
-        else:
-            ed_at_max = abs(nearest_lo - anchor_frame) <= abs(nearest_hi - anchor_frame)
-    else:
-        ed_at_max, margin = _score_polarity(y, hi, lo, signal.period, frame_time_ms)
-        # An ambiguous prior is evidence of uncertainty, not a free decision.
-        signal.polarity_margin = 0.3 + 0.7 * (1.0 - np.exp(-margin))
-
+    ed_at_max = _extrema_polarity(signal, y, hi, lo, frame_time_ms, manual_anchor)
     signal.ed_at_max = ed_at_max
     ed, es = (hi, lo) if ed_at_max else (lo, hi)
     ed = np.asarray(ed, dtype=np.int64).copy()
     es = np.asarray(es, dtype=np.int64).copy()
     if not ed_at_max:
         signal.y = -y  # make the signal area-like for ES search / ECG alignment
-    if manual_anchor is not None:
-        anchor_frame, anchor_kind = manual_anchor
-        target = ed if anchor_kind == "ed" else es
-        if target.size:
-            nearest = int(np.argmin(np.abs(target - anchor_frame)))
-            if abs(int(target[nearest]) - anchor_frame) <= max(2, signal.period // 2):
-                target[nearest] = int(anchor_frame)
-                target.sort()
+    _snap_anchor_to_extrema(ed, es, signal=signal, manual_anchor=manual_anchor)
     signal.ed_idx = ed
     signal.es_idx = es
+
+
+def _edge_peak_sets(
+    y: np.ndarray,
+    hi: np.ndarray,
+    lo: np.ndarray,
+    *,
+    prominence: float,
+    half: int,
+) -> tuple[set[int], set[int]]:
+    n = y.size
+    hi_set, lo_set = set(int(i) for i in hi), set(int(i) for i in lo)
+    for start, stop in ((0, min(n - 1, half)), (max(1, n - half), n)):
+        for index in range(max(1, start), min(n - 1, stop)):
+            left = y[max(0, index - half) : index]
+            right = y[index + 1 : min(n, index + half)]
+            window = np.concatenate([left, right])
+            if window.size < 3:
+                continue
+            if y[index] > y[index - 1] and y[index] > y[index + 1]:
+                if y[index] - float(np.min(window)) >= prominence:
+                    hi_set.add(index)
+            if y[index] < y[index - 1] and y[index] < y[index + 1]:
+                if float(np.max(window)) - y[index] >= prominence:
+                    lo_set.add(index)
+    return hi_set, lo_set
 
 
 def _with_edge_extrema(
@@ -708,20 +952,7 @@ def _with_edge_extrema(
     if n < 6:
         return np.asarray(hi, dtype=np.int64), np.asarray(lo, dtype=np.int64)
     half = max(3, int(period // 2))
-    hi_set, lo_set = set(int(i) for i in hi), set(int(i) for i in lo)
-    for start, stop in ((0, min(n - 1, half)), (max(1, n - half), n)):
-        for index in range(max(1, start), min(n - 1, stop)):
-            left = y[max(0, index - half) : index]
-            right = y[index + 1 : min(n, index + half)]
-            window = np.concatenate([left, right])
-            if window.size < 3:
-                continue
-            if y[index] > y[index - 1] and y[index] > y[index + 1]:
-                if y[index] - float(np.min(window)) >= prominence:
-                    hi_set.add(index)
-            if y[index] < y[index - 1] and y[index] < y[index + 1]:
-                if float(np.max(window)) - y[index] >= prominence:
-                    lo_set.add(index)
+    hi_set, lo_set = _edge_peak_sets(y, hi, lo, prominence=prominence, half=half)
     if y[0] > y[1] and y[0] >= y[2]:
         right = y[1 : min(n, half)]
         if right.size >= 2 and y[0] - float(np.min(right)) >= prominence:
@@ -777,6 +1008,77 @@ def _score_polarity(
 # ── Internal: ECG ───────────────────────────────────────────────────────────
 
 
+def _ecg_offset_alignment(
+    peaks: np.ndarray,
+    *,
+    offset_ms: float,
+    align: bool,
+    area_like: np.ndarray | None,
+    frame_time_ms: float,
+    n_frames: int,
+    rr_ms: float,
+    trusted_alignment: bool,
+    warnings: set[str],
+) -> tuple[float, float]:
+    offset = float(offset_ms)
+    alignment_quality = 0.25
+    if abs(offset) < 1e-9 and align and area_like is not None:
+        offset, alignment_quality = _align_ecg_offset(peaks, area_like, frame_time_ms, n_frames, rr_ms)
+        if alignment_quality < 0.30:
+            warnings.add("ecg_not_aligned")
+    elif abs(offset) > 1e-9:
+        alignment_quality = 0.85  # trusted DICOM trigger offset
+    elif trusted_alignment:
+        alignment_quality = 0.90  # burned-in trace already shares the video time base
+    elif area_like is None:
+        warnings.add("ecg_not_aligned")
+    return offset, alignment_quality
+
+
+def _ecg_cycle_from_peak(
+    ed: int,
+    *,
+    all_frames: np.ndarray,
+    n_frames: int,
+    period_frames: int,
+    frame_time_ms: float,
+    area_like: np.ndarray | None,
+    alignment_quality: float,
+    warnings: set[str],
+) -> PhaseCycle | None:
+    following = all_frames[all_frames > ed]
+    preceding = all_frames[all_frames < ed]
+    # Even an R-peak outside the clip fixes this beat's true RR. Never use
+    # the truncated tail duration as RR (it shifted the final ES early).
+    rr_frames = (
+        int(following[0] - ed) if following.size else int(ed - preceding[-1]) if preceding.size else period_frames
+    )
+    rr = rr_frames * frame_time_ms
+    if not (60000.0 / _MAX_HR_BPM <= rr <= 60000.0 / _MIN_HR_BPM):
+        return None
+    end = min(n_frames, int(ed) + rr_frames)
+    partial = not following.size or int(ed) + rr_frames > n_frames
+    if end - ed < 4:
+        return None
+    es = _es_in_window(area_like, int(ed), end, rr_frames, frame_time_ms)
+    cycle_source = "ecg+area"
+    if es is None:
+        # A prior stays explicit and cannot invent an ES at the clip edge.
+        es = int(ed) + max(3, int(round(_expected_systole_ms(rr) / frame_time_ms)))
+        cycle_source = "ecg+prior"
+        warnings.add("es_from_prior")
+    if not (ed < es < end):
+        return None
+    return PhaseCycle(
+        ed_frame=int(ed),
+        es_frame=es,
+        end_frame=int(end),
+        confidence=_clamp(alignment_quality),
+        source=cycle_source,
+        partial=partial,
+    )
+
+
 def _cycles_from_ecg(
     r_peaks_ms: np.ndarray,
     n_frames: int,
@@ -796,18 +1098,17 @@ def _cycles_from_ecg(
     if rr_ms <= 0:
         return _EcgCycles([], 0.0, False)
 
-    offset = float(offset_ms)
-    alignment_quality = 0.25
-    if abs(offset) < 1e-9 and align and area_like is not None:
-        offset, alignment_quality = _align_ecg_offset(peaks, area_like, frame_time_ms, n_frames, rr_ms)
-        if alignment_quality < 0.30:
-            warnings.add("ecg_not_aligned")
-    elif abs(offset) > 1e-9:
-        alignment_quality = 0.85  # trusted DICOM trigger offset
-    elif trusted_alignment:
-        alignment_quality = 0.90  # burned-in trace already shares the video time base
-    elif area_like is None:
-        warnings.add("ecg_not_aligned")
+    offset, alignment_quality = _ecg_offset_alignment(
+        peaks,
+        offset_ms=offset_ms,
+        align=align,
+        area_like=area_like,
+        frame_time_ms=frame_time_ms,
+        n_frames=n_frames,
+        rr_ms=rr_ms,
+        trusted_alignment=trusted_alignment,
+        warnings=warnings,
+    )
 
     all_frames = np.unique(np.rint((peaks - offset) / frame_time_ms).astype(np.int64))
     frame_idx = all_frames[(all_frames >= 0) & (all_frames < n_frames)]
@@ -821,39 +1122,18 @@ def _cycles_from_ecg(
     confidence = _clamp(alignment_quality)
 
     for ed in frame_idx:
-        following = all_frames[all_frames > ed]
-        preceding = all_frames[all_frames < ed]
-        # Even an R-peak outside the clip fixes this beat's true RR. Never use
-        # the truncated tail duration as RR (it shifted the final ES early).
-        rr_frames = (
-            int(following[0] - ed) if following.size else int(ed - preceding[-1]) if preceding.size else period_frames
+        cycle = _ecg_cycle_from_peak(
+            int(ed),
+            all_frames=all_frames,
+            n_frames=n_frames,
+            period_frames=period_frames,
+            frame_time_ms=frame_time_ms,
+            area_like=area_like,
+            alignment_quality=confidence,
+            warnings=warnings,
         )
-        rr = rr_frames * frame_time_ms
-        if not (60000.0 / _MAX_HR_BPM <= rr <= 60000.0 / _MIN_HR_BPM):
-            continue
-        end = min(n_frames, int(ed) + rr_frames)
-        partial = not following.size or int(ed) + rr_frames > n_frames
-        if end - ed < 4:
-            continue
-        es = _es_in_window(area_like, int(ed), end, rr_frames, frame_time_ms)
-        cycle_source = "ecg+area"
-        if es is None:
-            # A prior stays explicit and cannot invent an ES at the clip edge.
-            es = int(ed) + max(3, int(round(_expected_systole_ms(rr) / frame_time_ms)))
-            cycle_source = "ecg+prior"
-            warnings.add("es_from_prior")
-        if not (ed < es < end):
-            continue
-        cycles.append(
-            PhaseCycle(
-                ed_frame=int(ed),
-                es_frame=int(es),
-                end_frame=int(end),
-                confidence=confidence,
-                source=cycle_source,
-                partial=partial,
-            )
-        )
+        if cycle is not None:
+            cycles.append(cycle)
     return _EcgCycles(cycles, alignment_quality, irregular)
 
 

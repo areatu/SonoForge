@@ -37,6 +37,10 @@ python -m pip install --disable-pip-version-check -q \
   "pydicom==$(locked pydicom)" \
   "types-PyYAML==$(locked types-PyYAML)"
 
+# Wheels ship .pyi files but omit the PEP 561 marker; activate their own stubs
+# instead of treating Qt as Any or installing a differently versioned stub package.
+python scripts/activate_pyside6_stubs.py
+
 LOG="$(mktemp)"
 trap 'rm -f "$LOG"' EXIT
 
