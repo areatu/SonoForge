@@ -13,6 +13,7 @@ from echo_personal_tool.application.workers.dcm_export_worker import (
     DCM_EXPORT_FAILURE_CODE,
     DcmRangeExportWorker,
 )
+from echo_personal_tool.presentation.anonymization_filter import frame_masker
 from tests.fixtures.generate_synthetic_dicom import write_synthetic_multiframe_dicom
 
 
@@ -157,7 +158,7 @@ def test_anonymized_range_removes_identifiers_and_remaps_uid(tmp_path: Path) -> 
     old_uid = ds.SOPInstanceUID
     ds.save_as(src, enforce_file_format=True)
     dest = tmp_path / "out.dcm"
-    worker = DcmRangeExportWorker(src, dest, frame_range=(1, 2), anonymize=True)
+    worker = DcmRangeExportWorker(src, dest, frame_range=(1, 2), anonymize=True, mask=frame_masker(src))
     failed = []
     worker.signals.failed.connect(failed.append)
     worker.run()

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
 
@@ -75,12 +76,14 @@ class DcmRangeExportWorker(QRunnable):
         parent: QObject | None = None,
         *,
         anonymize: bool = False,
+        mask: Callable[[np.ndarray], np.ndarray] | None = None,
     ) -> None:
         super().__init__()
         self._source_path = Path(source_path)
         self._dest_path = Path(dest_path)
         self._frame_range = frame_range
         self._anonymize = anonymize
+        self._mask = mask
         self.signals = DcmExportSignals()
         self.setAutoDelete(True)
 
@@ -126,13 +129,12 @@ class DcmRangeExportWorker(QRunnable):
                 clean_tags,
                 with_export_salt,
             )
-            from echo_personal_tool.presentation.anonymization_filter import frame_masker
 
             options = with_export_salt(DeidentificationOptions(dataset_transfer=True)).effective()
             clean_tags(ds, options)
             apply_dataset_profile(ds, UidRemapper(salt=options.uid_salt))
             ds.file_meta.MediaStorageSOPInstanceUID = ds.SOPInstanceUID
-            mask = frame_masker(self._source_path)
+            mask = self._mask
             if mask is not None:
                 for index in range(len(selected)):
                     selected[index] = mask(selected[index])

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QWidget
 
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.domain.models import InstanceMetadata
+from echo_personal_tool.presentation.anonymization_filter import frame_masker
 
 
 def request_dicom_export(
@@ -40,8 +41,14 @@ def request_dicom_export(
     from echo_personal_tool.application.workers.dcm_export_worker import DcmRangeExportWorker
 
     show_status(tr("status.dcm_exporting"))
+    mask = frame_masker(instance.path) if anonymize else None
     worker = DcmRangeExportWorker(
-        source_path=instance.path, dest_path=Path(dest), frame_range=frame_range, anonymize=anonymize, parent=parent
+        source_path=instance.path,
+        dest_path=Path(dest),
+        frame_range=frame_range,
+        anonymize=anonymize,
+        mask=mask,
+        parent=parent,
     )
     worker.signals.progress.connect(
         lambda current, total: show_status(tr("status.dcm_export_progress", current=current, total=total)),
