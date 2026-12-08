@@ -235,8 +235,7 @@ def _vendor_fallback_frame_valid(frame: np.ndarray) -> bool:
     has_time_ticks = scales.time_scale.confidence >= 0.4 and len(scales.time_scale.tick_positions) >= 5
     velocity_scales = (scales.left_velocity_scale, scales.right_velocity_scale)
     has_velocity_scale = any(
-        scale is not None and scale.confidence >= 0.4 and len(scale.tick_rows) >= 4
-        for scale in velocity_scales
+        scale is not None and scale.confidence >= 0.4 and len(scale.tick_rows) >= 4 for scale in velocity_scales
     )
     valid = has_time_ticks and has_velocity_scale
     logger.debug(
@@ -600,7 +599,9 @@ def _samsung_refined_roi(arr: np.ndarray, scales: SamsungDopplerScales) -> Doppl
     return None
 
 
-def _samsung_tick_roi(dataset: Dataset, arr: np.ndarray, tick_result: TickDetectionResult) -> DopplerSpectrogramRoi | None:
+def _samsung_tick_roi(
+    dataset: Dataset, arr: np.ndarray, tick_result: TickDetectionResult
+) -> DopplerSpectrogramRoi | None:
     """Derive a relaxed ROI from validated time ticks and the panel boundary."""
     height, width = arr.shape[:2]
     tick_x0 = min(tick_result.tick_positions)
@@ -643,7 +644,8 @@ def _samsung_dark_band_roi(arr: np.ndarray) -> DopplerSpectrogramRoi | None:
     """Last-resort dark-band ROI detection with geometry validation."""
     try:
         detected = detect_spectrogram_roi(arr)
-    except Exception:  # noqa: BLE001 - reviewed boundary
+    except Exception as exc:  # noqa: BLE001 - reviewed best-effort probe
+        log_boundary_failure(logger, "vendor_calibration.dark_band_roi", exc, code="invalid", level=logging.DEBUG)
         return None
     if detected is None:
         return None
@@ -782,15 +784,11 @@ def _samsung_baseline(arr: np.ndarray, roi: DopplerSpectrogramRoi) -> float:
     baseline_y = roi.y0 + roi.height / 2.0
     try:
         plateau_y = _samsung_plateau_baseline(_samsung_gray_frame(arr), roi)
-    except Exception:  # noqa: BLE001 - reviewed boundary
-        logger.debug("Samsung tick fallback: baseline detection failed")
-        return baseline_y
-    if plateau_y is not None:
-        return plateau_y
-    try:
+        if plateau_y is not None:
+            return plateau_y
         detected_baseline = detect_baseline_y(arr, roi)
-    except Exception:  # noqa: BLE001 - reviewed boundary
-        logger.debug("Samsung tick fallback: baseline detection failed")
+    except Exception as exc:  # noqa: BLE001 - reviewed boundary
+        log_boundary_failure(logger, "vendor_calibration.samsung_baseline", exc, code="invalid", level=logging.DEBUG)
         return baseline_y
     return float(detected_baseline) if detected_baseline is not None else baseline_y
 

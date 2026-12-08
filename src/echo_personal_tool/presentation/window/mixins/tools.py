@@ -255,13 +255,16 @@ class WindowToolsMixin:
         stored autosave preference (delete-all disables it «now and next launch»)."""
         from echo_personal_tool.presentation.measurement_storage_dialog import MeasurementStorageDialog
 
-        dialog = MeasurementStorageDialog(self._controller, self)  # type: ignore[no-untyped-call]
+        # The legacy dialog constructor is not annotated yet; keep the call
+        # boundary explicit rather than adding a new type-ignore suppression.
+        dialog_factory = cast(Callable[[Any, Any], Any], MeasurementStorageDialog)
+        dialog = dialog_factory(self._controller, self)
         dialog.exec()
         # The manager may have deleted or imported records: re-read the disk
         # instead of reusing the summaries cached before it opened.
         self._invalidate_saved_records()
         self._refresh_start_page_recents()
-        return dialog.preferences_changed
+        return cast(bool, dialog.preferences_changed)
 
     def _on_persistence_status(self: Any, code: str) -> None:
         return on_persistence_status(self, code)

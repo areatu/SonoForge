@@ -543,6 +543,19 @@ def _sync_qt_base_translators() -> None:
             _QT_TRANSLATORS.append(translator)
 
 
+def _localize_visible_file_dialog(dialog_ref: weakref.ReferenceType[QFileDialog]) -> None:
+    """Reapply captions after show without retaining a possibly deleted dialog."""
+    dialog = dialog_ref()
+    if dialog is None:
+        return
+    try:
+        visible = dialog.isVisible()
+    except RuntimeError:
+        return
+    if visible:
+        _localize_file_dialog(dialog)
+
+
 def _localize_file_dialog(dialog: QFileDialog) -> None:
     """Translate standard QFileDialog labels, buttons, and navigation tooltips."""
     from PySide6.QtWidgets import QFileDialog as _RealQFileDialog
@@ -582,6 +595,13 @@ def _style_dialog(dialog: QFileDialog) -> None:
     from echo_personal_tool.presentation.theme.dialog_outline import ensure_dialog_outline
 
     _localize_file_dialog(dialog)
+    # Qt retranslates built-in QFileDialog captions when the non-native dialog
+    # is shown, overwriting setLabelText (e.g. Russian «Выбрать» → «Открыть»).
+    # Reapply after show without keeping the dialog alive from the timer.
+    from PySide6.QtCore import QTimer
+
+    dialog_ref = weakref.ref(dialog)
+    QTimer.singleShot(0, lambda: _localize_visible_file_dialog(dialog_ref))
     ensure_dialog_outline(dialog)
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QIcon, QPalette, QPixmap

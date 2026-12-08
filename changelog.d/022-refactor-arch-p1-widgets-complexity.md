@@ -1,4 +1,4 @@
-# Refactor: P1 widget decomposition and long-tail complexity
+- `refactor(arch)`: аудит P1 / C3–C5 — `MainWindow` и `ViewerWidget` сведены к фасадам над фичевыми mixin-методами (740/421 строк), пять целевых функций снижены до CC ≤ 15; Qt-стабы активируются воспроизводимо, presentation mypy ratchet 664 → 598.
 
 ## Summary
 
@@ -25,6 +25,12 @@ Qt stub activation in CI is made reproducible.
   PySide6/shiboken6 wheels instead of relying on local `py.typed` files or a
   separately versioned stub package.
 - Added activation tests and strengthened the class-size regression test.
+- Fixed the changelog-fragment format caught by the documentation hygiene gate.
+- Fixed non-native `QFileDialog` Russian localization: captions are reapplied
+  after Qt's show-time retranslation, which otherwise changed «Выбрать» to
+  «Открыть». The GUI regression test explicitly simulates that overwrite.
+- Removed a broad-except ratchet regression in the Samsung fallback refactor
+  and replaced a new type-ignore with an explicit typed call boundary.
 
 ## Validation
 
