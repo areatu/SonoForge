@@ -10,10 +10,10 @@ shows — with :mod:`ase_reference_norms` as a fallback for plain calipers.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping
-from dataclasses import replace
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from echo_personal_tool.domain.calculators.models import CalculationsSnapshot
@@ -31,7 +31,15 @@ from echo_personal_tool.domain.models.linear_measurement import (
     LinearMeasurement,
     is_unnamed_caliper_label,
 )
-from echo_personal_tool.domain.models.measurements import MeasurementSnapshot, StrainReport
+from echo_personal_tool.domain.models.measurements import (
+    ChamberSimpsonResult,
+    DopplerFlowResult,
+    DopplerResults,
+    LvefResult,
+    LvViewMetrics,
+    MeasurementSnapshot,
+    StrainReport,
+)
 from echo_personal_tool.domain.models.report_repeat import ReportRepeat
 from echo_personal_tool.domain.models.value_origin import (
     METHOD_DOPPLER_CALIPER,
@@ -84,6 +92,7 @@ from echo_personal_tool.domain.services.report_document import ReportGroup as Re
 from echo_personal_tool.domain.services.report_document import ReportValue as ReportValue
 from echo_personal_tool.domain.services.report_document import without_values as without_values
 from echo_personal_tool.domain.services.report_imt import imt_report_values
+from echo_personal_tool.domain.services.report_label_groups import group_for_label as group_for_label
 from echo_personal_tool.domain.services.report_norm_lookup import (
     LABEL_TO_PARAM_ID,
     UNIT_SCALE,
@@ -271,142 +280,6 @@ def format_sex(sex: str) -> str:
     return tr("report.sex_unknown")
 
 
-def group_for_label(label: str) -> str:
-    """Anatomical group a measurement label belongs to.
-
-    The order of the checks matters: ``MVd`` and ``MR`` belong to the mitral
-    valve even though they contain letters that also match other rules.
-    """
-    text = label.casefold().strip()
-    tokens = {token.strip(".,:;()") for token in text.replace("/", " ").split()}
-
-    # Organ blocks of the non-cardiac profiles (item 2/3) come first: their
-    # labels share words with the cardiac rules («Головка ПЖ», «Брюшная аорта»,
-    # «Синус правой почки» vs the aortic sinuses).
-    if any(keyword in text for keyword in ("мочев", "bladder")) or tokens & {"мп"}:
-        return GROUP_KIDNEY
-    if any(keyword in text for keyword in ("почк", "почеч", "kidney", "renal", "паренхим", "parenchyma")):
-        return GROUP_KIDNEY
-    if any(keyword in text for keyword in ("щитовид", "щж", "перешеек", "thyroid", "isthmus", "тирео", "lobe")):
-        return GROUP_THYROID
-    if any(
-        keyword in text
-        for keyword in (
-            "ким",
-            "имт",
-            "imt",
-            "сонн",
-            "carot",
-            "позвоноч",
-            "vertebr",
-            "подключич",
-            "subclav",
-            "прецеребр",
-            "precerebr",
-            "brachio",
-        )
-    ) or tokens & {"оса", "вса", "нса", "бца", "бцс", "cca", "ica", "eca", "bct"}:
-        return GROUP_PRECEREBRAL
-    if any(
-        keyword in text
-        for keyword in (
-            "печени",
-            "liver",
-            "квр",
-            "желч",
-            "gallblad",
-            "воротн",
-            "portal",
-            "проток",
-            "duct",
-            "поджелуд",
-            "панкре",
-            "pancrea",
-            "брюшн",
-            "abdominal",
-            "головк",
-            "тело",
-            "хвост",
-        )
-    ) or tokens & {"жп", "gb", "пв", "ожп", "хвк", "cbd"}:
-        return GROUP_ABDOMEN
-
-    if tokens & {"mr", "mv", "mva", "mvd", "ms", "pht"} or "митр" in text or "mitral" in text:
-        return GROUP_MITRAL_VALVE
-    if tokens & {"e", "a", "e/a", "dt", "ivrt"} or text.startswith(("e'", "e/e'", "e/")):
-        return GROUP_MITRAL_VALVE
-
-    if tokens & {"tr", "tv", "ts"} or "трикусп" in text or "tricuspid" in text:
-        return GROUP_TRICUSPID_VALVE
-    if tokens & {"pv", "pr", "rvot", "paat"}:
-        return GROUP_RIGHT_VENTRICLE
-    if tokens & {"av", "ar", "ava", "annulus", "lvot", "lvotd", "vti", "vmax", "pgmax", "vmean", "pgmean"}:
-        return GROUP_AORTIC_VALVE
-    if text.startswith(("ao ", "ao_")) or "аорт" in text or "aort" in text or "prox ao" in text:
-        return GROUP_AORTIC_VALVE
-
-    if any(keyword in text for keyword in ("psv", "edv", "ri", "s/d", "стен", "sten", "carot", "сонн", " vertebr")):
-        return GROUP_VESSELS
-    if text.startswith(("s1", "s2", "d1", "d2", "%s", "%d")):
-        return GROUP_VESSELS
-
-    if any(keyword in text for keyword in ("площадь", "объем", "объём", "area", "volume", "planim")):
-        return GROUP_PLANIMETRY
-
-    if any(keyword in text for keyword in ("ла ", "лп", "la ", "lav", "left atr", "левое предсерд")) or tokens & {
-        "la",
-        "lal",
-        "lav",
-        "lavi",
-    }:
-        return GROUP_LEFT_ATRIUM
-    # «НПВ» / "IVC" (and the M-mode pair «НПВ выдох» / «НПВ вдох») belong to
-    # the right atrium; organ labels never reach here (blocks above) and none
-    # of them contains "ivc" as a substring ("LIV-IVS" → "liv-ivs").
-    if any(keyword in text for keyword in ("нпв", "ivc")):
-        return GROUP_RIGHT_ATRIUM
-    if tokens & {"ra", "rav"} or "пп" in tokens or "правое предсерд" in text or "right atr" in text:
-        return GROUP_RIGHT_ATRIUM
-    if any(
-        keyword in text
-        for keyword in ("rv", "rvedv", "rvesv", "tapse", "fac", "rв", "пж", "right vent", "правый желуд")
-    ):
-        return GROUP_RIGHT_VENTRICLE
-    if any(
-        keyword in text
-        for keyword in (
-            "lv",
-            "lvedd",
-            "lvidd",
-            "lvesd",
-            "lvids",
-            "ivsd",
-            "lvpwd",
-            "lvm",
-            "rwt",
-            "gls",
-            "кдо",
-            "ксо",
-            "кдр",
-            "кср",
-            "мжп",
-            "зслж",
-            "фв",
-            "отс",
-            "левый желуд",
-            "left vent",
-            "edvi",
-            "esvi",
-            "teich",
-            "тейх",
-            "диастол",
-            "diastol",
-        )
-    ):
-        return GROUP_LEFT_VENTRICLE
-    return GROUP_OTHER
-
-
 def _value(
     label: str,
     measurement_id: str,
@@ -540,167 +413,204 @@ def _strain_report_notes(strain: StrainReport) -> tuple[str, ...]:
     return tuple(notes)
 
 
-def _append_left_ventricle_report_values(
+def _add(values: list[ReportValue], item: ReportValue | None) -> None:
+    """Append a row unless the builder produced none (a missing value has no row)."""
+    if item is not None:
+        values.append(item)
+
+
+class _Row(NamedTuple):
+    """Declarative spec of one numeric report row; the section names the group and sex."""
+
+    label: str
+    measurement_id: str
+    value: float | None
+    unit: str
+    norm_label: str | None = None
+    origin: ValueOrigin | None = None
+    parameter_id: str = ""
+
+
+def _add_rows(values: list[ReportValue], rows: Iterable[_Row], *, sex: str, group: str) -> None:
+    """Append every row of a spec table that has a value, in table order."""
+    for row in rows:
+        _add(
+            values,
+            _value(
+                row.label,
+                row.measurement_id,
+                row.value,
+                row.unit,
+                sex=sex,
+                group=group,
+                norm_label=row.norm_label,
+                origin=row.origin,
+                parameter_id=row.parameter_id,
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class _ReportContext:
+    """Per-report settings every section reads: the patient's sex and the display units."""
+
+    sex: str
+    calibrated: bool
+    volume_unit: str
+    area_unit: str
+    length_unit: str
+    length_scale: float
+
+    @classmethod
+    def for_snapshot(cls, snapshot: MeasurementSnapshot, *, sex: str, length_display_unit: str) -> _ReportContext:
+        """Units of one study: pixels when uncalibrated, else mL/cm² and the chosen length unit."""
+        calibrated = snapshot.spacing_calibrated
+        in_cm = calibrated and length_display_unit == "cm"
+        return cls(
+            sex=sex,
+            calibrated=calibrated,
+            volume_unit="mL" if calibrated else "px³",
+            area_unit="cm²" if calibrated else "px²",
+            length_unit=("cm" if in_cm else "mm") if calibrated else "px",
+            length_scale=0.1 if in_cm else 1.0,
+        )
+
+    def volume(self, value: float | None) -> float | None:
+        """A stored volume in the display unit of the study."""
+        return volume_for_display(value, calibrated=self.calibrated)
+
+    def area(self, value: float | None) -> float | None:
+        """A stored area in the display unit of the study."""
+        return area_for_display(value, calibrated=self.calibrated)
+
+    def length(self, value: float | None) -> float | None:
+        """A length in millimetres converted to the chosen display unit."""
+        return None if value is None else value * self.length_scale
+
+
+def _simpson_method(lvef: LvefResult | None) -> str:
+    return METHOD_SIMPSON_BIPLANE if getattr(lvef, "method", "") == "simpson_biplan" else METHOD_SIMPSON_MONOPLANE
+
+
+# ── left ventricle ──────────────────────────────────────────────────────────
+
+
+def _append_simpson_view_values(
     values: list[ReportValue],
-    snapshot: MeasurementSnapshot,
+    lvef: LvefResult,
+    metrics: LvViewMetrics,
     *,
-    sex: str,
-    volume_unit: str,
-    calibrated: bool,
-    length_unit: str,
-    length_scale: float,
+    view_key: str,
+    view_label: str,
+    method: str,
+    ctx: _ReportContext,
 ) -> None:
-    """Append Simpson, Teichholz, and linear-derived LV measurements."""
+    """Length and the two volumes of one apical view; they cite the contours of that view only."""
+    length_phase = "ed" if metrics.length_ed_mm is not None else "es"
+    length = metrics.length_ed_mm if metrics.length_ed_mm is not None else metrics.length_es_mm
+    rows = (
+        _Row(
+            tr("domain.report.lv_length", view=view_label),
+            f"lv.length_{view_key}",
+            ctx.length(length),
+            ctx.length_unit,
+            origin=simpson_origin(lvef, method_id=method, views=(view_key,), phase=length_phase),
+        ),
+        _Row(
+            tr("domain.report.kdo_lv", view=view_label),
+            view_measurement_id("kdo", view_label),
+            ctx.volume(metrics.edv_ml),
+            ctx.volume_unit,
+            "LVEDV",
+            simpson_origin(lvef, method_id=method, views=(view_key,), phase="ed"),
+        ),
+        _Row(
+            tr("domain.report.kso_lv", view=view_label),
+            view_measurement_id("kso", view_label),
+            ctx.volume(metrics.esv_ml),
+            ctx.volume_unit,
+            "LVESV",
+            simpson_origin(lvef, method_id=method, views=(view_key,), phase="es"),
+        ),
+    )
+    _add_rows(values, rows, sex=ctx.sex, group=GROUP_LEFT_VENTRICLE)
 
-    def scaled(value: float | None) -> float | None:
-        return None if value is None else value * length_scale
 
-    def display_volume(value: float | None) -> float | None:
-        return volume_for_display(value, calibrated=calibrated)
-
+def _append_simpson_lv_values(values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext) -> None:
+    """Simpson volumes per view and biplane, LVEF and stroke volume."""
     lvef = snapshot.lvef
-    if lvef is not None:
-        # Every value below comes from the endocardial contours of the study,
-        # and those contours recorded their clip and frame. The origins are
-        # read from that record — a contour whose lineage was not stored
-        # leaves its value unrecorded rather than guessed from the snapshot.
-        simpson_method = METHOD_SIMPSON_BIPLANE if lvef.method == "simpson_biplan" else METHOD_SIMPSON_MONOPLANE
-        ed_origin = simpson_origin(lvef, method_id=simpson_method, phase="ed")
-        es_origin = simpson_origin(lvef, method_id=simpson_method, phase="es")
-        both_origin = simpson_origin(lvef, method_id=simpson_method, phase="both")
-        for view_key, view_label, metrics in (("a4c", "4C", lvef.a4c), ("a2c", "2C", lvef.a2c)):
-            if metrics is None:
-                continue
-            length = metrics.length_ed_mm if metrics.length_ed_mm is not None else metrics.length_es_mm
-            length_phase = "ed" if metrics.length_ed_mm is not None else "es"
-            # The per-view values cite the contours of that view only.
-            view_origin = simpson_origin(lvef, method_id=simpson_method, views=(view_key,), phase=length_phase)
-            item = _value(
-                tr("domain.report.lv_length", view=view_label),
-                f"lv.length_{view_key}",
-                scaled(length),
-                length_unit,
-                sex=sex,
-                group=GROUP_LEFT_VENTRICLE,
-                origin=view_origin,
+    if lvef is None:
+        return
+    # Every value below comes from the endocardial contours of the study,
+    # and those contours recorded their clip and frame. The origins are
+    # read from that record — a contour whose lineage was not stored
+    # leaves its value unrecorded rather than guessed from the snapshot.
+    method = _simpson_method(lvef)
+    for view_key, view_label, metrics in (("a4c", "4C", lvef.a4c), ("a2c", "2C", lvef.a2c)):
+        if metrics is not None:
+            _append_simpson_view_values(
+                values, lvef, metrics, view_key=view_key, view_label=view_label, method=method, ctx=ctx
             )
-            if item:
-                values.append(item)
-            ed_here = simpson_origin(lvef, method_id=simpson_method, views=(view_key,), phase="ed")
-            es_here = simpson_origin(lvef, method_id=simpson_method, views=(view_key,), phase="es")
-            for label_key, kind, volume, origin in (
-                ("domain.report.kdo_lv", "kdo", display_volume(metrics.edv_ml), ed_here),
-                ("domain.report.kso_lv", "kso", display_volume(metrics.esv_ml), es_here),
-            ):
-                item = _value(
-                    tr(label_key, view=view_label),
-                    view_measurement_id(kind, view_label),
-                    volume,
-                    volume_unit,
-                    sex=sex,
-                    group=GROUP_LEFT_VENTRICLE,
-                    norm_label="LVEDV" if kind == "kdo" else "LVESV",
-                    origin=origin,
-                )
-                if item:
-                    values.append(item)
-        for label_key, measurement_id, volume, origin in (
-            ("domain.report.kdo_lv", "lv.edv_bp", display_volume(lvef.edv_bi_ml), ed_origin),
-            ("domain.report.kso_lv", "lv.esv_bp", display_volume(lvef.esv_bi_ml), es_origin),
-        ):
-            item = _value(
-                tr(label_key, view="BP"),
-                measurement_id,
-                volume,
-                volume_unit,
-                sex=sex,
-                group=GROUP_LEFT_VENTRICLE,
-                norm_label="LVEDV" if measurement_id == "lv.edv_bp" else "LVESV",
-                origin=origin,
-            )
-            if item:
-                values.append(item)
-        item = _value(
-            tr("domain.report.lvef"),
-            "lv.ef_bp",
-            lvef.lvef_percent,
-            "%",
-            sex=sex,
-            group=GROUP_LEFT_VENTRICLE,
-            norm_label="LVEF",
-            origin=both_origin,
-        )
-        if item:
-            values.append(item)
-        item = _value(
-            tr("domain.report.sv"),
-            "lv.sv",
-            display_volume(lvef.sv_ml),
-            volume_unit,
-            sex=sex,
-            group=GROUP_LEFT_VENTRICLE,
-            norm_label="LVSV",
-            # Stroke volume is EDV − ESV of the contours, not of the M-mode
-            # calipers: the origin must name the Simpson contours.
-            origin=both_origin,
-        )
-        if item:
-            values.append(item)
+    both_origin = simpson_origin(lvef, method_id=method, phase="both")
+    rows = (
+        _Row(
+            tr("domain.report.kdo_lv", view="BP"),
+            "lv.edv_bp",
+            ctx.volume(lvef.edv_bi_ml),
+            ctx.volume_unit,
+            "LVEDV",
+            simpson_origin(lvef, method_id=method, phase="ed"),
+        ),
+        _Row(
+            tr("domain.report.kso_lv", view="BP"),
+            "lv.esv_bp",
+            ctx.volume(lvef.esv_bi_ml),
+            ctx.volume_unit,
+            "LVESV",
+            simpson_origin(lvef, method_id=method, phase="es"),
+        ),
+        _Row(tr("domain.report.lvef"), "lv.ef_bp", lvef.lvef_percent, "%", "LVEF", both_origin),
+        # Stroke volume is EDV − ESV of the contours, not of the M-mode
+        # calipers: the origin must name the Simpson contours.
+        _Row(tr("domain.report.sv"), "lv.sv", ctx.volume(lvef.sv_ml), ctx.volume_unit, "LVSV", both_origin),
+    )
+    _add_rows(values, rows, sex=ctx.sex, group=GROUP_LEFT_VENTRICLE)
 
+
+def _append_teichholz_values(values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext) -> None:
+    """Teichholz volumes, EF and SV from the M-mode diameters."""
     teichholz = snapshot.teichholz
-    if teichholz is not None:
-        teich_ed_origin = linear_caliper_origin(snapshot, LVEDD_ALIASES, METHOD_TEICHHOLZ)
-        teich_es_origin = linear_caliper_origin(snapshot, LVESD_ALIASES, METHOD_TEICHHOLZ)
-        teich_both_origin = caliper_pair_origin(snapshot, METHOD_TEICHHOLZ)
-        rows: tuple[tuple[str, str, float | None, str, str | None, ValueOrigin | None], ...] = (
-            (_label_catalog("lv.edv_teich"), "lv.edv_teich", teichholz.edv_ml, "mL", "LVEDV", teich_ed_origin),
-            (_label_catalog("lv.esv_teich"), "lv.esv_teich", teichholz.esv_ml, "mL", "LVESV", teich_es_origin),
-            (_label_catalog("lv.ef_teich"), "lv.ef_teich", teichholz.lvef_percent, "%", "LVEF", teich_both_origin),
-            (tr("result.lv_sv_teich"), "lv.sv", teichholz.sv_ml, "mL", None, teich_both_origin),
-        )
-        for label, measurement_id, value, unit, norm_label, row_origin in rows:
-            item = _value(
-                label,
-                measurement_id,
-                value,
-                unit,
-                sex=sex,
-                group=GROUP_LEFT_VENTRICLE,
-                norm_label=norm_label,
-                origin=row_origin,
-                parameter_id="lv.sv_teich" if measurement_id == "lv.sv" else measurement_id,
-            )
-            if item:
-                values.append(item)
+    if teichholz is None:
+        return
+    ed_origin = linear_caliper_origin(snapshot, LVEDD_ALIASES, METHOD_TEICHHOLZ)
+    es_origin = linear_caliper_origin(snapshot, LVESD_ALIASES, METHOD_TEICHHOLZ)
+    both_origin = caliper_pair_origin(snapshot, METHOD_TEICHHOLZ)
+    rows = (
+        _Row(_label_catalog("lv.edv_teich"), "lv.edv_teich", teichholz.edv_ml, "mL", "LVEDV", ed_origin),
+        _Row(_label_catalog("lv.esv_teich"), "lv.esv_teich", teichholz.esv_ml, "mL", "LVESV", es_origin),
+        _Row(_label_catalog("lv.ef_teich"), "lv.ef_teich", teichholz.lvef_percent, "%", "LVEF", both_origin),
+        _Row(tr("result.lv_sv_teich"), "lv.sv", teichholz.sv_ml, "mL", None, both_origin, "lv.sv_teich"),
+    )
+    _add_rows(values, rows, sex=ctx.sex, group=GROUP_LEFT_VENTRICLE)
 
+
+def _append_lv_mass_values(values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext) -> None:
+    """LV mass and relative wall thickness."""
     # LV mass and relative wall thickness are computed from the same M-mode
     # calipers as Teichholz (EDD/ESD, PWT, IVST), so they carry the caliper
     # origin instead of «происхождение не записано».
-    linear_derived_origin = linear_caliper_origin(snapshot, LVEDD_ALIASES | LVESD_ALIASES, METHOD_LINEAR_DERIVED)
-    item = _value(
-        _label("panel.lv_mass"),
-        "lv.mass",
-        snapshot.lvm_g,
-        "g",
-        sex=sex,
-        group=GROUP_LEFT_VENTRICLE,
-        norm_label="LVM",
-        origin=linear_derived_origin,
+    origin = linear_caliper_origin(snapshot, LVEDD_ALIASES | LVESD_ALIASES, METHOD_LINEAR_DERIVED)
+    rows = (
+        _Row(_label("panel.lv_mass"), "lv.mass", snapshot.lvm_g, "g", "LVM", origin),
+        _Row(_label("result.rwt"), "lv.rwt", snapshot.rwt, "", "RWT", origin),
     )
-    if item:
-        values.append(item)
-    item = _value(
-        _label("result.rwt"),
-        "lv.rwt",
-        snapshot.rwt,
-        "",
-        sex=sex,
-        group=GROUP_LEFT_VENTRICLE,
-        norm_label="RWT",
-        origin=linear_derived_origin,
-    )
-    if item:
-        values.append(item)
+    _add_rows(values, rows, sex=ctx.sex, group=GROUP_LEFT_VENTRICLE)
+
+
+def _append_lv_function_text_values(
+    values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext
+) -> None:
+    """Diastolic grade, the diastology assessment and the stress-echo scoring of the LV group."""
     if snapshot.diastology_grade:
         values.append(_text_value(tr("domain.report.diastolic"), snapshot.diastology_grade, group=GROUP_LEFT_VENTRICLE))
     _append_diastology_report_values(values, snapshot, group=GROUP_LEFT_VENTRICLE)
@@ -748,6 +658,9 @@ def _append_diastology_report_values(
         values.append(_text_value(tr("domain.report.diastology_note"), note, group=group))
 
 
+# ── atria, IVC and right ventricle ──────────────────────────────────────────
+
+
 def _ivc_pair_mm(measurements: Iterable[LinearMeasurement]) -> tuple[float | None, float | None]:
     """Newest M-mode IVC diameters (expiration, inspiration) in mm.
 
@@ -766,454 +679,432 @@ def _ivc_pair_mm(measurements: Iterable[LinearMeasurement]) -> tuple[float | Non
     return exp, insp
 
 
-def _append_chamber_report_values(
-    values: list[ReportValue],
-    snapshot: MeasurementSnapshot,
-    *,
-    sex: str,
-    volume_unit: str,
-    area_unit: str,
-    calibrated: bool,
-) -> None:
-    """Append atrial and right-ventricular measurements."""
-    la = snapshot.la_simpson
+def _la_simpson_rows(la: ChamberSimpsonResult, ctx: _ReportContext) -> list[_Row]:
+    """Atrial volumes and area traced on the apical views."""
+    from echo_personal_tool.domain.calculations.chamber_simpson import (
+        confirmed_biplane_es_volume_ml,
+        es_volume_from_view,
+    )
 
-    def display_volume(value: float | None) -> float | None:
-        return volume_for_display(value, calibrated=calibrated)
-
-    def display_area(value: float | None) -> float | None:
-        return area_for_display(value, calibrated=calibrated)
-
-    if la is not None:
-        from echo_personal_tool.domain.calculations.chamber_simpson import (
-            confirmed_biplane_es_volume_ml,
-            es_volume_from_view,
+    # Item 5 (2026-11-18): every measured row cites its contours — the
+    # atrial volumes used to print without any provenance at all.
+    rows = [
+        _Row(
+            _label_catalog("la.lav_a4c"),
+            "la.lav_a4c",
+            ctx.volume(es_volume_from_view(la.a4c)),
+            ctx.volume_unit,
+            "LAV",
+            simpson_origin(la, method_id=METHOD_SIMPSON_MONOPLANE, views=("a4c",), phase="es"),
         )
-
-        # Item 5 (2026-11-18): every measured row cites its contours — the
-        # atrial volumes used to print without any provenance at all.
-        mono_origin = simpson_origin(la, method_id=METHOD_SIMPSON_MONOPLANE, views=("a4c",), phase="es")
-        volumes = [("la.lav_a4c", es_volume_from_view(la.a4c), mono_origin)]
-        # The averaged monoplane value is not promoted to the «LAV (biplane)»
-        # row; only a confirmed coupled-disk result can fill it (F08).
-        biplane_volume = confirmed_biplane_es_volume_ml(la)
-        if biplane_volume is not None:
-            volumes.append(
-                ("la.lav_bp", biplane_volume, simpson_origin(la, method_id=METHOD_SIMPSON_BIPLANE, phase="es"))
+    ]
+    # The averaged monoplane value is not promoted to the «LAV (biplane)»
+    # row; only a confirmed coupled-disk result can fill it (F08).
+    biplane_volume = confirmed_biplane_es_volume_ml(la)
+    if biplane_volume is not None:
+        rows.append(
+            _Row(
+                _label_catalog("la.lav_bp"),
+                "la.lav_bp",
+                ctx.volume(biplane_volume),
+                ctx.volume_unit,
+                "LAV",
+                simpson_origin(la, method_id=METHOD_SIMPSON_BIPLANE, phase="es"),
             )
-        for measurement_id, volume, row_origin in volumes:
-            item = _value(
-                _label_catalog(measurement_id),
-                measurement_id,
-                display_volume(volume),
-                volume_unit,
-                sex=sex,
-                group=GROUP_LEFT_ATRIUM,
-                norm_label="LAV",
-                origin=row_origin,
-            )
-            if item:
-                values.append(item)
-        item = _value(
+        )
+    rows.append(
+        _Row(
             _label_catalog("la.area"),
             "la.area",
-            display_area(la.area_cm2),
-            area_unit,
-            sex=sex,
-            group=GROUP_LEFT_ATRIUM,
-            norm_label="LA Area",
+            ctx.area(la.area_cm2),
+            ctx.area_unit,
+            "LA Area",
             # The area is a traced contour of the apical view (same lineage).
-            origin=simpson_origin(la, method_id=METHOD_PLANIMETER, views=("a4c",), phase="es"),
+            simpson_origin(la, method_id=METHOD_PLANIMETER, views=("a4c",), phase="es"),
         )
-        if item:
-            values.append(item)
-    elif snapshot.la_volume is not None and snapshot.la_volume.volume_ml is not None:
-        item = _value(
-            "LAV",
-            "la.lav_al",
-            snapshot.la_volume.volume_ml,
-            "mL",
-            sex=sex,
-            group=GROUP_LEFT_ATRIUM,
-            # The area-length record stores no contour lineage (honest gap).
-            origin=derived_origin(METHOD_PLANIMETER),
-        )
-        if item:
-            values.append(item)
+    )
+    return rows
 
+
+def _append_left_atrium_values(values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext) -> None:
+    """Simpson atrial rows, or the area-length volume of older records."""
+    if snapshot.la_simpson is not None:
+        rows = _la_simpson_rows(snapshot.la_simpson, ctx)
+    elif snapshot.la_volume is not None:
+        # The area-length record stores no contour lineage (honest gap).
+        rows = [_Row("LAV", "la.lav_al", snapshot.la_volume.volume_ml, "mL", origin=derived_origin(METHOD_PLANIMETER))]
+    else:
+        return
+    _add_rows(values, rows, sex=ctx.sex, group=GROUP_LEFT_ATRIUM)
+
+
+def _append_right_atrium_values(values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext) -> None:
+    """Right-atrial area and volume traced on the apical four-chamber view."""
     ra = snapshot.ra_simpson
-    if ra is not None:
-        from echo_personal_tool.domain.calculations.chamber_simpson import es_volume_from_view
+    if ra is None:
+        return
+    from echo_personal_tool.domain.calculations.chamber_simpson import es_volume_from_view
 
-        item = _value(
+    rows = (
+        _Row(
             _label_catalog("ra.area"),
             "ra.area",
-            display_area(ra.area_cm2),
-            area_unit,
-            sex=sex,
-            group=GROUP_RIGHT_ATRIUM,
-            norm_label="RA Area",
-            origin=simpson_origin(ra, method_id=METHOD_PLANIMETER, views=("a4c",), phase="es"),
-        )
-        if item:
-            values.append(item)
-        rav = es_volume_from_view(ra.a4c) or ra.max_volume_ml
-        item = _value(
+            ctx.area(ra.area_cm2),
+            ctx.area_unit,
+            "RA Area",
+            simpson_origin(ra, method_id=METHOD_PLANIMETER, views=("a4c",), phase="es"),
+        ),
+        _Row(
             _label("result.rav_4c"),
             "ra.vol",
-            display_volume(rav),
-            volume_unit,
-            sex=sex,
-            group=GROUP_RIGHT_ATRIUM,
-            norm_label="RAV",
-            origin=simpson_origin(ra, method_id=METHOD_SIMPSON_MONOPLANE, views=("a4c",), phase="es"),
-        )
-        if item:
-            values.append(item)
+            ctx.volume(es_volume_from_view(ra.a4c) or ra.max_volume_ml),
+            ctx.volume_unit,
+            "RAV",
+            simpson_origin(ra, method_id=METHOD_SIMPSON_MONOPLANE, views=("a4c",), phase="es"),
+        ),
+    )
+    _add_rows(values, rows, sex=ctx.sex, group=GROUP_RIGHT_ATRIUM)
 
-    # Derived RAP (ДПП) from the M-mode IVC pair (IVC-EXP / IVC-INSP): both
-    # calipers must be present; the guideline estimate is 3 | 8 | 15 mmHg.
+
+def _append_ivc_values(values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext) -> None:
+    """Derived RAP (ДПП) and IVC collapse from the M-mode IVC pair (IVC-EXP / IVC-INSP).
+
+    Both calipers must be present; the guideline estimate is 3 | 8 | 15 mmHg.
+    Both rows are derived from the two IVC calipers, so both clips are cited.
+    """
     exp_mm, insp_mm = _ivc_pair_mm(snapshot.linear_measurements)
-    if exp_mm is not None and insp_mm is not None:
-        collapse, rap = rap_from_ivc_pair(exp_mm, insp_mm)
-        ivc_origin = ivc_pair_origin(snapshot, METHOD_LINEAR_DERIVED)
-        if rap is not None:
-            item = _value(
-                _label("result.rap_by_ivc"),
-                "ra.rap",
-                float(rap),
-                "mmHg",
-                sex=sex,
-                group=GROUP_RIGHT_ATRIUM,
-                norm_label="RAP",
-                # Derived from the two IVC calipers — both clips are cited.
-                origin=ivc_origin,
-            )
-            if item:
-                values.append(item)
-        if collapse is not None:
-            item = _value(
-                _label("result.ivc_collapse"),
-                # No ``ivc.collapse`` catalog entry exists and format_measurement
-                # raises on unknown ids; the row borrows a 0-decimal percent
-                # spec for formatting only (ReportValue keeps no measurement id).
-                "vessel.stenosis_d",
-                float(collapse),
-                "%",
-                sex=sex,
-                group=GROUP_RIGHT_ATRIUM,
-                origin=ivc_origin,
-            )
-            if item:
-                values.append(item)
-
-    if snapshot.rv_fac_percent is not None:
-        item = _value(
-            _label("result.fac"),
-            "rv.fac",
-            snapshot.rv_fac_percent,
+    if exp_mm is None or insp_mm is None:
+        return
+    collapse, rap = rap_from_ivc_pair(exp_mm, insp_mm)
+    origin = ivc_pair_origin(snapshot, METHOD_LINEAR_DERIVED)
+    rows = (
+        _Row(_label("result.rap_by_ivc"), "ra.rap", None if rap is None else float(rap), "mmHg", "RAP", origin),
+        # No ``ivc.collapse`` catalog entry exists and format_measurement
+        # raises on unknown ids; the row borrows a 0-decimal percent
+        # spec for formatting only (ReportValue keeps no measurement id).
+        _Row(
+            _label("result.ivc_collapse"),
+            "vessel.stenosis_d",
+            None if collapse is None else float(collapse),
             "%",
-            sex=sex,
-            group=GROUP_RIGHT_VENTRICLE,
-            norm_label="FAC",
-        )
-        if item:
-            values.append(item)
+            origin=origin,
+        ),
+    )
+    _add_rows(values, rows, sex=ctx.sex, group=GROUP_RIGHT_ATRIUM)
+
+
+def _append_right_ventricle_values(
+    values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext
+) -> None:
+    """RV fractional area change and the traced RV volume."""
     rv = snapshot.rv_simpson
-    if rv is not None and rv.max_volume_ml is not None:
-        item = _value(
-            tr("domain.report.rv_volume"),
-            "rv.edv_a4c",
-            rv.max_volume_ml,
-            "mL",
-            sex=sex,
-            group=GROUP_RIGHT_VENTRICLE,
+    rows = (
+        _Row(_label("result.fac"), "rv.fac", snapshot.rv_fac_percent, "%", "FAC"),
+        _Row(tr("domain.report.rv_volume"), "rv.edv_a4c", rv.max_volume_ml if rv is not None else None, "mL"),
+    )
+    _add_rows(values, rows, sex=ctx.sex, group=GROUP_RIGHT_VENTRICLE)
+
+
+# ── Doppler ─────────────────────────────────────────────────────────────────
+
+#: One Doppler row before emission: label, measurement id, value, unit, group.
+_DopplerRow = tuple[str, str, float | None, str, str]
+
+#: Flow site → anatomical group of its Vmax/PG/VTI rows.
+_FLOW_GROUPS: Mapping[str, str] = {
+    "MV": GROUP_MITRAL_VALVE,
+    "MR": GROUP_MITRAL_VALVE,
+    "AV": GROUP_AORTIC_VALVE,
+    "LVOT": GROUP_AORTIC_VALVE,
+    "AR": GROUP_AORTIC_VALVE,
+    "TV": GROUP_TRICUSPID_VALVE,
+    "TR": GROUP_TRICUSPID_VALVE,
+    "PV": GROUP_RIGHT_VENTRICLE,
+    "RVOT": GROUP_RIGHT_VENTRICLE,
+    "PR": GROUP_RIGHT_VENTRICLE,
+}
+
+
+def _doppler_scalar_rows(doppler: DopplerResults) -> list[_DopplerRow]:
+    """Mitral inflow, tissue Doppler, timing and dP/dt rows (everything except the flow sites)."""
+    return [
+        (_label("result.mv_e"), "mv.e", doppler.e_cm_s, "cm/s", GROUP_MITRAL_VALVE),
+        (_label("result.mv_a"), "mv.a", doppler.a_cm_s, "cm/s", GROUP_MITRAL_VALVE),
+        (_label("result.mv_ea_ratio"), "mv.ea", doppler.e_a_ratio, "", GROUP_MITRAL_VALVE),
+        (_label("result.mv_dt"), "mv.dt", doppler.dt_ms, "ms", GROUP_MITRAL_VALVE),
+        (_label("result.ivrt"), "lv.ivrt", doppler.ivrt_ms, "ms", GROUP_MITRAL_VALVE),
+        ("AT", "mv.at", doppler.at_ms, "ms", GROUP_AORTIC_VALVE),
+        ("ET", "doppler.et", doppler.et_ms, "ms", GROUP_AORTIC_VALVE),
+        (_label("result.e_prime_sept"), "tdi.e_sept", doppler.e_prime_sept_cm_s, "cm/s", GROUP_MITRAL_VALVE),
+        (_label("result.e_prime_lat"), "tdi.e_lat", doppler.e_prime_lat_cm_s, "cm/s", GROUP_MITRAL_VALVE),
+        (_label("result.e_prime_avg"), "tdi.e_avg", doppler.e_prime_avg_cm_s, "cm/s", GROUP_MITRAL_VALVE),
+        (_label("result.e_over_e_prime"), "mv.e_e_avg", doppler.e_over_e_prime, "", GROUP_MITRAL_VALVE),
+        ("E/e' sept", "tdi.e_e_sept", doppler.e_over_e_prime_sept, "", GROUP_MITRAL_VALVE),
+        ("E/e' lat", "tdi.e_e_lat", doppler.e_over_e_prime_lat, "", GROUP_MITRAL_VALVE),
+        ("e'/a'", "tdi.e_a_prime", doppler.e_prime_over_a_prime, "", GROUP_MITRAL_VALVE),
+        # s' of the tricuspid annulus, the septal/lateral s' of the mitral
+        # annulus and both dP/dt rates are measurements of their own: they
+        # reached the viewer overlay (and, for dP/dt, the calculator) but
+        # never the report (2026-11-17 list, items 1, 3 and 5).
+        (_label_catalog("rv.s_prime"), "rv.s_prime", doppler.s_prime_rv_cm_s, "cm/s", GROUP_RIGHT_VENTRICLE),
+        (
+            _label_catalog("tdi.s_prime_sept"),
+            "tdi.s_prime_sept",
+            doppler.s_prime_sept_cm_s,
+            "cm/s",
+            GROUP_MITRAL_VALVE,
+        ),
+        (_label_catalog("tdi.s_prime_lat"), "tdi.s_prime_lat", doppler.s_prime_lat_cm_s, "cm/s", GROUP_MITRAL_VALVE),
+        (_label_catalog("mr.dpdt"), "mr.dpdt", lv_dpdt_mmhg_s(doppler.mr_dpdt_ms), "mmHg/s", GROUP_LEFT_VENTRICLE),
+        (_label_catalog("tr.dpdt"), "tr.dpdt", rv_dpdt_mmhg_s(doppler.tr_dpdt_ms), "mmHg/s", GROUP_RIGHT_VENTRICLE),
+    ]
+
+
+def _doppler_timing_rows(doppler: DopplerResults) -> tuple[_DopplerRow, ...]:
+    """Pressure half-times and the acceleration/ejection times printed after the flow sites."""
+    return (
+        (_label_catalog("mv.pht"), "mv.pht", doppler.mv_pht_ms, "ms", GROUP_MITRAL_VALVE),
+        (_label_catalog("tv.pht"), "tv.pht", doppler.tv_pht_ms, "ms", GROUP_TRICUSPID_VALVE),
+        (_label_catalog("ar.pht"), "ar.pht", doppler.ar_pht_ms, "ms", GROUP_AORTIC_VALVE),
+        (_label_catalog("pr.pht"), "pr.pht", doppler.pr_pht_ms, "ms", GROUP_RIGHT_VENTRICLE),
+        (_label_catalog("av.at"), "av.at", doppler.av_at_ms, "ms", GROUP_AORTIC_VALVE),
+        (_label_catalog("av.et"), "av.et", doppler.av_et_ms, "ms", GROUP_AORTIC_VALVE),
+        (_label_catalog("rvot.at"), "rvot.at", doppler.rvot_at_ms, "ms", GROUP_RIGHT_VENTRICLE),
+    )
+
+
+@dataclass
+class _FlowAnnotations:
+    """Per-label extras of the flow-site rows: display mode, repeat statistics, origin and parameter id.
+
+    A later flow with the same label overwrites an earlier one, exactly like
+    the rows themselves are emitted after every site has been read.
+    """
+
+    modes: dict[str, str] = field(default_factory=dict)
+    sample_counts: dict[str, int] = field(default_factory=dict)
+    stats: dict[str, RepeatStatistics] = field(default_factory=dict)
+    origins: dict[str, ValueOrigin] = field(default_factory=dict)
+    parameters: dict[str, str] = field(default_factory=dict)
+
+    def record(self, doppler: DopplerResults, flow: DopplerFlowResult) -> tuple[_DopplerRow, ...]:
+        """Remember the extras of one flow site and return its five rows."""
+        group = _FLOW_GROUPS.get(flow.site, GROUP_OTHER)
+        readings = (
+            ("Vmax", flow.vmax_cm_s, "cm/s"),
+            ("PGmax", flow.pgmax_mmhg, "mmHg"),
+            ("Vmean", flow.vmean_cm_s, "cm/s"),
+            ("PGmean", flow.pgmean_mmhg, "mmHg"),
+            ("VTI", flow.vti_cm, "cm"),
         )
-        if item:
-            values.append(item)
+        for kind, _reading, _unit in readings:
+            label = _flow(flow.site, kind)
+            self.origins[label] = doppler_flow_origin(doppler, flow, kind)
+            # A generic precision id (e.g. doppler.vmean) is not a site.
+            self.parameters[label] = f"{flow.site.lower()}.{kind.lower()}"
+        vmax_label = _flow(flow.site, "Vmax")
+        vti_label = _flow(flow.site, "VTI")
+        self.modes[vmax_label] = flow.mode
+        self.modes[_flow(flow.site, "Vmean")] = flow.mode
+        vmax_repeat_count = flow.vmax_repeats or flow.vti_repeats
+        self.sample_counts[vmax_label] = flow.vmax_stats.n or report_sample_count(vmax_repeat_count)
+        self.sample_counts[vti_label] = flow.vti_stats.n or report_sample_count(flow.vti_repeats)
+        self.stats[vmax_label] = flow.vmax_stats
+        self.stats[vti_label] = flow.vti_stats
+        return tuple(
+            (_flow(flow.site, kind), flow_measurement_id(flow.site, kind), reading, unit, group)
+            for kind, reading, unit in readings
+        )
+
+    def display_velocity(
+        self, label: str, measurement_id: str, value: float | None, unit: str
+    ) -> tuple[float | None, str, float | None, float]:
+        """Value, unit, norm scale and SD factor of a row; CW velocities read in m/s."""
+        if label not in self.modes or value is None:
+            return value, unit, None, 1.0
+        value, unit, _ = scale_velocity_for_display(value, self.modes[label], measurement_id=measurement_id)
+        if unit == "m/s":
+            return value, unit, 1.0, 0.01
+        return value, unit, None, 1.0
+
+    def repeat_statistics(self, label: str, stats_factor: float) -> tuple[int | None, float | None, float | None]:
+        """Sample count, SD and CV of a repeated reading; a single reading prints none."""
+        sample_count = self.sample_counts.get(label)
+        if sample_count is None or sample_count <= 1:
+            return None, None, None
+        stats = self.stats.get(label)
+        if stats is None or stats.sd is None:
+            return sample_count, None, None
+        return sample_count, stats.sd * stats_factor, stats.cv_percent
 
 
-def _append_doppler_report_values(values: list[ReportValue], snapshot: MeasurementSnapshot, *, sex: str) -> None:
+def _doppler_row_value(
+    row: _DopplerRow, annotations: _FlowAnnotations, doppler: DopplerResults, sex: str
+) -> ReportValue | None:
+    label, measurement_id, raw_value, raw_unit, group = row
+    value, unit, scale, stats_factor = annotations.display_velocity(label, measurement_id, raw_value, raw_unit)
+    sample_count, repeat_sd, repeat_cv = annotations.repeat_statistics(label, stats_factor)
+    return _value(
+        label,
+        measurement_id,
+        value,
+        unit,
+        sex=sex,
+        group=group,
+        scale=scale,
+        sample_count=sample_count,
+        repeat_sd=repeat_sd,
+        repeat_cv=repeat_cv,
+        origin=annotations.origins.get(label) or doppler_value_origin(doppler, measurement_id),
+        parameter_id=annotations.parameters.get(label, measurement_id),
+    )
+
+
+def _append_doppler_report_values(
+    values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext
+) -> None:
     """Append Doppler measurements with mode-specific units and sample counts."""
     doppler = snapshot.doppler
-    if doppler is not None:
-        heart_rate = _value(
-            _label("result.doppler_heart_rate"),
-            "hr",
-            doppler.heart_rate_bpm,
-            tr("unit.bpm"),
-            group=GROUP_OTHER,
-            origin=doppler_value_origin(doppler, "hr"),
-        )
-        if heart_rate is not None:
-            values.append(heart_rate)
-        flow_mode_by_label: dict[str, str] = {}
-        flow_sample_count_by_label: dict[str, int] = {}
-        flow_stats_by_label: dict[str, RepeatStatistics] = {}
-        flow_origins: dict[str, ValueOrigin] = {}
-        flow_parameters: dict[str, str] = {}
-        doppler_values: list[tuple[str, str, float | None, str, str]] = [
-            (_label("result.mv_e"), "mv.e", doppler.e_cm_s, "cm/s", GROUP_MITRAL_VALVE),
-            (_label("result.mv_a"), "mv.a", doppler.a_cm_s, "cm/s", GROUP_MITRAL_VALVE),
-            (_label("result.mv_ea_ratio"), "mv.ea", doppler.e_a_ratio, "", GROUP_MITRAL_VALVE),
-            (_label("result.mv_dt"), "mv.dt", doppler.dt_ms, "ms", GROUP_MITRAL_VALVE),
-            (_label("result.ivrt"), "lv.ivrt", doppler.ivrt_ms, "ms", GROUP_MITRAL_VALVE),
-            ("AT", "mv.at", doppler.at_ms, "ms", GROUP_AORTIC_VALVE),
-            ("ET", "doppler.et", doppler.et_ms, "ms", GROUP_AORTIC_VALVE),
-            (_label("result.e_prime_sept"), "tdi.e_sept", doppler.e_prime_sept_cm_s, "cm/s", GROUP_MITRAL_VALVE),
-            (_label("result.e_prime_lat"), "tdi.e_lat", doppler.e_prime_lat_cm_s, "cm/s", GROUP_MITRAL_VALVE),
-            (_label("result.e_prime_avg"), "tdi.e_avg", doppler.e_prime_avg_cm_s, "cm/s", GROUP_MITRAL_VALVE),
-            (_label("result.e_over_e_prime"), "mv.e_e_avg", doppler.e_over_e_prime, "", GROUP_MITRAL_VALVE),
-            ("E/e' sept", "tdi.e_e_sept", doppler.e_over_e_prime_sept, "", GROUP_MITRAL_VALVE),
-            ("E/e' lat", "tdi.e_e_lat", doppler.e_over_e_prime_lat, "", GROUP_MITRAL_VALVE),
-            ("e'/a'", "tdi.e_a_prime", doppler.e_prime_over_a_prime, "", GROUP_MITRAL_VALVE),
-            # s' of the tricuspid annulus, the septal/lateral s' of the mitral
-            # annulus and both dP/dt rates are measurements of their own: they
-            # reached the viewer overlay (and, for dP/dt, the calculator) but
-            # never the report (2026-11-17 list, items 1, 3 and 5).
-            (_label_catalog("rv.s_prime"), "rv.s_prime", doppler.s_prime_rv_cm_s, "cm/s", GROUP_RIGHT_VENTRICLE),
-            (
-                _label_catalog("tdi.s_prime_sept"),
-                "tdi.s_prime_sept",
-                doppler.s_prime_sept_cm_s,
-                "cm/s",
-                GROUP_MITRAL_VALVE,
-            ),
-            (
-                _label_catalog("tdi.s_prime_lat"),
-                "tdi.s_prime_lat",
-                doppler.s_prime_lat_cm_s,
-                "cm/s",
-                GROUP_MITRAL_VALVE,
-            ),
-            (_label_catalog("mr.dpdt"), "mr.dpdt", lv_dpdt_mmhg_s(doppler.mr_dpdt_ms), "mmHg/s", GROUP_LEFT_VENTRICLE),
-            (_label_catalog("tr.dpdt"), "tr.dpdt", rv_dpdt_mmhg_s(doppler.tr_dpdt_ms), "mmHg/s", GROUP_RIGHT_VENTRICLE),
-        ]
-        flow_groups = {
-            "MV": GROUP_MITRAL_VALVE,
-            "MR": GROUP_MITRAL_VALVE,
-            "AV": GROUP_AORTIC_VALVE,
-            "LVOT": GROUP_AORTIC_VALVE,
-            "AR": GROUP_AORTIC_VALVE,
-            "TV": GROUP_TRICUSPID_VALVE,
-            "TR": GROUP_TRICUSPID_VALVE,
-            "PV": GROUP_RIGHT_VENTRICLE,
-            "RVOT": GROUP_RIGHT_VENTRICLE,
-            "PR": GROUP_RIGHT_VENTRICLE,
-        }
-        for flow in _flow_results_for_display(doppler):
-            group = flow_groups.get(flow.site, GROUP_OTHER)
-            doppler_values.extend(
-                (
-                    (_flow(flow.site, "Vmax"), flow_measurement_id(flow.site, "Vmax"), flow.vmax_cm_s, "cm/s", group),
-                    (
-                        _flow(flow.site, "PGmax"),
-                        flow_measurement_id(flow.site, "PGmax"),
-                        flow.pgmax_mmhg,
-                        "mmHg",
-                        group,
-                    ),
-                    (
-                        _flow(flow.site, "Vmean"),
-                        flow_measurement_id(flow.site, "Vmean"),
-                        flow.vmean_cm_s,
-                        "cm/s",
-                        group,
-                    ),
-                    (
-                        _flow(flow.site, "PGmean"),
-                        flow_measurement_id(flow.site, "PGmean"),
-                        flow.pgmean_mmhg,
-                        "mmHg",
-                        group,
-                    ),
-                    (_flow(flow.site, "VTI"), flow_measurement_id(flow.site, "VTI"), flow.vti_cm, "cm", group),
-                )
-            )
-            for kind in ("Vmax", "PGmax", "Vmean", "PGmean", "VTI"):
-                flow_label = _flow(flow.site, kind)
-                flow_origins[flow_label] = doppler_flow_origin(doppler, flow, kind)
-                # A generic precision id (e.g. doppler.vmean) is not a site.
-                flow_parameters[flow_label] = f"{flow.site.lower()}.{kind.lower()}"
-            flow_mode_by_label[_flow(flow.site, "Vmax")] = flow.mode
-            flow_mode_by_label[_flow(flow.site, "Vmean")] = flow.mode
-            vmax_repeat_count = flow.vmax_repeats or flow.vti_repeats
-            flow_sample_count_by_label[_flow(flow.site, "Vmax")] = flow.vmax_stats.n or report_sample_count(
-                vmax_repeat_count
-            )
-            flow_sample_count_by_label[_flow(flow.site, "VTI")] = flow.vti_stats.n or report_sample_count(
-                flow.vti_repeats
-            )
-            flow_stats_by_label[_flow(flow.site, "Vmax")] = flow.vmax_stats
-            flow_stats_by_label[_flow(flow.site, "VTI")] = flow.vti_stats
-        doppler_values.extend(
-            (
-                (_label_catalog("mv.pht"), "mv.pht", doppler.mv_pht_ms, "ms", GROUP_MITRAL_VALVE),
-                (_label_catalog("tv.pht"), "tv.pht", doppler.tv_pht_ms, "ms", GROUP_TRICUSPID_VALVE),
-                (_label_catalog("ar.pht"), "ar.pht", doppler.ar_pht_ms, "ms", GROUP_AORTIC_VALVE),
-                (_label_catalog("pr.pht"), "pr.pht", doppler.pr_pht_ms, "ms", GROUP_RIGHT_VENTRICLE),
-                (_label_catalog("av.at"), "av.at", doppler.av_at_ms, "ms", GROUP_AORTIC_VALVE),
-                (_label_catalog("av.et"), "av.et", doppler.av_et_ms, "ms", GROUP_AORTIC_VALVE),
-                (_label_catalog("rvot.at"), "rvot.at", doppler.rvot_at_ms, "ms", GROUP_RIGHT_VENTRICLE),
-            )
-        )
-        for label, measurement_id, doppler_val, unit, group in doppler_values:
-            scale: float | None = None
-            stats_factor = 1.0
-            if label in flow_mode_by_label and doppler_val is not None:
-                doppler_val, unit, _ = scale_velocity_for_display(
-                    doppler_val,
-                    flow_mode_by_label[label],
-                    measurement_id=measurement_id,
-                )
-                if unit == "m/s":
-                    scale = 1.0
-                    stats_factor = 0.01
-            sample_count = flow_sample_count_by_label.get(label)
-            if sample_count is not None and sample_count <= 1:
-                sample_count = None
-            stats = flow_stats_by_label.get(label)
-            sd = stats.sd if stats is not None and sample_count is not None else None
-            repeat_sd = sd * stats_factor if sd is not None else None
-            repeat_cv = stats.cv_percent if stats is not None and repeat_sd is not None else None
-            item = _value(
-                label,
-                measurement_id,
-                doppler_val,
-                unit,
-                sex=sex,
-                group=group,
-                scale=scale,
-                sample_count=sample_count,
-                repeat_sd=repeat_sd,
-                repeat_cv=repeat_cv,
-                origin=flow_origins.get(label) or doppler_value_origin(doppler, measurement_id),
-                parameter_id=flow_parameters.get(label, measurement_id),
-            )
-            if item:
-                values.append(item)
+    if doppler is None:
+        return
+    heart_rate = _value(
+        _label("result.doppler_heart_rate"),
+        "hr",
+        doppler.heart_rate_bpm,
+        tr("unit.bpm"),
+        group=GROUP_OTHER,
+        origin=doppler_value_origin(doppler, "hr"),
+    )
+    _add(values, heart_rate)
+    annotations = _FlowAnnotations()
+    rows = _doppler_scalar_rows(doppler)
+    for flow in _flow_results_for_display(doppler):
+        rows.extend(annotations.record(doppler, flow))
+    rows.extend(_doppler_timing_rows(doppler))
+    for row in rows:
+        _add(values, _doppler_row_value(row, annotations, doppler, ctx.sex))
 
 
-def _append_indexed_report_values(values: list[ReportValue], snapshot: MeasurementSnapshot, *, sex: str) -> list[str]:
-    """Append indexed values and return their provenance notes."""
+# ── indexed values ──────────────────────────────────────────────────────────
+
+
+def _bsa_origin(snapshot: MeasurementSnapshot) -> ValueOrigin:
+    """Origin of the BSA: the height, weight and source it was computed from."""
+    basis = snapshot.indexed.bsa_basis if snapshot.indexed is not None else None
+    inputs: list[OriginInput] = []
+    if basis is not None:
+        if basis.height_cm is not None:
+            inputs.append(OriginInput("height_cm", f"{basis.height_cm:g}"))
+        if basis.weight_kg is not None:
+            inputs.append(OriginInput("weight_kg", f"{basis.weight_kg:g}"))
+        if basis.source:
+            inputs.append(OriginInput("bsa_source", basis.source))
+    return calculator_origin("bsa", inputs=tuple(inputs))
+
+
+def _indexed_row_origins(snapshot: MeasurementSnapshot, bsa_origin: ValueOrigin) -> dict[str, ValueOrigin | None]:
+    """Origin of each indexed row: the lineage of the measurement it divides by the BSA."""
+    lvef = snapshot.lvef
+    method = _simpson_method(lvef)
+    la = snapshot.la_simpson
+    ra = snapshot.ra_simpson
+    return {
+        "patient.bsa": bsa_origin,
+        "lv.mass_i": linear_caliper_origin(snapshot, LVEDD_ALIASES | LVESD_ALIASES, METHOD_LINEAR_DERIVED),
+        "lv.edvi": simpson_origin(lvef, method_id=method, phase="ed"),
+        "lv.esvi": simpson_origin(lvef, method_id=method, phase="es"),
+        "lv.edvi_a4c": simpson_origin(lvef, method_id=method, views=("a4c",), phase="ed"),
+        "lv.esvi_a4c": simpson_origin(lvef, method_id=method, views=("a4c",), phase="es"),
+        "lv.edvi_a2c": simpson_origin(lvef, method_id=method, views=("a2c",), phase="ed"),
+        "lv.esvi_a2c": simpson_origin(lvef, method_id=method, views=("a2c",), phase="es"),
+        "la.lavi_a4c": simpson_origin(la, method_id=METHOD_SIMPSON_MONOPLANE, views=("a4c",), phase="es"),
+        "la.lavi_bp": simpson_origin(la, method_id=METHOD_SIMPSON_BIPLANE, phase="es"),
+        "ra.ravi": simpson_origin(ra, method_id=METHOD_SIMPSON_MONOPLANE, views=("a4c",), phase="es"),
+    }
+
+
+def _append_indexed_report_values(
+    values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext
+) -> None:
+    """Append the BSA, the BSA-indexed values and the BSA source row."""
     indexed = snapshot.indexed
-    provenance_notes_list: list[str] = []
-    if indexed is not None:
-        from echo_personal_tool.domain.calculations.chamber_simpson import confirmed_biplane_es_volume_ml
-        from echo_personal_tool.domain.services.bsa_provenance import bsa_source_label
-        from echo_personal_tool.domain.services.provenance_notes import all_provenance_notes
+    if indexed is None:
+        return
+    from echo_personal_tool.domain.calculations.chamber_simpson import confirmed_biplane_es_volume_ml
+    from echo_personal_tool.domain.services.bsa_provenance import bsa_source_label
 
-        provenance_notes_list = list(all_provenance_notes(snapshot))
-        lav_bi_index = (
-            indexed.lav_bi_index_ml_m2 if confirmed_biplane_es_volume_ml(snapshot.la_simpson) is not None else None
-        )
-        # Item 5 (2026-11-18): an index is its source measurement divided by
-        # the BSA — the row cites exactly that measurement's lineage.
-        basis = indexed.bsa_basis
-        bsa_inputs: list[OriginInput] = []
-        if basis is not None:
-            if basis.height_cm is not None:
-                bsa_inputs.append(OriginInput("height_cm", f"{basis.height_cm:g}"))
-            if basis.weight_kg is not None:
-                bsa_inputs.append(OriginInput("weight_kg", f"{basis.weight_kg:g}"))
-            if basis.source:
-                bsa_inputs.append(OriginInput("bsa_source", basis.source))
-        bsa_origin = calculator_origin("bsa", inputs=tuple(bsa_inputs))
-        lvef = snapshot.lvef
-        simpson_method = (
-            METHOD_SIMPSON_BIPLANE if getattr(lvef, "method", "") == "simpson_biplan" else METHOD_SIMPSON_MONOPLANE
-        )
-        la = snapshot.la_simpson
-        ra = snapshot.ra_simpson
-        row_origins: dict[str, ValueOrigin | None] = {
-            "patient.bsa": bsa_origin,
-            "lv.mass_i": linear_caliper_origin(snapshot, LVEDD_ALIASES | LVESD_ALIASES, METHOD_LINEAR_DERIVED),
-            "lv.edvi": simpson_origin(lvef, method_id=simpson_method, phase="ed"),
-            "lv.esvi": simpson_origin(lvef, method_id=simpson_method, phase="es"),
-            "lv.edvi_a4c": simpson_origin(lvef, method_id=simpson_method, views=("a4c",), phase="ed"),
-            "lv.esvi_a4c": simpson_origin(lvef, method_id=simpson_method, views=("a4c",), phase="es"),
-            "lv.edvi_a2c": simpson_origin(lvef, method_id=simpson_method, views=("a2c",), phase="ed"),
-            "lv.esvi_a2c": simpson_origin(lvef, method_id=simpson_method, views=("a2c",), phase="es"),
-            "la.lavi_a4c": simpson_origin(la, method_id=METHOD_SIMPSON_MONOPLANE, views=("a4c",), phase="es"),
-            "la.lavi_bp": simpson_origin(la, method_id=METHOD_SIMPSON_BIPLANE, phase="es"),
-            "ra.ravi": simpson_origin(ra, method_id=METHOD_SIMPSON_MONOPLANE, views=("a4c",), phase="es"),
-        }
-        source_row = ReportValue(
+    lav_bi_index = (
+        indexed.lav_bi_index_ml_m2 if confirmed_biplane_es_volume_ml(snapshot.la_simpson) is not None else None
+    )
+    # Item 5 (2026-11-18): an index is its source measurement divided by
+    # the BSA — the row cites exactly that measurement's lineage.
+    bsa_origin = _bsa_origin(snapshot)
+    origins = _indexed_row_origins(snapshot, bsa_origin)
+    lv_grp = GROUP_LEFT_VENTRICLE
+    indexed_values = (
+        ("BSA", "patient.bsa", indexed.bsa_m2, "m²", GROUP_OTHER, None),
+        (_label_catalog("lv.mass_i"), "lv.mass_i", indexed.lvmi_g_m2, "g/m²", lv_grp, "LVMI"),
+        (_label_catalog("lv.edvi"), "lv.edvi", indexed.simpson_edvi_ml_m2, "mL/m²", lv_grp, "LVEDVi"),
+        (_label_catalog("lv.esvi"), "lv.esvi", indexed.simpson_esvi_ml_m2, "mL/m²", lv_grp, "LVESVi"),
+        (_label_index("edvi", "4C"), "lv.edvi_a4c", indexed.simpson_a4c_edvi_ml_m2, "mL/m²", lv_grp, "LVEDVi"),
+        (_label_index("esvi", "4C"), "lv.esvi_a4c", indexed.simpson_a4c_esvi_ml_m2, "mL/m²", lv_grp, "LVESVi"),
+        (_label_index("edvi", "2C"), "lv.edvi_a2c", indexed.simpson_a2c_edvi_ml_m2, "mL/m²", lv_grp, "LVEDVi"),
+        (_label_index("esvi", "2C"), "lv.esvi_a2c", indexed.simpson_a2c_esvi_ml_m2, "mL/m²", lv_grp, "LVESVi"),
+        (_label_index("lavi", "4C"), "la.lavi_a4c", indexed.lav_4c_index_ml_m2, "mL/m²", GROUP_LEFT_ATRIUM, "LAVi"),
+        (_label_index("lavi", "BP"), "la.lavi_bp", lav_bi_index, "mL/m²", GROUP_LEFT_ATRIUM, "LAVi"),
+        # Item 6 of the 2026-11-18 list: иОПП has its own reference
+        # (RAVi ≤34 муж. / ≤27 жен. мл/м²); it must not borrow the
+        # absolute RAV norm («≤39 как для ОПП»).
+        (_label_index("ravi"), "ra.ravi", indexed.rav_index_ml_m2, "mL/m²", GROUP_RIGHT_ATRIUM, "RAVi"),
+    )
+    for label, measurement_id, indexed_val, unit, group, norm_label in indexed_values:
+        row = _Row(label, measurement_id, indexed_val, unit, norm_label, origins.get(measurement_id))
+        _add_rows(values, (row,), sex=ctx.sex, group=group)
+    values.append(
+        ReportValue(
             label=tr("domain.report.bsa_source"),
             value=bsa_source_label(indexed.bsa_basis),
             parameter_id="patient.bsa_source",
             group=GROUP_OTHER,
             origin=bsa_origin,
         )
-        lv_grp = GROUP_LEFT_VENTRICLE
-        indexed_values = (
-            ("BSA", "patient.bsa", indexed.bsa_m2, "m²", GROUP_OTHER, None),
-            (_label_catalog("lv.mass_i"), "lv.mass_i", indexed.lvmi_g_m2, "g/m²", lv_grp, "LVMI"),
-            (_label_catalog("lv.edvi"), "lv.edvi", indexed.simpson_edvi_ml_m2, "mL/m²", lv_grp, "LVEDVi"),
-            (_label_catalog("lv.esvi"), "lv.esvi", indexed.simpson_esvi_ml_m2, "mL/m²", lv_grp, "LVESVi"),
-            (_label_index("edvi", "4C"), "lv.edvi_a4c", indexed.simpson_a4c_edvi_ml_m2, "mL/m²", lv_grp, "LVEDVi"),
-            (_label_index("esvi", "4C"), "lv.esvi_a4c", indexed.simpson_a4c_esvi_ml_m2, "mL/m²", lv_grp, "LVESVi"),
-            (_label_index("edvi", "2C"), "lv.edvi_a2c", indexed.simpson_a2c_edvi_ml_m2, "mL/m²", lv_grp, "LVEDVi"),
-            (_label_index("esvi", "2C"), "lv.esvi_a2c", indexed.simpson_a2c_esvi_ml_m2, "mL/m²", lv_grp, "LVESVi"),
-            (_label_index("lavi", "4C"), "la.lavi_a4c", indexed.lav_4c_index_ml_m2, "mL/m²", GROUP_LEFT_ATRIUM, "LAVi"),
-            (_label_index("lavi", "BP"), "la.lavi_bp", lav_bi_index, "mL/m²", GROUP_LEFT_ATRIUM, "LAVi"),
-            # Item 6 of the 2026-11-18 list: иОПП has its own reference
-            # (RAVi ≤34 муж. / ≤27 жен. мл/м²); it must not borrow the
-            # absolute RAV norm («≤39 как для ОПП»).
-            (_label_index("ravi"), "ra.ravi", indexed.rav_index_ml_m2, "mL/m²", GROUP_RIGHT_ATRIUM, "RAVi"),
-        )
-        for label, measurement_id, indexed_val, unit, group, norm_label in indexed_values:
-            if indexed_val is None:
-                continue
-            item = _value(
-                label,
-                measurement_id,
-                indexed_val,
-                unit,
-                sex=sex,
-                group=group,
-                norm_label=norm_label,
-                origin=row_origins.get(measurement_id),
-            )
-            if item:
-                values.append(item)
-        values.append(source_row)
-    return provenance_notes_list
+    )
 
 
-def _append_strain_report_values(values: list[ReportValue], snapshot: MeasurementSnapshot, *, sex: str) -> None:
+# ── strain ──────────────────────────────────────────────────────────────────
+
+
+def _append_strain_report_values(values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext) -> None:
     """Append GLS report values."""
     strain = snapshot.strain
-    if strain is not None and strain.has_values:
-        for view, value in strain.gls_by_view:
-            item = _value(
-                _strain(view),
-                strain_measurement_id(view),
-                value,
-                "%",
-                sex=sex,
-                group=GROUP_LEFT_VENTRICLE,
-                norm_label="GLS",
-                origin=strain_value_origin(strain, strain_measurement_id(view), view=view),
-            )
-            if item:
-                values.append(item)
-        item = _value(
+    if strain is None or not strain.has_values:
+        return
+    rows = [
+        _Row(
+            _strain(view),
+            strain_measurement_id(view),
+            value,
+            "%",
+            "GLS",
+            strain_value_origin(strain, strain_measurement_id(view), view=view),
+        )
+        for view, value in strain.gls_by_view
+    ]
+    rows.append(
+        _Row(
             tr("domain.report.strain_gls_av", n=str(len(strain.views_valid))),
             "lv.gls",
             strain.gls_average,
             "%",
-            sex=sex,
-            group=GROUP_LEFT_VENTRICLE,
-            norm_label="GLS",
-            origin=strain_value_origin(strain, "lv.gls"),
+            "GLS",
+            strain_value_origin(strain, "lv.gls"),
         )
-        if item:
-            values.append(item)
-        _append_myocardial_work_values(values, strain, sex=sex)
-        _append_la_strain_report_values(values, strain, sex=sex)
-        _append_rv_strain_report_values(values, strain, sex=sex)
-        _append_layered_strain_report_values(values, strain, sex=sex)
+    )
+    _add_rows(values, rows, sex=ctx.sex, group=GROUP_LEFT_VENTRICLE)
+    _append_myocardial_work_values(values, strain, sex=ctx.sex)
+    _append_la_strain_report_values(values, strain, sex=ctx.sex)
+    _append_rv_strain_report_values(values, strain, sex=ctx.sex)
+    _append_layered_strain_report_values(values, strain, sex=ctx.sex)
 
 
 def _append_stress_echo_report_values(values: list[ReportValue], snapshot: MeasurementSnapshot, *, group: str) -> None:
@@ -1235,23 +1126,11 @@ def _append_layered_strain_report_values(values: list[ReportValue], strain: Stra
     if not strain.layer_gls_by_view:
         return
     rows = (
-        ("domain.report.strain_layer_mid", "lv.gls_mid", strain.layer_mid_pct),
-        ("domain.report.strain_layer_epi", "lv.gls_epi", strain.layer_epi_pct),
-        ("domain.report.strain_gradient", "lv.gls_gradient", strain.layer_gradient_pp),
+        _Row(tr("domain.report.strain_layer_mid"), "lv.gls_mid", strain.layer_mid_pct, "%"),
+        _Row(tr("domain.report.strain_layer_epi"), "lv.gls_epi", strain.layer_epi_pct, "%"),
+        _Row(tr("domain.report.strain_gradient"), "lv.gls_gradient", strain.layer_gradient_pp, "%"),
     )
-    for label_key, measurement_id, value in rows:
-        if value is None:
-            continue
-        item = _value(
-            tr(label_key),
-            measurement_id,
-            value,
-            "%",
-            sex=sex,
-            group=GROUP_LEFT_VENTRICLE,
-        )
-        if item:
-            values.append(item)
+    _add_rows(values, rows, sex=sex, group=GROUP_LEFT_VENTRICLE)
 
 
 def _append_rv_strain_report_values(values: list[ReportValue], strain: StrainReport, *, sex: str) -> None:
@@ -1263,18 +1142,8 @@ def _append_rv_strain_report_values(values: list[ReportValue], strain: StrainRep
     """
     if not strain.rv_strain_by_view:
         return
-    if strain.rv_gls_pct is None:
-        return
-    item = _value(
-        tr("domain.report.rv_strain_free_wall"),
-        "rv.gls",
-        strain.rv_gls_pct,
-        "%",
-        sex=sex,
-        group=GROUP_RIGHT_VENTRICLE,
-    )
-    if item:
-        values.append(item)
+    row = _Row(tr("domain.report.rv_strain_free_wall"), "rv.gls", strain.rv_gls_pct, "%")
+    _add_rows(values, (row,), sex=sex, group=GROUP_RIGHT_VENTRICLE)
 
 
 def _append_la_strain_report_values(values: list[ReportValue], strain: StrainReport, *, sex: str) -> None:
@@ -1288,23 +1157,11 @@ def _append_la_strain_report_values(values: list[ReportValue], strain: StrainRep
     if not strain.la_strain_by_view:
         return
     rows = (
-        ("domain.report.la_strain_reservoir", "la.lasr", strain.la_reservoir_pct),
-        ("domain.report.la_strain_conduit", "la.lascd", strain.la_conduit_pct),
-        ("domain.report.la_strain_booster", "la.lasct", strain.la_booster_pct),
+        _Row(tr("domain.report.la_strain_reservoir"), "la.lasr", strain.la_reservoir_pct, "%"),
+        _Row(tr("domain.report.la_strain_conduit"), "la.lascd", strain.la_conduit_pct, "%"),
+        _Row(tr("domain.report.la_strain_booster"), "la.lasct", strain.la_booster_pct, "%"),
     )
-    for label_key, measurement_id, value in rows:
-        if value is None:
-            continue
-        item = _value(
-            tr(label_key),
-            measurement_id,
-            value,
-            "%",
-            sex=sex,
-            group=GROUP_LEFT_ATRIUM,
-        )
-        if item:
-            values.append(item)
+    _add_rows(values, rows, sex=sex, group=GROUP_LEFT_ATRIUM)
 
 
 def _append_myocardial_work_values(values: list[ReportValue], strain: StrainReport, *, sex: str) -> None:
@@ -1316,25 +1173,20 @@ def _append_myocardial_work_values(values: list[ReportValue], strain: StrainRepo
     if not strain.mw_by_view:
         return
     rows = (
-        ("domain.report.mw_gwi", "lv.gwi", strain.gwi_mmhg_pct, "mmHg%"),
-        ("domain.report.mw_gcw", "lv.gcw", strain.gcw_mmhg_pct, "mmHg%"),
-        ("domain.report.mw_gww", "lv.gww", strain.gww_mmhg_pct, "mmHg%"),
-        ("domain.report.mw_gwe", "lv.gwe", strain.gwe_percent, "%"),
+        _Row(tr("domain.report.mw_gwi"), "lv.gwi", strain.gwi_mmhg_pct, "mmHg%"),
+        _Row(tr("domain.report.mw_gcw"), "lv.gcw", strain.gcw_mmhg_pct, "mmHg%"),
+        _Row(tr("domain.report.mw_gww"), "lv.gww", strain.gww_mmhg_pct, "mmHg%"),
+        _Row(tr("domain.report.mw_gwe"), "lv.gwe", strain.gwe_percent, "%"),
     )
-    for label_key, measurement_id, value, unit in rows:
-        item = _value(
-            tr(label_key),
-            measurement_id,
-            value,
-            unit,
-            sex=sex,
-            group=GROUP_LEFT_VENTRICLE,
-        )
-        if item:
-            values.append(item)
+    _add_rows(values, rows, sex=sex, group=GROUP_LEFT_VENTRICLE)
 
 
-def _append_planimeter_report_values(values: list[ReportValue], snapshot: MeasurementSnapshot, *, sex: str) -> None:
+# ── planimetry and calipers ─────────────────────────────────────────────────
+
+
+def _append_planimeter_report_values(
+    values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext
+) -> None:
     """Append traced planimetry values with their measurement lineage."""
     for planimeter_item in snapshot.planimeter:
         measurement_id = {
@@ -1346,23 +1198,131 @@ def _append_planimeter_report_values(values: list[ReportValue], snapshot: Measur
             measurement_id,
             planimeter_item.value,
             planimeter_item.unit,
-            sex=sex,
+            sex=ctx.sex,
             default_group=GROUP_PLANIMETRY,
             origin=planimeter_origin(planimeter_item),
             parameter_id=named_parameter(measurement_id, planimeter_item.label),
         )
-        if entry:
-            values.append(entry)
+        _add(values, entry)
 
 
-def _append_linear_report_values(
-    values: list[ReportValue],
-    snapshot: MeasurementSnapshot,
-    *,
-    sex: str,
-    calibrated: bool,
-    length_unit: str,
-) -> None:
+@dataclass(frozen=True)
+class _Caliper:
+    """One named linear caliper with its translated label, parameter id and origin."""
+
+    measurement: LinearMeasurement
+    label: str
+    parameter: str
+    origin: ValueOrigin
+
+    @classmethod
+    def of(cls, measurement: LinearMeasurement) -> _Caliper:
+        return cls(
+            measurement=measurement,
+            label=_cal(measurement.label),
+            parameter=linear_parameter(measurement),
+            origin=measurement_origin(
+                METHOD_DOPPLER_CALIPER if measurement.doppler else METHOD_LINEAR_CALIPER,
+                measurement_id=measurement.measurement_id,
+                revision=measurement.revision,
+                sop_instance_uid=measurement.sop_instance_uid,
+                frame_index=measurement.frame_index,
+            ),
+        )
+
+    def row(
+        self,
+        measurement_id: str,
+        value: float | None,
+        unit: str,
+        *,
+        sex: str,
+        suffix: str = "",
+        group: str | None = None,
+    ) -> ReportValue | None:
+        """A row of this caliper; ``suffix`` (``Δt``, ``ΔV``…) extends both the label and the parameter id."""
+        return _value(
+            f"{self.label} {suffix}" if suffix else self.label,
+            measurement_id,
+            value,
+            unit,
+            sex=sex,
+            group=group,
+            parameter_id=f"{self.parameter}.{_CALIPER_SUFFIX_IDS[suffix]}" if suffix else self.parameter,
+            origin=self.origin,
+        )
+
+
+#: Parameter-id suffix of each derived row of a Doppler caliper.
+_CALIPER_SUFFIX_IDS: Mapping[str, str] = {"Δt": "dt", "ΔV": "dv", "PGmax": "pg"}
+
+
+def _percent_caliper_rows(caliper: _Caliper, ctx: _ReportContext, bsa_m2: float | None) -> list[ReportValue | None]:
+    return [caliper.row("caliper.stenosis_pct", caliper.measurement.millimeter_length, "%", sex=ctx.sex)]
+
+
+def _area_caliper_rows(caliper: _Caliper, ctx: _ReportContext, bsa_m2: float | None) -> list[ReportValue | None]:
+    return [caliper.row("caliper.area", caliper.measurement.millimeter_length, "cm²", sex=ctx.sex)]
+
+
+def _doppler_caliper_rows(caliper: _Caliper, ctx: _ReportContext, bsa_m2: float | None) -> list[ReportValue | None]:
+    """Δt, ΔV and the Bernoulli peak gradient of a Doppler-zone caliper."""
+    measurement = caliper.measurement
+    rows: list[ReportValue | None] = []
+    if measurement.time_ms is not None:
+        rows.append(caliper.row("doppler.time", measurement.time_ms, "ms", sex=ctx.sex, suffix="Δt", group=GROUP_OTHER))
+    if measurement.velocity_cm_s is not None:
+        magnitude = abs(measurement.velocity_cm_s)
+        scaled, unit, _ = scale_velocity_for_display(magnitude, measurement.doppler_mode, measurement_id="doppler.vmax")
+        rows.append(caliper.row("doppler.vmax", scaled, unit, sex=ctx.sex, suffix="ΔV", group=GROUP_OTHER))
+        pg = pressure_gradient_mmhg(magnitude)
+        rows.append(caliper.row("doppler.pg_peak", pg, "mmHg", sex=ctx.sex, suffix="PGmax", group=GROUP_OTHER))
+    return rows
+
+
+def _caliper_length(measurement: LinearMeasurement, ctx: _ReportContext) -> tuple[float | None, str, str]:
+    """Value, unit and catalog id of a plain length: calibrated mm/cm, else pixels."""
+    named_id = measurement_for_caliper(measurement.label) or "caliper.length"
+    if not ctx.calibrated:
+        return measurement.pixel_length, "px", named_id
+    value = measurement.millimeter_length
+    if ctx.length_unit == "cm" and value is not None:
+        value = value / 10.0
+    return value, ctx.length_unit, "caliper.length_submm" if measurement.submillimeter else named_id
+
+
+def _length_caliper_rows(caliper: _Caliper, ctx: _ReportContext, bsa_m2: float | None) -> list[ReportValue | None]:
+    """A plain length, plus the BSA-indexed twin of a dilated aorta diameter."""
+    value, unit, caliper_id = _caliper_length(caliper.measurement, ctx)
+    entry = caliper.row(caliper_id, value, unit, sex=ctx.sex)
+    if entry is None:
+        return []
+    index_entry = _aorta_index_entry(
+        entry,
+        raw_label=caliper.measurement.label,
+        millimeters=caliper.measurement.millimeter_length,
+        bsa_m2=bsa_m2,
+        sex=ctx.sex,
+        origin=caliper.origin,
+        parameter=caliper.parameter,
+    )
+    return [entry, index_entry]
+
+
+_CaliperRows = Callable[[_Caliper, _ReportContext, float | None], list[ReportValue | None]]
+
+#: Caliper kinds in priority order; a caliper matching none is a plain length.
+_CALIPER_KINDS: tuple[tuple[Callable[[LinearMeasurement], bool], _CaliperRows], ...] = (
+    (lambda measurement: measurement.label in PERCENT_LABELS, _percent_caliper_rows),
+    (
+        lambda measurement: measurement.label in ("S1", "S2") and measurement.millimeter_length is not None,
+        _area_caliper_rows,
+    ),
+    (lambda measurement: bool(measurement.doppler), _doppler_caliper_rows),
+)
+
+
+def _append_linear_report_values(values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext) -> None:
     """Append linear calipers in calibrated or pixel units.
 
     The generic distance caliper (``Dist1``, ``Dist2``…) is a drawing tool, not
@@ -1373,121 +1333,16 @@ def _append_linear_report_values(
     Named rows are unaffected — including the ones whose stored label happens to
     start with «Dist», because a named tool always maps to a catalog id.
     """
+    bsa_m2 = snapshot.indexed.bsa_m2 if snapshot.indexed is not None else None
     for measurement in snapshot.linear_measurements:
-        raw_label = measurement.label
-        if is_unnamed_caliper_label(raw_label):
+        if is_unnamed_caliper_label(measurement.label):
             continue
-        label = _cal(raw_label)
-        parameter = linear_parameter(measurement)
-        origin = measurement_origin(
-            METHOD_DOPPLER_CALIPER if measurement.doppler else METHOD_LINEAR_CALIPER,
-            measurement_id=measurement.measurement_id,
-            revision=measurement.revision,
-            sop_instance_uid=measurement.sop_instance_uid,
-            frame_index=measurement.frame_index,
-        )
-        if raw_label in PERCENT_LABELS:
-            entry = _value(
-                label,
-                "caliper.stenosis_pct",
-                measurement.millimeter_length,
-                "%",
-                sex=sex,
-                parameter_id=parameter,
-                origin=origin,
-            )
-            if entry:
-                values.append(entry)
-            continue
-        if raw_label in ("S1", "S2") and measurement.millimeter_length is not None:
-            entry = _value(
-                label,
-                "caliper.area",
-                measurement.millimeter_length,
-                "cm²",
-                sex=sex,
-                parameter_id=parameter,
-                origin=origin,
-            )
-            if entry:
-                values.append(entry)
-            continue
-        if measurement.doppler:
-            if measurement.time_ms is not None:
-                entry = _value(
-                    f"{label} Δt",
-                    "doppler.time",
-                    measurement.time_ms,
-                    "ms",
-                    sex=sex,
-                    group=GROUP_OTHER,
-                    parameter_id=f"{parameter}.dt",
-                    origin=origin,
-                )
-                if entry:
-                    values.append(entry)
-            if measurement.velocity_cm_s is not None:
-                magnitude = abs(measurement.velocity_cm_s)
-                scaled_vel, unit, _ = scale_velocity_for_display(
-                    magnitude,
-                    measurement.doppler_mode,
-                    measurement_id="doppler.vmax",
-                )
-                entry = _value(
-                    f"{label} ΔV",
-                    "doppler.vmax",
-                    scaled_vel,
-                    unit,
-                    sex=sex,
-                    group=GROUP_OTHER,
-                    parameter_id=f"{parameter}.dv",
-                    origin=origin,
-                )
-                if entry:
-                    values.append(entry)
-                pg_entry = _value(
-                    f"{label} PGmax",
-                    "doppler.pg_peak",
-                    pressure_gradient_mmhg(magnitude),
-                    "mmHg",
-                    sex=sex,
-                    group=GROUP_OTHER,
-                    parameter_id=f"{parameter}.pg",
-                    origin=origin,
-                )
-                if pg_entry:
-                    values.append(pg_entry)
-            continue
-        if calibrated:
-            caliper_val = measurement.millimeter_length
-            unit = length_unit
-            caliper_id = (
-                "caliper.length_submm"
-                if measurement.submillimeter
-                else (measurement_for_caliper(raw_label) or "caliper.length")
-            )
-            if unit == "cm" and caliper_val is not None:
-                caliper_val = caliper_val / 10.0
-        else:
-            caliper_val = measurement.pixel_length
-            unit = "px"
-            caliper_id = measurement_for_caliper(raw_label) or "caliper.length"
-        if caliper_val is None:
-            continue
-        entry = _value(label, caliper_id, caliper_val, unit, sex=sex, origin=origin, parameter_id=parameter)
-        if entry:
-            values.append(entry)
-            index_entry = _aorta_index_entry(
-                entry,
-                raw_label=raw_label,
-                millimeters=measurement.millimeter_length,
-                bsa_m2=snapshot.indexed.bsa_m2 if snapshot.indexed is not None else None,
-                sex=sex,
-                origin=origin,
-                parameter=parameter,
-            )
-            if index_entry is not None:
-                values.append(index_entry)
+        rows_for = next((rows for matches, rows in _CALIPER_KINDS if matches(measurement)), _length_caliper_rows)
+        for entry in rows_for(_Caliper.of(measurement), ctx, bsa_m2):
+            _add(values, entry)
+
+
+# ── organ volumes from three dimensions ─────────────────────────────────────
 
 
 def _volume_origin(measurements: Iterable[object]) -> ValueOrigin:
@@ -1525,11 +1380,95 @@ def _volume_row(
         group=group,
         origin=_volume_origin(measurements),
     )
-    if entry:
-        values.append(entry)
+    _add(values, entry)
 
 
-def _append_derived_volume_report_values(values: list[ReportValue], snapshot: MeasurementSnapshot) -> None:
+#: The three calipers of each thyroid lobe (height, width, thickness).
+_THYROID_LOBES: tuple[tuple[str, tuple[str, str, str]], ...] = (
+    ("r", ("TH-R-H", "TH-R-W", "TH-R-TH")),
+    ("l", ("TH-L-H", "TH-L-W", "TH-L-TH")),
+)
+
+#: Position of each generic «объём по трём измерениям» caliper in its triplet.
+_ORGAN_TRIPLET_STEP: Mapping[str, int] = {"ORGAN-VOL-1": 0, "ORGAN-VOL-2": 1, "ORGAN-VOL-3": 2}
+
+
+def _calibrated_by_label(snapshot: MeasurementSnapshot) -> dict[str, LinearMeasurement]:
+    """First calibrated caliper of each label (pixel lengths cannot make a millilitre)."""
+    by_label: dict[str, LinearMeasurement] = {}
+    for measurement in snapshot.linear_measurements:
+        if measurement.millimeter_length is not None:
+            by_label.setdefault(measurement.label, measurement)
+    return by_label
+
+
+def _three_sizes(by_label: Mapping[str, LinearMeasurement], labels: tuple[str, str, str]) -> tuple[float, ...] | None:
+    """The three millimetre sizes of ``labels``, or ``None`` when one is missing."""
+    sizes = tuple(by_label[label].millimeter_length for label in labels if label in by_label)
+    if len(sizes) != 3 or any(size is None for size in sizes):
+        return None
+    return tuple(float(size) for size in sizes if size is not None)
+
+
+def _append_bladder_volume(values: list[ReportValue], by_label: Mapping[str, LinearMeasurement]) -> None:
+    """Bladder volume (length × width × depth, ellipsoid)."""
+    # «Высота» is the old name of the third bladder dimension; documents that
+    # measured it still get their volume instead of a silent gap.
+    labels = ("BL-L", "BL-W", "BL-D" if "BL-D" in by_label else "BL-H")
+    sizes = _three_sizes(by_label, labels)
+    if sizes is None:
+        return
+    measurements = tuple(by_label[label] for label in labels)
+    _volume_row(values, "bladder.volume", bladder_volume_ml(*sizes), group=GROUP_KIDNEY, measurements=measurements)
+
+
+def _append_thyroid_volumes(values: list[ReportValue], by_label: Mapping[str, LinearMeasurement]) -> None:
+    """Each thyroid lobe (Brunn), plus the total volume when both lobes are complete."""
+    lobe_volumes: list[float] = []
+    for side, labels in _THYROID_LOBES:
+        sizes = _three_sizes(by_label, labels)
+        if sizes is None:
+            continue
+        volume = thyroid_lobe_volume_ml(*sizes)
+        measurements = tuple(by_label[label] for label in labels)
+        _volume_row(values, f"thyroid.{side}_volume", volume, group=GROUP_THYROID, measurements=measurements)
+        if volume is not None:
+            lobe_volumes.append(volume)
+    if len(lobe_volumes) == 2:
+        every_caliper = tuple(by_label[label] for _side, labels in _THYROID_LOBES for label in labels)
+        _volume_row(values, "thyroid.volume", sum(lobe_volumes), group=GROUP_THYROID, measurements=every_caliper)
+
+
+def _append_organ_triplet_volume(values: list[ReportValue], triplet: list[LinearMeasurement]) -> None:
+    sides = [float(item.millimeter_length or 0.0) for item in triplet]
+    if all(side > 0.0 for side in sides):
+        volume = organ_volume_ml(sides[0], sides[1], sides[2])
+        _volume_row(values, "organ.volume", volume, group=GROUP_PLANIMETRY, measurements=tuple(triplet))
+
+
+def _append_organ_triplet_volumes(values: list[ReportValue], snapshot: MeasurementSnapshot) -> None:
+    """Generic triplets: three consecutive ``ORGAN-VOL-1/2/3`` calipers, ellipsoid coefficient.
+
+    A caliper out of sequence (or another ``ORGAN-VOL-`` label) breaks the
+    triplet; a new ``ORGAN-VOL-1`` always starts one.
+    """
+    triplet: list[LinearMeasurement] = []
+    for measurement in snapshot.linear_measurements:
+        step = _ORGAN_TRIPLET_STEP.get(measurement.label)
+        if step == 0:
+            triplet = [measurement]
+        elif step is not None and len(triplet) == step:
+            triplet.append(measurement)
+        elif measurement.label.startswith("ORGAN-VOL-"):
+            triplet = []
+        if len(triplet) == 3:
+            _append_organ_triplet_volume(values, triplet)
+            triplet = []
+
+
+def _append_derived_volume_report_values(
+    values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext
+) -> None:
     """Organ volumes from three dimensions (item 11 of the 2026-11-06 list).
 
     Two kinds of rows:
@@ -1545,99 +1484,16 @@ def _append_derived_volume_report_values(values: list[ReportValue], snapshot: Me
     Only calibrated calipers can produce a volume: pixel lengths are not
     millimetres and a guessed scale must not become a printed millilitre.
     """
-    by_label: dict[str, object] = {}
-    for measurement in snapshot.linear_measurements:
-        if measurement.millimeter_length is None:
-            continue
-        by_label.setdefault(measurement.label, measurement)
-
-    def length(label: str) -> float | None:
-        measurement = by_label.get(label)
-        if measurement is None:
-            return None
-        value = getattr(measurement, "millimeter_length", None)
-        return float(value) if value is not None else None
-
-    def row_for(
-        measurement_id: str,
-        volume: float | None,
-        group: str,
-        *labels: str,
-    ) -> None:
-        parts = tuple(by_label[label] for label in labels if label in by_label)
-        _volume_row(values, measurement_id, volume, group=group, measurements=parts)
-
-    bladder_length = length("BL-L")
-    bladder_width = length("BL-W")
-    # «Высота» is the old name of the third bladder dimension; documents that
-    # measured it still get their volume instead of a silent gap.
-    bladder_depth = length("BL-D") if "BL-D" in by_label else length("BL-H")
-    if bladder_length is not None and bladder_width is not None and bladder_depth is not None:
-        depth_label = "BL-D" if "BL-D" in by_label else "BL-H"
-        row_for(
-            "bladder.volume",
-            bladder_volume_ml(bladder_length, bladder_width, bladder_depth),
-            GROUP_KIDNEY,
-            "BL-L",
-            "BL-W",
-            depth_label,
-        )
-
-    lobe_volumes: list[float] = []
-    for side, labels in (
-        ("r", ("TH-R-H", "TH-R-W", "TH-R-TH")),
-        ("l", ("TH-L-H", "TH-L-W", "TH-L-TH")),
-    ):
-        height, width, thickness = (length(label) for label in labels)
-        if height is None or width is None or thickness is None:
-            continue
-        volume = thyroid_lobe_volume_ml(height, width, thickness)
-        _volume_row(
-            values,
-            f"thyroid.{side}_volume",
-            volume,
-            group=GROUP_THYROID,
-            measurements=tuple(by_label[label] for label in labels),
-        )
-        if volume is not None:
-            lobe_volumes.append(volume)
-    if len(lobe_volumes) == 2:
-        _volume_row(
-            values,
-            "thyroid.volume",
-            sum(lobe_volumes),
-            group=GROUP_THYROID,
-            measurements=tuple(
-                by_label[label] for label in ("TH-R-H", "TH-R-W", "TH-R-TH", "TH-L-H", "TH-L-W", "TH-L-TH")
-            ),
-        )
-
-    triplet: list[object] = []
-    for measurement in snapshot.linear_measurements:
-        if measurement.label == "ORGAN-VOL-1":
-            triplet = [measurement]
-            continue
-        if measurement.label == "ORGAN-VOL-2" and len(triplet) == 1:
-            triplet.append(measurement)
-            continue
-        if measurement.label == "ORGAN-VOL-3" and len(triplet) == 2:
-            triplet.append(measurement)
-            sides = [float(getattr(item, "millimeter_length", 0.0) or 0.0) for item in triplet]
-            if all(side > 0.0 for side in sides):
-                _volume_row(
-                    values,
-                    "organ.volume",
-                    organ_volume_ml(sides[0], sides[1], sides[2]),
-                    group=GROUP_PLANIMETRY,
-                    measurements=tuple(triplet),
-                )
-            triplet = []
-            continue
-        if measurement.label.startswith("ORGAN-VOL-"):
-            triplet = []
+    by_label = _calibrated_by_label(snapshot)
+    _append_bladder_volume(values, by_label)
+    _append_thyroid_volumes(values, by_label)
+    _append_organ_triplet_volumes(values, snapshot)
 
 
-def _append_vessel_report_values(values: list[ReportValue], snapshot: MeasurementSnapshot) -> None:
+# ── vessels and IMT ─────────────────────────────────────────────────────────
+
+
+def _append_vessel_report_values(values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext) -> None:
     """Append vessel Doppler measurements with recorded source lineage.
 
     A named site («ОСА правая», «R renal artery»…) prefixes every row so the
@@ -1675,6 +1531,83 @@ def _append_vessel_report_values(values: list[ReportValue], snapshot: Measuremen
             )
 
 
+def _append_imt_values(values: list[ReportValue], snapshot: MeasurementSnapshot, ctx: _ReportContext) -> None:
+    """Intima-media thickness rows (built in report_imt)."""
+    values.extend(imt_report_values(snapshot.imt_measurements))
+
+
+# ── assembly ────────────────────────────────────────────────────────────────
+
+#: A value section appends the rows of one measurement family for one snapshot;
+#: sections never read each other's rows.  (Not to be confused with the
+#: report-mode checklist of :mod:`report_sections`.)
+_ValueSection = Callable[[list[ReportValue], MeasurementSnapshot, _ReportContext], None]
+
+#: The sections in emission order.  Within a group the rows keep this order
+#: (unless the physician reordered them), so a new section goes where its rows
+#: should print, not at the end.
+_VALUE_SECTIONS: tuple[_ValueSection, ...] = (
+    _append_simpson_lv_values,
+    _append_teichholz_values,
+    _append_lv_mass_values,
+    _append_lv_function_text_values,
+    _append_left_atrium_values,
+    _append_right_atrium_values,
+    _append_ivc_values,
+    _append_right_ventricle_values,
+    _append_doppler_report_values,
+    _append_indexed_report_values,
+    _append_strain_report_values,
+    _append_planimeter_report_values,
+    _append_linear_report_values,
+    _append_derived_volume_report_values,
+    _append_vessel_report_values,
+    _append_imt_values,
+)
+
+
+def _append_calculation_values(
+    values: list[ReportValue], snapshot: MeasurementSnapshot, *, include_inputs: bool
+) -> tuple[str, ...]:
+    """Append the calculator outputs of the study and return their notes."""
+    calculations = snapshot.calculations
+    if calculations is None or calculations.standalone or not calculations.has_values:
+        return ()
+    values.extend(_calculation_values(calculations))
+    from echo_personal_tool.domain.calculators.text import report_notes
+
+    return report_notes(calculations, include_inputs=include_inputs)
+
+
+def _group_notes(
+    snapshot: MeasurementSnapshot, calculation_notes: tuple[str, ...], *, include_inputs: bool
+) -> dict[str, tuple[str, ...]]:
+    """Footnotes per group: calculations, strain method under the LV, provenance under «Прочие».
+
+    ``include_inputs`` gates the machine-generated strain and provenance notes;
+    the calculator decides itself what its notes say without inputs.
+    """
+    notes = {GROUP_CALCULATIONS: calculation_notes}
+    if not include_inputs:
+        return notes
+    from echo_personal_tool.domain.services.provenance_notes import all_provenance_notes
+
+    notes[GROUP_OTHER] = tuple(all_provenance_notes(snapshot))
+    if snapshot.strain is not None and snapshot.strain.has_values:
+        notes[GROUP_LEFT_VENTRICLE] = _strain_report_notes(snapshot.strain)
+    return notes
+
+
+def _judged_repeats(snapshot: MeasurementSnapshot, sex: str) -> dict[str, ReportRepeat]:
+    """The repeat record of each parameter id, its candidates judged against the norms."""
+    repeats: dict[str, ReportRepeat] = {}
+    for repeat in snapshot.report_repeats:
+        judged = _judged_repeat(repeat, sex)
+        for row in repeat.parameter_ids:
+            repeats[row] = judged
+    return repeats
+
+
 def build_report_groups(
     snapshot: MeasurementSnapshot | None,
     *,
@@ -1693,82 +1626,26 @@ def build_report_groups(
     """
     if snapshot is None:
         return ()
-
+    context = _ReportContext.for_snapshot(snapshot, sex=sex, length_display_unit=length_display_unit)
     values: list[ReportValue] = []
-    calibrated = snapshot.spacing_calibrated
-    volume_unit = "mL" if calibrated else "px³"
-    area_unit = "cm²" if calibrated else "px²"
-    if calibrated:
-        length_unit = "cm" if length_display_unit == "cm" else "mm"
-        length_scale = 0.1 if length_display_unit == "cm" else 1.0
-    else:
-        length_unit = "px"
-        length_scale = 1.0
-
-    _append_left_ventricle_report_values(
-        values,
-        snapshot,
-        sex=sex,
-        volume_unit=volume_unit,
-        calibrated=calibrated,
-        length_unit=length_unit,
-        length_scale=length_scale,
-    )
-    _append_chamber_report_values(
-        values, snapshot, sex=sex, volume_unit=volume_unit, area_unit=area_unit, calibrated=calibrated
-    )
-    _append_doppler_report_values(values, snapshot, sex=sex)
-    provenance_notes_list = _append_indexed_report_values(values, snapshot, sex=sex)
-    _append_strain_report_values(values, snapshot, sex=sex)
-    _append_planimeter_report_values(values, snapshot, sex=sex)
-    _append_linear_report_values(values, snapshot, sex=sex, calibrated=calibrated, length_unit=length_unit)
-    _append_derived_volume_report_values(values, snapshot)
-    _append_vessel_report_values(values, snapshot)
-    values.extend(imt_report_values(snapshot.imt_measurements))
-
-    # Ensure provenance notes are collected even if indexed is None (Simpson/Doppler/Derived)
-    if not provenance_notes_list:
-        from echo_personal_tool.domain.services.provenance_notes import all_provenance_notes
-
-        provenance_notes_list = list(all_provenance_notes(snapshot))
-    provenance_notes: tuple[str, ...] = tuple(provenance_notes_list) if include_inputs else ()
-    strain_notes = (
-        _strain_report_notes(snapshot.strain)
-        if include_inputs and snapshot.strain is not None and snapshot.strain.has_values
-        else ()
-    )
-    calculation_notes: tuple[str, ...] = ()
-    calculations = snapshot.calculations
-    if calculations is not None and not calculations.standalone and calculations.has_values:
-        values.extend(_calculation_values(calculations))
-        from echo_personal_tool.domain.calculators.text import report_notes
-
-        calculation_notes = report_notes(calculations, include_inputs=include_inputs)
-
+    for section in _VALUE_SECTIONS:
+        section(values, snapshot, context)
+    calculation_notes = _append_calculation_values(values, snapshot, include_inputs=include_inputs)
+    notes = _group_notes(snapshot, calculation_notes, include_inputs=include_inputs)
     ranks = {key: index for index, key in enumerate(dict.fromkeys(value_order))}
-    repeats: dict[str, ReportRepeat] = {}
-    for repeat in snapshot.report_repeats:
-        judged = _judged_repeat(repeat, sex)
-        for row in repeat.parameter_ids:
-            repeats[row] = judged
+    repeats = _judged_repeats(snapshot, sex)
     grouped: list[ReportGroup] = []
     for key in GROUP_ORDER:
         group_values = tuple(value for value in values if value.group == key)
-        if not group_values:
-            continue
-        notes = calculation_notes if key == GROUP_CALCULATIONS else ()
-        if key == GROUP_LEFT_VENTRICLE and strain_notes:
-            notes = notes + strain_notes
-        if key == GROUP_OTHER and provenance_notes:
-            notes = notes + provenance_notes
-        grouped.append(
-            ReportGroup(
-                title=tr(f"report.group.{key}"),
-                key=key,
-                values=_keyed_values(key, group_values, ranks, repeats),
-                notes=notes,
+        if group_values:
+            grouped.append(
+                ReportGroup(
+                    title=tr(f"report.group.{key}"),
+                    key=key,
+                    values=_keyed_values(key, group_values, ranks, repeats),
+                    notes=notes.get(key, ()),
+                )
             )
-        )
     return tuple(grouped)
 
 
