@@ -6,7 +6,7 @@ import numpy as np
 import pydicom
 import pyqtgraph as pg
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt, QThreadPool
+from PySide6.QtCore import QPointF, Qt, QThreadPool
 from PySide6.QtWidgets import QStackedWidget
 
 from echo_personal_tool.application.app_controller import AppController
@@ -183,8 +183,8 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
             break
     assert node is not None
     view_box = graphics.getItem(0, 0)
-    start = QPoint(view_box.mapViewToDevice(QPointF(x, y)))
-    end = QPoint(view_box.mapViewToDevice(QPointF(x + 5.0, y + 5.0)))
+    start = view_box.mapViewToDevice(QPointF(x, y)).toPoint()
+    end = view_box.mapViewToDevice(QPointF(x + 5.0, y + 5.0)).toPoint()
     assert graphics.itemAt(start) is node
     viewport = graphics.viewport()
     qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
