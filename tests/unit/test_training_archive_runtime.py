@@ -195,7 +195,10 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
     assert node is not None
     start = view_box.mapViewToDevice(QPointF(x, y)).toPoint()
     end = view_box.mapViewToDevice(QPointF(x + 5.0, y + 5.0)).toPoint()
-    assert graphics.itemAt(start) is node
+    # QGraphicsView's cell/border decorations remain geometrically above the
+    # plot, so verify the target is present under the cursor rather than the
+    # topmost (possibly mouse-transparent) scene item.
+    assert node in graphics.items(start)
     viewport = graphics.viewport()
     qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
     qtbot.mouseMove(viewport, pos=end)
