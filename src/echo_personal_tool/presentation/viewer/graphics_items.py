@@ -42,6 +42,10 @@ class ContourViewBox(pg.ViewBox):
         self._last_teaching_dblclick_ts: float = 0.0
         self.setMenuEnabled(False)
         self.setMouseEnabled(x=False, y=False)
+        # pyqtgraph puts its borderRect above child items (z=1000); its default
+        # accepted mouse buttons otherwise intercept every click/drag in the
+        # plot, including contour-node edits.
+        self.borderRect.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 
     def _can_edit_prepared_anatomy_label(self) -> bool:
         if self._prepared_anatomy_layer is None:
