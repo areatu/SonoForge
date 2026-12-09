@@ -950,6 +950,83 @@ class AppController(QObject):
     def compute_overlay_snapshot(self, state: ViewerState) -> MeasurementSnapshot | None:
         return compute_overlay_snapshot(self, state)
 
+    def burn_in_source(
+        self,
+        instance: InstanceMetadata | None = None,
+        *,
+        length_display_unit: str = "mm",
+    ) -> object:
+        """The measurement layer of one clip, for the export workers.
+
+        Built here on the GUI thread: the workers only hold a decoded frame and
+        cannot reach the measurement store.  Returns an
+        :class:`~echo_personal_tool.application.controller.burn_in.BurnInSource`
+        with the calipers and contour traces of *each frame* of the clip plus
+        the study-wide results overlay rows, so the exported file shows exactly
+        what the monitor showed.
+
+        An instance that is not part of the measurement store (a cached
+        thumbnail) yields an empty source — the export then stays a plain copy
+        instead of inventing a layer.
+
+        ``length_display_unit`` comes from the user preferences, which live in
+        the presentation layer; the values are formatted exactly as the overlay
+        formats them, so the file agrees with the screen.
+        """
+        from echo_personal_tool.application.controller.burn_in import source_for
+        from echo_personal_tool.application.study_measurement_session import (
+            contours_for_instance,
+            linear_measurements_for_instance,
+        )
+        from echo_personal_tool.domain.services.measurement_results_formatter import (
+            format_results_overlay,
+        )
+
+        target = instance or self.state_manager.snapshot.instance
+        if target is None:
+            return source_for(measurements=())
+        study_uid = self._resolve_study_uid(target)
+        data = self._measurement_session.get(study_uid)
+        instance_uid = target.sop_instance_uid
+        overlay_snapshot = self.compute_overlay_snapshot(self.state_manager.snapshot)
+        overlay_lines = format_results_overlay(
+            overlay_snapshot,
+            time_calibrated=False,
+            length_display_unit=length_display_unit,
+        ).splitlines()
+        return source_for(
+            measurements=linear_measurements_for_instance(data.linear_measurements, instance_uid),
+            contours=contours_for_instance(data.contours, instance_uid),
+            overlay_lines=overlay_lines,
+        )
+
+    def add_linear_measurements_for_clip(
+        self,
+        instance: InstanceMetadata,
+        measurements: tuple[LinearMeasurement, ...],
+    ) -> None:
+        """Attach finished calipers to one clip (already tagged with their frames).
+
+        Public because the calipers belong to the study, not to the widget that
+        drew them: a caller that knows the clip — a test, a restore, a script —
+        must be able to say so without reaching into the session store.
+        """
+        self._measurement_session.attach_linear_measurements(
+            self._resolve_study_uid(instance),
+            instance.sop_instance_uid,
+            measurements,
+        )
+
+    def study_linear_measurements(self) -> tuple[LinearMeasurement, ...]:
+        """Every caliper of the open study, across clips and frames.
+
+        A tool whose dimensions belong to the study rather than to one clip
+        (the three calipers of «объём по трём измерениям») has to continue from
+        the measurements of the other clips when the physician switches the
+        frame or the file: the viewer only holds the clip it shows.
+        """
+        return self._measurement_session.study_linear_measurements(self._resolve_study_uid())
+
     def compute_study_snapshot(self, *, report_choices: Mapping[str, str] | None = None) -> MeasurementSnapshot | None:
         """All clips of the study. For a report, resolve repeats before deriving any values."""
         return compute_study_snapshot(self, report_choices=report_choices)

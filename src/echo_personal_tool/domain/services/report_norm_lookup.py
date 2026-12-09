@@ -122,6 +122,11 @@ LABEL_TO_PARAM_ID: Mapping[str, str] = {
     "проток пж": "pancreatic_duct_width",
     "pancreatic duct": "pancreatic_duct_width",
     "брюшная аорта": "aorta_diameter_ant",
+    # Spleen (ОБП): craniocaudal length and mediolateral width.
+    "длина селезёнки": "spleen_length",
+    "spleen length": "spleen_length",
+    "ширина селезёнки": "spleen_width",
+    "spleen width": "spleen_width",
     "abdominal aorta": "aorta_diameter_ant",
     "почка п длина": "kidney_length",
     "почка л длина": "kidney_length",

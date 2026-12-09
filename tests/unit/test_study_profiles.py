@@ -226,9 +226,37 @@ def test_the_abdomen_profile_no_longer_carries_the_renal_block() -> None:
         "pancreas.body",
         "pancreas.tail",
         "pancreas.duct",
+        "spleen.length",
+        "spleen.width",
         "abd_aorta.diameter",
     ]
     assert not any(tool_id.startswith(("kidney.", "bladder.")) for tool_id in ids)
+
+
+def test_the_abdomen_profile_is_not_named_after_the_kidneys_any_more() -> None:
+    """The owner's wording: «УЗИ ОБП», not «УЗИ ОБП и почек».
+
+    The abdominal study has no renal measurements since the renal block moved to
+    its own profile; the title still promised kidneys, so a physician looking
+    for «УЗИ ОБП» could not find it and one looking for «УЗИ почек» got the
+    abdominal protocol.
+    """
+    from echo_personal_tool.application.localization import tr
+
+    title = tr("study_profile.abdomen")
+    assert title == "УЗИ ОБП"
+    assert "поч" not in title.casefold()
+    assert tr("study_profile.abdomen", ) != tr("study_profile.kidney")
+
+
+def test_the_abdomen_profile_measures_the_spleen() -> None:
+    """Two spleen sizes (length, width), as the abdominal protocol needs them."""
+    ids = _tool_ids(STUDY_PROFILE_ABDOMEN)
+    assert "spleen.length" in ids
+    assert "spleen.width" in ids
+    # The renal study does not measure the spleen: it is a renal protocol.
+    assert "spleen.length" not in _tool_ids(STUDY_PROFILE_KIDNEY)
+    assert "spleen.length" not in _tool_ids(STUDY_PROFILE_THYROID)
 
 
 def test_the_thyroid_profile_shows_both_lobes_and_the_isthmus() -> None:

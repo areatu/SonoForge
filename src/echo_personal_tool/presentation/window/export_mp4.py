@@ -29,13 +29,23 @@ def on_export_mp4_requested(w: Any, instance: object) -> None:
         return
     if not isinstance(instance, InstanceMetadata) or instance.path is None:
         return
-    frame_range = w._ask_frame_range(instance)
-    if frame_range is False:
+    # The measurement layer the clip can offer, resolved before the dialog so
+    # the burn-in switch is only shown when there is something to burn.
+    layer = w.export_burn_layer(instance)
+    from echo_personal_tool.presentation.frame_range_export_dialog import parse_frame_export_answer
+
+    choice = parse_frame_export_answer(w._ask_frame_range(instance, offer_burn_in=layer is not None))
+    if choice is None:
         return
-    # Also accept legacy range-only callers.
-    anonymize = True
-    if isinstance(frame_range, tuple) and len(frame_range) == 2 and isinstance(frame_range[1], bool):
-        frame_range, anonymize = frame_range
+    frame_range, anonymize = choice.frame_range, choice.anonymize
+    if choice.burn_in and layer is not None:
+        from echo_personal_tool.application.controller.burn_in import recolor
+
+        # An MP4 can keep the cyan layer; the DICOM destination cannot (see the
+        # BurnInSource note), so only this path asks for RGB.
+        layer = recolor(layer)
+    else:
+        layer = None
     from echo_personal_tool.presentation.styled_dialogs import styled_save_file
 
     dest, _ = styled_save_file(
@@ -50,7 +60,7 @@ def on_export_mp4_requested(w: Any, instance: object) -> None:
     # from whatever the viewer happens to show, so exporting a clip from the
     # gallery anonymizes it like the preview of that clip does.
     mask = frame_masker(instance.path, enabled=anonymize)
-    if instance.media_format == "mp4" and mask is None and frame_range is None:
+    if instance.media_format == "mp4" and mask is None and frame_range is None and layer is None:
         import shutil as _shutil
 
         _shutil.copy2(str(instance.path), dest)
@@ -68,6 +78,7 @@ def on_export_mp4_requested(w: Any, instance: object) -> None:
         frame_time_ms=instance.frame_time_ms,
         mask=mask,
         frame_range=frame_range,
+        burn_layer=layer,
         parent=w,
     )
     worker.signals.progress.connect(w._on_mp4_export_progress, Qt.ConnectionType.QueuedConnection)

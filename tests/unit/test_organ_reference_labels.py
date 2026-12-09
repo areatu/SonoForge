@@ -45,6 +45,8 @@ ORGAN_PARAMETERS: tuple[tuple[str, str], ...] = (
     ("pancreas.body", "pancreas_body_diameter"),
     ("pancreas.tail", "pancreas_tail_diameter"),
     ("pancreas.duct", "pancreatic_duct_width"),
+    ("spleen.length", "spleen_length"),
+    ("spleen.width", "spleen_width"),
     ("abd_aorta.diameter", "aorta_diameter_ant"),
     ("thyroid.r_thick", "thyroid_lobe_thickness"),
     ("thyroid.r_width", "thyroid_lobe_width"),
@@ -102,3 +104,19 @@ def test_the_bladder_wall_has_the_three_millimetre_limit(stores: dict[str, Refer
         norm = params[0].norm_male
         assert norm is not None
         assert norm.high == pytest.approx(3.0)
+
+
+def test_an_enlarged_spleen_is_flagged_against_the_handbook_range() -> None:
+    """The spleen row must be graded like the other organs: 140 mm > 130 mm (male)."""
+    from echo_personal_tool.domain.services.report_builder import is_pathological
+
+    length_label = MEASUREMENTS["spleen.length"].label("ru").short
+    width_label = MEASUREMENTS["spleen.width"].label("ru").short
+    flagged, norm = is_pathological(length_label, 140.0, "male")
+    assert (flagged, norm) == (True, "80–130")
+    assert is_pathological(length_label, 85.0, "male") == (False, "80–130")
+    # A female length of 125 mm is over the female range although a male of the
+    # same length is not — the sex has to reach the reference data.
+    assert is_pathological(length_label, 125.0, "female")[0] is True
+    assert is_pathological(length_label, 125.0, "male")[0] is False
+    assert is_pathological(width_label, 72.0, "male") == (True, "40–70")

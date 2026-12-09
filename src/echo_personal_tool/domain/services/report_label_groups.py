@@ -108,8 +108,11 @@ GROUP_RULES: tuple[GroupRule, ...] = (
             "головк",
             "тело",
             "хвост",
+            "селезён",
+            "селезен",
+            "spleen",
         ),
-        tokens=frozenset({"жп", "gb", "пв", "ожп", "хвк", "cbd"}),
+        tokens=frozenset({"жп", "gb", "пв", "ожп", "хвк", "cbd", "спл", "spl"}),
     ),
     # Valves.
     GroupRule(

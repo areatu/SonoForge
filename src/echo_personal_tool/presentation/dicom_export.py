@@ -19,15 +19,25 @@ def request_dicom_export(
     ask_frame_range: Callable,
     show_status: Callable,
     on_failed: Callable,
+    burn_layer: object | None = None,
 ) -> None:
+    """Export the clip (or a frame range of it) as a JPEG Baseline DICOM.
+
+    ``burn_layer`` is the clip's :class:`BurnInSource`, supplied by the caller
+    together with the user's burn-in choice in the asked answer.  It stays
+    ``None`` when the window has no measurement layer to offer (the dialog then
+    does not ask the question at all) — the export is a plain copy.
+    """
     if not isinstance(instance, InstanceMetadata) or instance.path is None:
         return
-    frame_range = ask_frame_range(instance)
-    if frame_range is False:
+    from echo_personal_tool.presentation.frame_range_export_dialog import parse_frame_export_answer
+
+    choice = parse_frame_export_answer(ask_frame_range(instance, offer_burn_in=burn_layer is not None))
+    if choice is None:
         return
-    anonymize = True
-    if isinstance(frame_range, tuple) and len(frame_range) == 2 and isinstance(frame_range[1], bool):
-        frame_range, anonymize = frame_range
+    frame_range, anonymize = choice.frame_range, choice.anonymize
+    if not choice.burn_in:
+        burn_layer = None
     from echo_personal_tool.presentation.styled_dialogs import styled_save_file
 
     dest, _ = styled_save_file(
@@ -48,6 +58,7 @@ def request_dicom_export(
         frame_range=frame_range,
         anonymize=anonymize,
         mask=mask,
+        burn_layer=burn_layer,
         parent=parent,
     )
     worker.signals.progress.connect(

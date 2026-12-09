@@ -122,6 +122,8 @@ _ABDOMEN_TOOLS: tuple[str, ...] = _ORGAN_GENERAL_TOOLS + (
     "pancreas.body",
     "pancreas.tail",
     "pancreas.duct",
+    "spleen.length",
+    "spleen.width",
     "abd_aorta.diameter",
 )
 

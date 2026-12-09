@@ -61,6 +61,7 @@ class FakeViewer:
         self._caliper_sequence: list[str] = []
         self._caliper_sequence_size = 1
         self._caliper_repeat_mode = False
+        self._caliper_unchained_sequence = False
         self._dist_serial = 3
         self._linear_caliper_active = True
         self._linear_caliper_start: Any = (0.0, 0.0)
@@ -273,6 +274,7 @@ def test_commit_repeat_mode_rearms_with_next_dist(owner: FakeViewer, monkeypatch
 
 
 def test_commit_sequence_chain_starts_next_segment(owner: FakeViewer, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Anatomical sequences stay chained (Teichholz: «МЖП» → «КДР» → «ЗСЛЖ»)."""
     monkeypatch.setattr(lm, "pixel_to_mm_length", lambda px, deg, spacing: 5.0)
     owner._caliper_sequence = ["Dist7", "Dist8"]
     owner._caliper_sequence_size = 2
@@ -283,6 +285,40 @@ def test_commit_sequence_chain_starts_next_segment(owner: FakeViewer, monkeypatc
     assert owner._linear_caliper_active is True
     assert "preview:(10, 0),(10, 0)" in owner.calls
     assert owner._measurement_label.text == tr_chain_prompt("Dist7")
+
+
+def test_commit_independent_sequence_starts_each_segment_clean(owner: FakeViewer, monkeypatch: pytest.MonkeyPatch) -> None:
+    """«Объём по трём измерениям»: the width is not glued to the length's end.
+
+    The three dimensions are whole lengths of one organ, so the next segment
+    must wait for its own first click instead of starting at the previous end.
+    """
+    monkeypatch.setattr(lm, "pixel_to_mm_length", lambda px, deg, spacing: 5.0)
+    owner._caliper_unchained_sequence = True
+    owner._caliper_sequence = ["ORGAN-VOL-2"]
+    owner._caliper_sequence_size = 2
+    commit_linear_measurement_from_endpoints(owner, (0, 0), (10, 0))
+    assert owner.set_labels == ["ORGAN-VOL-2"]
+    assert owner._caliper_sequence == []
+    assert owner._linear_caliper_start is None
+    assert owner._linear_caliper_active is True
+    assert "preview:(10, 0),(10, 0)" not in owner.calls
+    assert owner._measurement_label.text == tr_start_prompt("ORGAN-VOL-2")
+
+
+def test_a_finished_independent_sequence_clears_the_mode(owner: FakeViewer, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lm, "pixel_to_mm_length", lambda px, deg, spacing: 5.0)
+    owner._caliper_unchained_sequence = True
+    owner._caliper_sequence_size = 2
+    commit_linear_measurement_from_endpoints(owner, (0, 0), (10, 0))
+    assert owner._caliper_unchained_sequence is False
+    assert owner.linear_caliper_sequence_completed.emitted == [()]
+
+
+def tr_start_prompt(label: str) -> str:
+    from echo_personal_tool.application.localization import tr
+
+    return tr("viewer.linear_caliper_click_start", label=label)
 
 
 def tr_chain_prompt(label: str) -> str:

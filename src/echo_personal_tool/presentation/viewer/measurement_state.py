@@ -22,6 +22,9 @@ def initialize_measurement_state(v: Any) -> None:
     v._persistent_caliper_label_items = []
     v._caliper_sequence = []
     v._caliper_sequence_size = 0
+    #: Anatomical sequences chain the next segment to the previous end;
+    #: independent ones (organ-volume dimensions) start at the first click.
+    v._caliper_unchained_sequence = False
     # Labels of the last started sequence.  The completion signal carries
     # no payload, and the window has to know whether the finished chain
     # was the LV diastole or the general organ-volume triplet.

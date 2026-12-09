@@ -53,9 +53,10 @@ class FakeSignals:
 
 
 class FakeWindow:
-    def __init__(self, *, allowed=True, frame_range=None, dest="/d/out.mp4", phi=True) -> None:
+    def __init__(self, *, allowed=True, frame_range=None, dest="/d/out.mp4", phi=True, layer=None) -> None:
         self.log: list = []
         self._ask_frame_range = _recorder(self.log, "_ask_frame_range", frame_range)
+        self.export_burn_layer = _recorder(self.log, "export_burn_layer", layer)
         self._viewer = SimpleNamespace(phi_masking_enabled=phi)
         self._show_status = _recorder(self.log, "_show_status")
         self._on_mp4_export_progress = _recorder(self.log, "_on_mp4_export_progress")
@@ -196,3 +197,56 @@ def test_export_privacy_can_be_disabled(_patch) -> None:
     w = FakeWindow(phi=True, frame_range=(None, False))
     export_mp4.on_export_mp4_requested(w, _instance())
     assert _patch.state["masker_args"][1] is False
+
+
+# ── burn-in ───────────────────────────────────────────────────────
+
+
+def test_without_a_layer_the_burn_in_switch_is_not_offered(_patch) -> None:
+    w = FakeWindow(frame_range=(3, 9))
+    export_mp4.on_export_mp4_requested(w, _instance(fmt="dicom"))
+    _name, _args, kwargs = [e for e in w.log if e[0] == "_ask_frame_range"][0]
+    assert kwargs["offer_burn_in"] is False
+    assert _patch.workers[0].kwargs["burn_layer"] is None
+
+
+def test_choosing_burn_in_hands_the_worker_the_layer_in_colour(_patch) -> None:
+    from echo_personal_tool.application.controller.burn_in import source_for
+    from echo_personal_tool.domain.models.linear_measurement import LinearMeasurement
+
+    layer = source_for(
+        measurements=[
+            LinearMeasurement("GB-L", 10.0, 5.0, frame_index=0, start=(1.0, 2.0), end=(9.0, 8.0))
+        ]
+    )
+    w = FakeWindow(frame_range=((3, 9), True, True), layer=layer)
+    export_mp4.on_export_mp4_requested(w, _instance(fmt="dicom"))
+    _name, _args, kwargs = [e for e in w.log if e[0] == "_ask_frame_range"][0]
+    assert kwargs["offer_burn_in"] is True
+    sent = _patch.workers[0].kwargs["burn_layer"]
+    assert sent is not None and sent.color is True  # MP4 keeps the cyan layer
+
+
+def test_not_choosing_burn_in_sends_no_layer_even_when_one_existed(_patch) -> None:
+    w = FakeWindow(frame_range=((3, 9), True, False), layer=object())
+    export_mp4.on_export_mp4_requested(w, _instance(fmt="dicom"))
+    assert _patch.workers[0].kwargs["burn_layer"] is None
+
+
+def test_a_plain_mp4_copy_is_skipped_when_a_layer_must_be_burned(_patch, monkeypatch) -> None:
+    """The fast byte-for-byte copy would silently drop the layer."""
+    from echo_personal_tool.application.controller.burn_in import source_for
+    from echo_personal_tool.domain.models.linear_measurement import LinearMeasurement
+
+    layer = source_for(
+        measurements=[
+            LinearMeasurement("GB-L", 10.0, 5.0, frame_index=0, start=(1.0, 2.0), end=(9.0, 8.0))
+        ]
+    )
+    copies: list = []
+    w = FakeWindow(phi=False, frame_range=(None, True, True), layer=layer)
+    _patch.state["mask"] = None
+    monkeypatch.setattr(shutil, "copy2", lambda src, dst: copies.append((src, dst)))
+    export_mp4.on_export_mp4_requested(w, _instance(fmt="mp4", path=Path("/a.mp4")))
+    assert copies == []
+    assert len(_patch.workers) == 1

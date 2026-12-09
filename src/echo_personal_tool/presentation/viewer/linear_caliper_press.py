@@ -69,6 +69,7 @@ def clear_linear_caliper(v: Any) -> None:
     v._clear_linear_caliper_graphics()
     v._caliper_sequence = []
     v._caliper_sequence_size = 0
+    v._caliper_unchained_sequence = False
     v.mmode.reset_session_vertical_labels()
     v._measurement_label.setText(f"{v._current_caliper_label()}: —")
     v._sync_persistent_loupe()

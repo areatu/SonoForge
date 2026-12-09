@@ -51,6 +51,8 @@ _LABEL_I18N_KEY: dict[str, str] = {
     "PANC-B": "menu.pancreas_body",
     "PANC-T": "menu.pancreas_tail",
     "PANC-D": "menu.pancreas_duct",
+    "SPL-L": "menu.spleen_length",
+    "SPL-W": "menu.spleen_width",
     "AA": "menu.abd_aorta",
     "FET-AO": "menu.fetal_ao_root",
     "FET-PA": "menu.fetal_pa",

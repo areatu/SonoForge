@@ -77,6 +77,7 @@ class DcmRangeExportWorker(QRunnable):
         *,
         anonymize: bool = False,
         mask: Callable[[np.ndarray], np.ndarray] | None = None,
+        burn_layer: object | None = None,
     ) -> None:
         super().__init__()
         self._source_path = Path(source_path)
@@ -84,6 +85,10 @@ class DcmRangeExportWorker(QRunnable):
         self._frame_range = frame_range
         self._anonymize = anonymize
         self._mask = mask
+        # ``BurnInSource`` of the clip (see application.controller.burn_in):
+        # built on the GUI thread, applied here per frame.  ``None`` keeps the
+        # export a plain pixel copy.
+        self._burn_layer = burn_layer
         self.signals = DcmExportSignals()
         self.setAutoDelete(True)
 
@@ -112,10 +117,17 @@ class DcmRangeExportWorker(QRunnable):
             session.release_heavy()
 
         count = end - start + 1
-        first = decoded[start]
+        # The output array takes its shape and depth from the first *burned*
+        # frame: a burned frame is 8-bit even when the source was 16-bit (the
+        # JPEG writer below always writes 8 bits).  One frame is composited
+        # up front to learn that, and the rest are written straight into the
+        # array — a whole clip of extra copies would double the peak memory of
+        # a long export for nothing.
+        first = self._compose(decoded[start], start)
         selected = np.empty((count,) + first.shape, dtype=first.dtype)
-        for offset, index in enumerate(range(start, end + 1)):
-            selected[offset] = decoded[index]
+        selected[0] = first
+        for offset, index in enumerate(range(start + 1, end + 1), start=1):
+            selected[offset] = self._compose(decoded[index], index)
 
         ds = pydicom.dcmread(str(self._source_path))
         if self._anonymize:
@@ -141,6 +153,12 @@ class DcmRangeExportWorker(QRunnable):
             stamp_deidentification_method(ds, pixels_cleaned=False)
         self._write_compressed(ds, selected)
         self.signals.finished.emit(str(self._dest_path))
+
+    def _compose(self, frame: np.ndarray, index: int) -> np.ndarray:
+        """The frame as it goes into the file: the layer burned in, if asked."""
+        if self._burn_layer is not None:
+            frame = self._burn_layer.burn(frame, index)  # type: ignore[attr-defined]
+        return np.ascontiguousarray(frame)
 
     def _write_compressed(self, ds: pydicom.Dataset, frames: np.ndarray) -> None:
         out = ds.copy()

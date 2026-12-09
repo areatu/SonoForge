@@ -57,3 +57,50 @@ def organ_volume_ml(first_mm: float, second_mm: float, third_mm: float) -> float
         (first_mm, second_mm, third_mm),
         coefficient=VOLUME_COEFFICIENT_ELLIPSOID,
     )
+
+
+#: The three caliper labels of the general organ-volume tool, in the order the
+#: physician measures them.
+ORGAN_VOLUME_LABELS: tuple[str, str, str] = ("ORGAN-VOL-1", "ORGAN-VOL-2", "ORGAN-VOL-3")
+
+
+def next_organ_volume_label(labels: Sequence[str | None]) -> str:
+    """The next dimension of a «объём по трём измерениям» sequence.
+
+    The three dimensions are *independent* calipers — a length, a width and a
+    depth of one organ — so the sequence must not chain the next segment to the
+    end of the previous one.  They are also usually taken on different frames
+    and often on different clips of the study, so the sequence continues where
+    the study left it instead of where the viewer is: press the button again on
+    another frame and the third caliper completes the triplet.
+
+    ``labels`` are the labels of the organ-volume calipers the study already
+    has, in acquisition order.  The complete triplets are consumed front to
+    back; whatever is left of a started triplet names the next dimension, and a
+    finished triplet (or no measurer at all) starts again at the first one.
+    """
+    values = [str(label) for label in labels if label is not None]
+    pending = 0
+    for label in values:
+        if label == ORGAN_VOLUME_LABELS[pending]:
+            pending += 1
+            if pending == len(ORGAN_VOLUME_LABELS):
+                pending = 0
+        elif label == ORGAN_VOLUME_LABELS[0]:
+            # An empty slot re-measured before the triplet was finished: the
+            # earlier attempt is abandoned, this one starts a fresh triplet.
+            pending = 1
+        # Any other caliper is not part of a triplet and says nothing about it.
+    return ORGAN_VOLUME_LABELS[pending]
+
+
+def organ_volume_remaining_labels(labels: Sequence[str | None]) -> tuple[str, ...]:
+    """The dimensions of the current triplet that still have to be measured.
+
+    The button arms exactly these labels, so re-pressing it after the first
+    dimension on one frame continues with the second on the next one instead of
+    starting a second triplet.  A finished triplet returns all three labels.
+    """
+    next_label = next_organ_volume_label(labels)
+    start = ORGAN_VOLUME_LABELS.index(next_label)
+    return ORGAN_VOLUME_LABELS[start:]

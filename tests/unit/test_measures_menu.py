@@ -137,9 +137,15 @@ def test_the_abdominal_and_thyroid_menus_offer_their_measurements() -> None:
         "menu.pancreas_body",
         "menu.pancreas_tail",
         "menu.pancreas_duct",
+        "menu.spleen_length",
+        "menu.spleen_width",
         "menu.abd_aorta",
     ):
         assert key in abdomen, key
+    # The renal block moved to its own study: the abdominal menu must not
+    # promise kidneys it no longer measures.
+    assert "menu.kidney_r_length" not in abdomen
+    assert "menu.bladder_length" not in abdomen
 
     thyroid = _menu_keys(STUDY_PROFILE_THYROID)
     for key in (

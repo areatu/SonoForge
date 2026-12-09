@@ -138,15 +138,23 @@ def commit_linear_measurement_from_endpoints(v: Any, start: tuple[float, float],
     v._clear_linear_caliper_graphics()
     if v._caliper_sequence:
         next_label = v._caliper_sequence.pop(0)
-        # Chain: next segment starts where this one ended
-        v._linear_caliper_start = end
+        # Anatomical sequences chain the next segment to this end («МЖП» →
+        # «КДР» → «ЗСЛЖ» is one continuous slice).  Independent dimensions are
+        # whole lengths of an organ: their second segment is a fresh two-click
+        # caliper, not a line starting inside the first one.
+        chained = not v._caliper_unchained_sequence
+        v._linear_caliper_start = end if chained else None
         v._set_caliper_label(next_label)
         v._linear_caliper_active = True
-        v._update_linear_caliper_preview(end, end)
-        v._measurement_label.setText(tr("viewer.linear_caliper_click_end", label=next_label))
+        if chained:
+            v._update_linear_caliper_preview(end, end)
+        v._measurement_label.setText(
+            tr("viewer.linear_caliper_click_end" if chained else "viewer.linear_caliper_click_start", label=next_label)
+        )
     elif v._caliper_sequence_size > 1:
         v._linear_caliper_active = False
         v._caliper_sequence_size = 0
+        v._caliper_unchained_sequence = False
         if not v._syncing_state:
             v.linear_caliper_sequence_completed.emit()
     elif v._caliper_repeat_mode:

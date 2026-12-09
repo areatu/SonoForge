@@ -186,7 +186,7 @@ DEFAULT_RADIAL: Mapping[str, tuple[str, ...]] = {
         "vessel.stenosis_d",
         "vessel.stenosis_area",
         "liver.rlt",
-        "kidney.right_length",
+        "spleen.length",
     ),
     PANEL_CONTEXT_VESSELS: (
         "tool.caliper",
