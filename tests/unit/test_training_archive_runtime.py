@@ -182,9 +182,8 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
             node = item
             break
     assert node is not None
-    view_box = graphics.getItem(0, 0)
-    start_scene = view_box.mapViewToScene(QPointF(x, y))
-    end_scene = view_box.mapViewToScene(QPointF(x + 5.0, y + 5.0))
+    start_scene = node.mapToScene(QPointF(x, y))
+    end_scene = node.mapToScene(QPointF(x + 5.0, y + 5.0))
     start = graphics.mapFromScene(start_scene)
     end = graphics.mapFromScene(end_scene)
     assert graphics.itemAt(start) is node
