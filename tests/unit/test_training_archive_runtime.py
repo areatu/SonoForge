@@ -151,7 +151,8 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
     controller.on_contours_changed([contour])
     assert len(viewer.contours()) == 1
     original_points = tuple(viewer.contours()[0].points)
-    middle = len(points) // 2
+    # Avoid the apex, which lies against the view's top clipping edge.
+    middle = len(points) // 4
     x, y = points[middle]
     # Drive the real input route via public Qt/pyqtgraph APIs rather than
     # pinning the test to the viewer's private drag implementation.
@@ -164,7 +165,9 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
     qtbot.waitExposed(viewer.window())
     graphics = viewer.findChild(pg.GraphicsLayoutWidget)
     assert graphics is not None
-    qtbot.waitUntil(lambda: graphics.viewport().isVisible())
+    qtbot.waitUntil(
+        lambda: graphics.viewport().isVisible() and graphics.viewport().width() > 0 and graphics.viewport().height() > 0
+    )
     # Target the actual rendered node item, not a separately reconstructed
     # data-to-scene transform that can drift while the view is laying out.
     node = None
@@ -182,10 +185,9 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
             node = item
             break
     assert node is not None
-    start_scene = node.mapToScene(QPointF(x, y))
-    end_scene = node.mapToScene(QPointF(x + 5.0, y + 5.0))
-    start = graphics.mapFromScene(start_scene)
-    end = graphics.mapFromScene(end_scene)
+    view_box = graphics.getItem(0, 0)
+    start = view_box.mapViewToDevice(QPointF(x, y)).toPoint()
+    end = view_box.mapViewToDevice(QPointF(x + 5.0, y + 5.0)).toPoint()
     assert graphics.itemAt(start) is node
     viewport = graphics.viewport()
     qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
