@@ -83,11 +83,7 @@ def test_the_mp4_worker_masks_after_burning_so_the_header_band_stays_covered() -
 def test_a_layer_really_lands_on_a_dicom_mp4_frame() -> None:
     """End to end through the real renderer, not a stand-in."""
     layer = source_for(
-        measurements=[
-            LinearMeasurement(
-                "GB-L", 190.0, 45.0, frame_index=3, start=(10.0, 20.0), end=(50.0, 20.0)
-            )
-        ],
+        measurements=[LinearMeasurement("GB-L", 190.0, 45.0, frame_index=3, start=(10.0, 20.0), end=(50.0, 20.0))],
         color=True,
     )
     worker = Mp4ExportWorker(Path("/a.dcm"), "/o.mp4", "dicom", burn_layer=layer)
@@ -116,11 +112,7 @@ def test_the_dicom_worker_without_a_layer_keeps_the_source_pixels(monkeypatch, t
 
 def test_the_dicom_worker_writes_the_burned_pixels(monkeypatch, tmp_path) -> None:
     authored = source_for(
-        measurements=[
-            LinearMeasurement(
-                "GB-L", 190.0, 45.0, frame_index=0, start=(2.0, 10.0), end=(25.0, 10.0)
-            )
-        ]
+        measurements=[LinearMeasurement("GB-L", 190.0, 45.0, frame_index=0, start=(2.0, 10.0), end=(25.0, 10.0))]
     )
     written = _run_dcm_worker(monkeypatch, tmp_path, layer=authored, frame_range=(0, 0))
     assert written.dtype == np.uint8
@@ -197,11 +189,7 @@ def _blank_dataset():
 def test_an_mp4_source_keeps_the_cyan_layer_after_the_bgr_round_trip() -> None:
     """A frame read from an MP4 arrives BGR; the drawn cyan must not become orange."""
     authored = source_for(
-        measurements=[
-            LinearMeasurement(
-                "GB-L", 40.0, 45.0, frame_index=0, start=(20.0, 20.0), end=(60.0, 20.0)
-            )
-        ],
+        measurements=[LinearMeasurement("GB-L", 40.0, 45.0, frame_index=0, start=(20.0, 20.0), end=(60.0, 20.0))],
         color=True,
     )
     worker = Mp4ExportWorker(Path("/a.mp4"), "/o.mp4", "mp4", burn_layer=authored)

@@ -287,7 +287,9 @@ def test_commit_sequence_chain_starts_next_segment(owner: FakeViewer, monkeypatc
     assert owner._measurement_label.text == tr_chain_prompt("Dist7")
 
 
-def test_commit_independent_sequence_starts_each_segment_clean(owner: FakeViewer, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_commit_independent_sequence_starts_each_segment_clean(
+    owner: FakeViewer, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """«Объём по трём измерениям»: the width is not glued to the length's end.
 
     The three dimensions are whole lengths of one organ, so the next segment

@@ -12,12 +12,16 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
 from echo_personal_tool.infrastructure.safe_diagnostics import log_boundary_failure
+
+if TYPE_CHECKING:
+    from echo_personal_tool.application.controller.burn_in import BurnInSource
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +77,7 @@ class Mp4ExportWorker(QRunnable):
         mask: Callable[[np.ndarray], np.ndarray] | None = None,
         frame_range: tuple[int, int] | None = None,
         parent: QObject | None = None,
-        burn_layer: object | None = None,
+        burn_layer: BurnInSource | None = None,
     ) -> None:
         super().__init__()
         self._source_path = Path(source_path)
@@ -116,7 +120,7 @@ class Mp4ExportWorker(QRunnable):
         if self._burn_layer is not None and index is not None:
             if source_is_bgr:
                 frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            frame = self._burn_layer.burn(frame, index)  # type: ignore[attr-defined]
+            frame = self._burn_layer.burn(frame, index)
             if source_is_bgr and frame.ndim == 3:
                 frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
         if self._mask is not None:

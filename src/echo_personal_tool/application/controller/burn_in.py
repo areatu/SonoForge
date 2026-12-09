@@ -108,7 +108,8 @@ def frame_to_rgb(frame: np.ndarray) -> np.ndarray:
     if high <= low:
         return np.zeros(view.shape, dtype=np.uint8)
     scaled = (view.astype(np.float32) - low) * (255.0 / (high - low))
-    return np.clip(scaled, 0.0, 255.0).astype(np.uint8)
+    clipped: np.ndarray = np.asarray(np.clip(scaled, 0.0, 255.0), dtype=np.uint8)
+    return clipped
 
 
 @lru_cache(maxsize=8)

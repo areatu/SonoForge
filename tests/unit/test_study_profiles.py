@@ -246,7 +246,9 @@ def test_the_abdomen_profile_is_not_named_after_the_kidneys_any_more() -> None:
     title = tr("study_profile.abdomen")
     assert title == "УЗИ ОБП"
     assert "поч" not in title.casefold()
-    assert tr("study_profile.abdomen", ) != tr("study_profile.kidney")
+    assert tr(
+        "study_profile.abdomen",
+    ) != tr("study_profile.kidney")
 
 
 def test_the_abdomen_profile_measures_the_spleen() -> None:

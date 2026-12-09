@@ -159,4 +159,7 @@ def parse_frame_export_answer(answer: object) -> FrameExportChoice | None:
     if isinstance(answer, tuple) and len(answer) == 2 and isinstance(answer[1], bool):
         frame_range, anonymize = answer
         return FrameExportChoice(frame_range, bool(anonymize), False)
-    return FrameExportChoice(answer, True, False)
+    # A bare range: ``(0, 4)`` — or nothing at all, which used to mean the whole
+    # file before the switch existed.
+    frame_range = answer if isinstance(answer, tuple) else None
+    return FrameExportChoice(frame_range, True, False)

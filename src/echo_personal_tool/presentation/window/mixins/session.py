@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtWidgets import QDialog
 
@@ -32,6 +32,9 @@ from echo_personal_tool.presentation.window.overlay_position import restore_resu
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window.teichholz_ed import on_teichholz_ed_complete
 from echo_personal_tool.presentation.window.teichholz_es import on_teichholz_es_complete
+
+if TYPE_CHECKING:
+    from echo_personal_tool.application.controller.burn_in import BurnInSource
 
 
 class WindowSessionMixin:
@@ -274,7 +277,7 @@ class WindowSessionMixin:
     def _on_mp4_export_finished(self: Any, path: str) -> None:
         self._show_status(tr("status.mp4_exported", path=path))
 
-    def export_burn_layer(self: Any, instance: object) -> object | None:
+    def export_burn_layer(self: Any, instance: object) -> BurnInSource | None:
         """The burn-in layer this window can offer for *instance*, if any.
 
         ``None`` means «do not even ask»: a clip with no measurements and no

@@ -215,9 +215,7 @@ def test_choosing_burn_in_hands_the_worker_the_layer_in_colour(_patch) -> None:
     from echo_personal_tool.domain.models.linear_measurement import LinearMeasurement
 
     layer = source_for(
-        measurements=[
-            LinearMeasurement("GB-L", 10.0, 5.0, frame_index=0, start=(1.0, 2.0), end=(9.0, 8.0))
-        ]
+        measurements=[LinearMeasurement("GB-L", 10.0, 5.0, frame_index=0, start=(1.0, 2.0), end=(9.0, 8.0))]
     )
     w = FakeWindow(frame_range=((3, 9), True, True), layer=layer)
     export_mp4.on_export_mp4_requested(w, _instance(fmt="dicom"))
@@ -239,9 +237,7 @@ def test_a_plain_mp4_copy_is_skipped_when_a_layer_must_be_burned(_patch, monkeyp
     from echo_personal_tool.domain.models.linear_measurement import LinearMeasurement
 
     layer = source_for(
-        measurements=[
-            LinearMeasurement("GB-L", 10.0, 5.0, frame_index=0, start=(1.0, 2.0), end=(9.0, 8.0))
-        ]
+        measurements=[LinearMeasurement("GB-L", 10.0, 5.0, frame_index=0, start=(1.0, 2.0), end=(9.0, 8.0))]
     )
     copies: list = []
     w = FakeWindow(phi=False, frame_range=(None, True, True), layer=layer)

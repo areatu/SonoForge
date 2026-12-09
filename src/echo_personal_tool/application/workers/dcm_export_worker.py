@@ -18,6 +18,7 @@ import os
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pydicom
@@ -27,6 +28,9 @@ from pydicom.uid import JPEGBaseline8Bit
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
 from echo_personal_tool.infrastructure.safe_diagnostics import log_boundary_failure
+
+if TYPE_CHECKING:
+    from echo_personal_tool.application.controller.burn_in import BurnInSource
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +81,7 @@ class DcmRangeExportWorker(QRunnable):
         *,
         anonymize: bool = False,
         mask: Callable[[np.ndarray], np.ndarray] | None = None,
-        burn_layer: object | None = None,
+        burn_layer: BurnInSource | None = None,
     ) -> None:
         super().__init__()
         self._source_path = Path(source_path)
@@ -157,7 +161,7 @@ class DcmRangeExportWorker(QRunnable):
     def _compose(self, frame: np.ndarray, index: int) -> np.ndarray:
         """The frame as it goes into the file: the layer burned in, if asked."""
         if self._burn_layer is not None:
-            frame = self._burn_layer.burn(frame, index)  # type: ignore[attr-defined]
+            frame = self._burn_layer.burn(frame, index)
         return np.ascontiguousarray(frame)
 
     def _write_compressed(self, ds: pydicom.Dataset, frames: np.ndarray) -> None:

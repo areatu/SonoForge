@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtWidgets import QWidget
@@ -12,6 +13,9 @@ from echo_personal_tool.application.localization import tr
 from echo_personal_tool.domain.models import InstanceMetadata
 from echo_personal_tool.presentation.anonymization_filter import frame_masker
 
+if TYPE_CHECKING:
+    from echo_personal_tool.application.controller.burn_in import BurnInSource
+
 
 def request_dicom_export(
     parent: QWidget,
@@ -19,7 +23,7 @@ def request_dicom_export(
     ask_frame_range: Callable,
     show_status: Callable,
     on_failed: Callable,
-    burn_layer: object | None = None,
+    burn_layer: BurnInSource | None = None,
 ) -> None:
     """Export the clip (or a frame range of it) as a JPEG Baseline DICOM.
 
