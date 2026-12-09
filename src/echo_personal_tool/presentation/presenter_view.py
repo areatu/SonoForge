@@ -55,6 +55,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
@@ -109,6 +110,20 @@ def enlarged_arrow_cursor(size_px: int) -> QCursor | None:
 # ── Screen selection (pure, testable) ───────────────────────────────
 
 
+def _remembered_audience_screen(screens: list, remembered: str, host_screen: Any) -> Any:
+    for screen in screens:
+        if screen.name() != remembered:
+            continue
+        if host_screen is not None and screen is host_screen:
+            return None
+        return screen
+    return None
+
+
+def _first_audience_screen(screens: list, excluded: Any) -> Any:
+    return next((screen for screen in screens if screen is not excluded), None)
+
+
 def select_audience_screen(
     screens: list,
     *,
@@ -137,19 +152,17 @@ def select_audience_screen(
     if len(screens) == 1:
         return screens[0]
     if remembered:
-        for screen in screens:
-            if screen.name() == remembered:
-                if host_screen is not None and screen is host_screen:
-                    break  # stale choice would cover the app — fall through
-                return screen
+        remembered_screen = _remembered_audience_screen(screens, remembered, host_screen)
+        if remembered_screen is not None:
+            return remembered_screen
     if host_screen is not None:
-        for screen in screens:
-            if screen is not host_screen:
-                return screen
+        alternate = _first_audience_screen(screens, host_screen)
+        if alternate is not None:
+            return alternate
     if primary is not None:
-        for screen in screens:
-            if screen is not primary:
-                return screen
+        alternate = _first_audience_screen(screens, primary)
+        if alternate is not None:
+            return alternate
     return primary
 
 
@@ -1059,6 +1072,113 @@ class PresenterMode(QObject):
             return
         self._diag.counter("keepalive")
 
+    @staticmethod
+    def _mirror_plot_item(source: Any, target: Any, *, min_points: int = 1) -> bool:
+        """Copy one pyqtgraph plot item's geometry and pen when it has data."""
+        if source is None:
+            return False
+        x, y = source.getData()
+        if x is None or len(x) < min_points:
+            return False
+        pen = source.opts.get("pen")
+        if pen is not None:
+            target.setPen(pen)
+        target.setData([float(v) for v in x], [float(v) for v in y])
+        return True
+
+    def _sync_live_contour(self, host: Any, window: Any) -> None:
+        """Mirror the active contour drag or the in-progress contour."""
+        shown = False
+        drag_index = getattr(host, "_drag_overlay_contour_index", None)
+        if isinstance(drag_index, int) and drag_index >= 0:
+            contour_items = getattr(host, "_contour_items", [])
+            if drag_index < len(contour_items):
+                shown = self._mirror_plot_item(contour_items[drag_index], window._live_contour_item)
+        if not shown:
+            host_item = getattr(host, "_active_contour_item", None)
+            drawing = bool(getattr(host, "_contour_mode_active", False)) and host_item is not None
+            if drawing:
+                shown = self._mirror_plot_item(host_item, window._live_contour_item)
+        if shown:
+            window._live_contour_item.show()
+        else:
+            window._live_contour_item.hide()
+
+    def _sync_live_caliper(self, host: Any, window: Any) -> None:
+        """Mirror the in-progress linear caliper line."""
+        shown = False
+        if bool(getattr(host, "_linear_caliper_active", False)):
+            line_item = getattr(host, "_linear_caliper_line_item", None)
+            if line_item is not None:
+                shown = self._mirror_plot_item(line_item, window._live_caliper_item, min_points=2)
+        if shown:
+            window._live_caliper_item.show()
+        else:
+            window._live_caliper_item.hide()
+
+    def _sync_live_doppler_items(self, host: Any, window: Any) -> None:
+        """Mirror vessel auto-trace envelope and peak-guide items."""
+        host_controller = getattr(host, "doppler", None)
+        host_doppler = host_controller.overlay if host_controller is not None else None
+        for host_attr, live_item in (
+            ("_auto_envelope_item", window._live_envelope_item),
+            ("_auto_peak_guide_item", window._live_peak_guide_item),
+        ):
+            source = getattr(host_doppler, host_attr, None) if host_doppler is not None else None
+            try:
+                mirrored = self._mirror_plot_item(source, live_item)
+            except Exception:  # noqa: BLE001 — probe is best effort
+                mirrored = False
+            if mirrored:
+                live_item.show()
+            else:
+                live_item.hide()
+
+    def _sync_live_vessel_points(self, host: Any, window: Any) -> None:
+        """Mirror the vessel PSV/EDV scatter points."""
+        host_controller = getattr(host, "doppler", None)
+        host_doppler = host_controller.overlay if host_controller is not None else None
+        source_points = getattr(host_doppler, "_vessel_points", None) if host_doppler is not None else None
+        try:
+            spots = (
+                [
+                    {
+                        "pos": spot.pos(),
+                        "size": spot.size(),
+                        "pen": spot.pen(),
+                        "brush": spot.brush(),
+                    }
+                    for spot in source_points.points()
+                ]
+                if source_points is not None
+                else []
+            )
+        except Exception:  # noqa: BLE001 — probe is best effort
+            spots = []
+        if spots:
+            window._live_vessel_points.setData(spots)
+            window._live_vessel_points.show()
+        else:
+            window._live_vessel_points.hide()
+
+    def _sync_live_vessel_text(self, host: Any, window: Any) -> None:
+        """Mirror the vessel results text block."""
+        host_controller = getattr(host, "doppler", None)
+        host_doppler = host_controller.overlay if host_controller is not None else None
+        source_text = getattr(host_doppler, "_vessel_text_item", None) if host_doppler is not None else None
+        mirrored = False
+        if source_text is not None and source_text.isVisible():
+            try:
+                window._live_vessel_text.textItem.setHtml(source_text.textItem.toHtml())
+                window._live_vessel_text.setPos(source_text.pos())
+                mirrored = True
+            except Exception:  # noqa: BLE001 — probe is best effort
+                mirrored = False
+        if mirrored:
+            window._live_vessel_text.show()
+        else:
+            window._live_vessel_text.hide()
+
     def _sync_live_overlays(self) -> None:
         """~30 Hz mirror of the speaker's in-progress drawing.
 
@@ -1074,114 +1194,11 @@ class PresenterMode(QObject):
             return
         try:
             host = self._host._viewer
-            shown = False
-            # Point drag of an EXISTING contour: the deformed polyline is
-            # the rendered contour item of the active drag session (its
-            # geometry is setData-ed on every move step).
-            drag_index = getattr(host, "_drag_overlay_contour_index", None)
-            if isinstance(drag_index, int) and drag_index >= 0:
-                contour_items = getattr(host, "_contour_items", [])
-                if drag_index < len(contour_items):
-                    dragged = contour_items[drag_index]
-                    x, y = dragged.getData()
-                    if x is not None and len(x) > 0:
-                        pen = dragged.opts.get("pen")
-                        if pen is not None:
-                            window._live_contour_item.setPen(pen)
-                        window._live_contour_item.setData([float(v) for v in x], [float(v) for v in y])
-                        shown = True
-            # In-progress contour (click nodes / freehand stroke).
-            if not shown:
-                host_item = getattr(host, "_active_contour_item", None)
-                drawing = bool(getattr(host, "_contour_mode_active", False)) and host_item is not None
-                if drawing:
-                    x, y = host_item.getData()
-                    if x is not None and len(x) > 0:
-                        pen = host_item.opts.get("pen")
-                        if pen is not None:
-                            window._live_contour_item.setPen(pen)
-                        window._live_contour_item.setData([float(v) for v in x], [float(v) for v in y])
-                        shown = True
-            if shown:
-                window._live_contour_item.show()
-            else:
-                window._live_contour_item.hide()
-            # In-progress linear caliper (endpoint drag).
-            cal_shown = False
-            if bool(getattr(host, "_linear_caliper_active", False)):
-                line_item = getattr(host, "_linear_caliper_line_item", None)
-                if line_item is not None:
-                    x, y = line_item.getData()
-                    if x is not None and len(x) >= 2:
-                        pen = line_item.opts.get("pen")
-                        if pen is not None:
-                            window._live_caliper_item.setPen(pen)
-                        window._live_caliper_item.setData([float(v) for v in x], [float(v) for v in y])
-                        cal_shown = True
-            if cal_shown:
-                window._live_caliper_item.show()
-            else:
-                window._live_caliper_item.hide()
-            # Vessel auto-trace envelope + peak guide.
-            host_controller = getattr(host, "doppler", None)
-            host_doppler = host_controller.overlay if host_controller is not None else None
-            for host_attr, live_item in (
-                ("_auto_envelope_item", window._live_envelope_item),
-                ("_auto_peak_guide_item", window._live_peak_guide_item),
-            ):
-                source = getattr(host_doppler, host_attr, None) if host_doppler is not None else None
-                mirrored = False
-                if source is not None:
-                    try:
-                        x, y = source.getData()
-                    except Exception:  # noqa: BLE001 — probe is best effort
-                        x, y = None, None
-                    if x is not None and len(x) > 0:
-                        pen = source.opts.get("pen")
-                        if pen is not None:
-                            live_item.setPen(pen)
-                        live_item.setData([float(v) for v in x], [float(v) for v in y])
-                        mirrored = True
-                if mirrored:
-                    live_item.show()
-                else:
-                    live_item.hide()
-            # Vessel results: PSV/EDV dots + the results text block.
-            source_points = getattr(host_doppler, "_vessel_points", None) if host_doppler is not None else None
-            dots_mirrored = False
-            if source_points is not None:
-                try:
-                    spots = [
-                        {
-                            "pos": spot.pos(),
-                            "size": spot.size(),
-                            "pen": spot.pen(),
-                            "brush": spot.brush(),
-                        }
-                        for spot in source_points.points()
-                    ]
-                except Exception:  # noqa: BLE001 — probe is best effort
-                    spots = []
-                if spots:
-                    window._live_vessel_points.setData(spots)
-                    dots_mirrored = True
-            if dots_mirrored:
-                window._live_vessel_points.show()
-            else:
-                window._live_vessel_points.hide()
-            source_text = getattr(host_doppler, "_vessel_text_item", None) if host_doppler is not None else None
-            text_mirrored = False
-            if source_text is not None and source_text.isVisible():
-                try:
-                    window._live_vessel_text.textItem.setHtml(source_text.textItem.toHtml())
-                    window._live_vessel_text.setPos(source_text.pos())
-                    text_mirrored = True
-                except Exception:  # noqa: BLE001 — probe is best effort
-                    text_mirrored = False
-            if text_mirrored:
-                window._live_vessel_text.show()
-            else:
-                window._live_vessel_text.hide()
+            self._sync_live_contour(host, window)
+            self._sync_live_caliper(host, window)
+            self._sync_live_doppler_items(host, window)
+            self._sync_live_vessel_points(host, window)
+            self._sync_live_vessel_text(host, window)
         except (RuntimeError, AttributeError) as exc:
             self._diag.exception("live_preview", exc)
             return
@@ -1257,6 +1274,28 @@ class PresenterMode(QObject):
 
     # ── content forwarding (no pixel copying) ───────────────────────
 
+    def _should_skip_playing_frame(self, playing: bool) -> bool:
+        if not playing:
+            return False
+        # Adaptive pacing: rendering the audience copy costs real main-thread
+        # time; skip intermediate frames only while playback is active. An
+        # idle file-switch frame must always be rendered (field report #3).
+        limit = 1 if self._fwd_ema_ms <= 12.0 else (2 if self._fwd_ema_ms <= 25.0 else 3)
+        return limit > 1 and self._fwd_seq % limit != 0
+
+    def _render_forward_frame(self, window: Any, image: np.ndarray, *, playing: bool) -> Any:
+        viewer = window.viewer()
+        if playing:
+            viewer.show_frame_fast(np.asarray(image))
+        else:
+            viewer.show_frame(np.asarray(image))
+        return self._host._controller.state_manager.snapshot
+
+    def _sync_teaching_frame(self, window: Any, snapshot: Any) -> None:
+        self._teaching_display_index = snapshot.current_frame_index
+        if window.teaching_layer.annotation is not None:
+            window.teaching_layer.render(snapshot.current_frame_index, window.viewer().frame_shape)
+
     def forward_frame(self, image: np.ndarray) -> None:
         """Render a decoded frame on the presentation viewer."""
         window = self._window
@@ -1266,31 +1305,19 @@ class PresenterMode(QObject):
         self._fwd_seq += 1
         started = time.perf_counter()
         try:
-            viewer = window.viewer()
-            snapshot = self._host._controller.state_manager.snapshot
-            playing = bool(snapshot.is_playing) or bool(self._host._controller.is_scroll_active())
-            if playing:
-                # Adaptive pacing: rendering the audience copy costs real
-                # main-thread time; when it is expensive, skip intermediate
-                # frames instead of stalling the speaker's playback.
-                # NEVER pace idle frames: a file switch delivers exactly ONE
-                # frame — skipping it left the old image on the audience
-                # while contours already arrived (field report #3).
-                limit = 1 if self._fwd_ema_ms <= 12.0 else (2 if self._fwd_ema_ms <= 25.0 else 3)
-                if limit > 1 and self._fwd_seq % limit != 0:
-                    diag.counter("frames_skipped")
-                    return
-                viewer.show_frame_fast(np.asarray(image))
-            else:
-                viewer.show_frame(np.asarray(image))
+            playing = bool(self._host._controller.state_manager.snapshot.is_playing) or bool(
+                self._host._controller.is_scroll_active()
+            )
+            if self._should_skip_playing_frame(playing):
+                diag.counter("frames_skipped")
+                return
+            snapshot = self._render_forward_frame(window, image, playing=playing)
         except Exception as exc:  # noqa: BLE001 — recorded, never fatal
             diag.counter("forward_errors")
             diag.exception("forward_frame", exc)
             return
         diag.counter("frames_rendered")
-        self._teaching_display_index = snapshot.current_frame_index
-        if window.teaching_layer.annotation is not None:
-            window.teaching_layer.render(snapshot.current_frame_index, window.viewer().frame_shape)
+        self._sync_teaching_frame(window, snapshot)
         self._record_forward_ms((time.perf_counter() - started) * 1000.0)
         if not playing:
             # Idle path: the host has already re-animated the saved doppler

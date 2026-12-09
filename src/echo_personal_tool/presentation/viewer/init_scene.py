@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 import pyqtgraph as pg
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QSizePolicy
 
 from echo_personal_tool.application.localization import tr
@@ -43,6 +44,10 @@ def _build_graphics(v: Any) -> None:
     v._graphics.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
     v._view = ContourViewBox(lockAspect=True, invertY=True)
     v._graphics.ci.addItem(v._view)
+    # GraphicsLayout adds a z=1000 border rectangle around every cell. Its
+    # default mouse acceptance obscures interactive items inside the ViewBox.
+    for border in v._graphics.ci.itemBorders.values():
+        border.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
     v._view.set_viewer_widget(v)
     scene = v._view.scene()
     if scene is not None:

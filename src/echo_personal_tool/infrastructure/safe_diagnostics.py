@@ -34,6 +34,10 @@ _OPERATIONS = frozenset(
         # Item 2 of the 2026-11-06 list: the tick-derived time axis of a Doppler
         # spectrum asks the scale detector, whose failures stay on the boundary.
         "doppler.tick_time",
+        # Samsung calibration probes optional ROI/baseline fallbacks. Their
+        # diagnostics must remain projectable without formatting parser errors.
+        "vendor_calibration.dark_band_roi",
+        "vendor_calibration.samsung_baseline",
         "contour.assist",
         "diagnostics.bundle",
         "dicom.annotations",

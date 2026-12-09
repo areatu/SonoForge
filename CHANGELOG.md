@@ -28,6 +28,7 @@
 
 ## Unreleased
 
+- `refactor(arch)`: аудит P1 / C3–C5 — MainWindow и ViewerWidget сведены к фасадам над фичевыми mixin-ми методами (740/421 строк), пять целевых функций снижены до CC ≤ 15; Qt-стабы активируются воспроизводимо, presentation mypy ratchet 664 → 598. ([полностью](changelog.d/022-refactor-arch-p1-widgets-complexity.md))
 - `refactor(arch)`: аудит P0 / C2 — `measurement_codec.validate_data` (CC 111) стал тонким диспетчером над упорядоченной таблицей из 15 семейств правил; F 111 → A 2, коды ошибок и их приоритет подтверждены записью до/после и дифференциальным фаззингом. ([полностью](changelog.d/021-refactor-arch-measurement-codec.md))
 - `refactor(arch)`: аудит P0 / C1 — `report_builder`: таблица правил групп `report_label_groups.GROUP_RULES` вместо `group_for_label` (CC 47) и реестр из 16 секций вместо 7 функций D-уровня; блоков ≥ D 7 → 0, поведение подтверждено записью до/после. ([полностью](changelog.d/020-refactor-arch-report-builder.md))
 - `refactor(arch)`: шаг 5, первый срез — 45 методов MainWindow вынесены в leaf-модули, удалены 92 приватных прокси MainWindow / ViewerWidget; patch-точки и ViewerContract сохранены, size/mypy baseline снижены. ([полностью](changelog.d/019-refactor-shell-delegate-floor.md))

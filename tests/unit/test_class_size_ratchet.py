@@ -4,7 +4,7 @@
 private methods of the same class, which is how ``MainWindow`` reached 488
 methods. ``scripts/check_class_size.py`` holds what actually grows: the lines
 and the method count of the largest classes, the largest modules, and the
-``self.*`` state of the three god objects.
+``self.*`` state of the two decomposed widget facades.
 """
 
 from __future__ import annotations
@@ -249,12 +249,25 @@ class TestCommittedBaseline:
     def test_the_committed_tree_passes_the_ratchet(self) -> None:
         assert check_class_size.main([]) == 0
 
-    def test_the_god_objects_are_held_with_their_state(self) -> None:
+    def test_decomposed_widgets_keep_their_state_ratchet(self) -> None:
         baseline = check_class_size.load_baseline(BASELINE_FILE)
+        expected_sources = {
+            "presentation/main_window.py::MainWindow": REPO_ROOT / "src/echo_personal_tool/presentation/main_window.py",
+            "presentation/viewer_widget.py::ViewerWidget": REPO_ROOT
+            / "src/echo_personal_tool/presentation/viewer_widget.py",
+        }
 
-        for identifier in check_class_size.TRACKED_FIELDS:
-            assert identifier in baseline.classes
+        for identifier, source in expected_sources.items():
+            assert identifier in baseline.fields
             assert baseline.fields[identifier] > 0
+            # P1 decomposition target: the facades are no longer god objects.
+            assert identifier not in baseline.classes
+            assert len(source.read_text(encoding="utf-8").splitlines()) < 800
+            tree = ast.parse(source.read_text(encoding="utf-8"))
+            class_name = identifier.rsplit("::", 1)[1]
+            widget = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == class_name)
+            methods = sum(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) for node in widget.body)
+            assert methods < 80
 
     def test_the_ratchet_runs_in_the_lint_job(self) -> None:
         workflow = yaml.safe_load(CI_WORKFLOW.read_text(encoding="utf-8"))

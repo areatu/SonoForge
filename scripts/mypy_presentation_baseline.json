@@ -3,7 +3,7 @@
   "origin_issue": 476,
   "python_version": "3.11",
   "total_files": 69,
-  "total_errors": 664,
+  "total_errors": 598,
   "files": {
     "src/echo_personal_tool/presentation/ase_reference_dialog.py": {
       "no-untyped-def": 7,
@@ -40,12 +40,9 @@
       "arg-type": 3
     },
     "src/echo_personal_tool/presentation/main_window.py": {
-      "arg-type": 7,
-      "attr-defined": 7,
-      "no-untyped-call": 11,
-      "no-untyped-def": 18,
-      "type-var": 1,
-      "union-attr": 5
+      "arg-type": 3,
+      "no-untyped-def": 8,
+      "type-var": 1
     },
     "src/echo_personal_tool/presentation/measurement_storage_dialog.py": {
       "no-untyped-call": 11,
@@ -103,7 +100,7 @@
       "no-untyped-call": 5,
       "no-untyped-def": 20,
       "type-var": 2,
-      "union-attr": 4
+      "union-attr": 2
     },
     "src/echo_personal_tool/presentation/radial_menu.py": {
       "arg-type": 2,
@@ -270,11 +267,7 @@
       "attr-defined": 3
     },
     "src/echo_personal_tool/presentation/viewer_widget.py": {
-      "arg-type": 1,
-      "assignment": 1,
-      "attr-defined": 1,
-      "no-any-return": 2,
-      "no-untyped-def": 29
+      "no-untyped-def": 7
     },
     "src/echo_personal_tool/presentation/web_reference/web_reference_bridge.py": {
       "attr-defined": 2

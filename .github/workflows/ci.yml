@@ -136,6 +136,8 @@ jobs:
       # The count of spec-ID references in src may only go down — scripts/check_id_references.py.
       - name: Spec-ID references in src (ratchet, count only goes down)
         run: python scripts/check_id_references.py --github-summary
+      - name: Activate bundled PySide6 stubs (PEP 561 markers)
+        run: python scripts/activate_pyside6_stubs.py
       - run: mypy
       # #476: presentation modules not yet in [tool.mypy].files are ratcheted per
       # file and error code; modules reaching 0 errors graduate to strict files.

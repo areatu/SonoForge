@@ -9,6 +9,7 @@ keys.  Unmatched keys fall through (``False``) so Qt keeps routing them.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -22,46 +23,71 @@ from echo_personal_tool.keyboard_shortcuts import (
     shortcuts_for_profile,
 )
 
+_KeyHandler = Callable[[Any, Any, QKeyEvent], bool]
 
-def handle_key_press(w: Any, event: QKeyEvent) -> bool:
-    v = w._active_viewer or w._viewer
+
+def _handle_label_picker(w: Any, v: Any, event: QKeyEvent) -> bool:
     if v.is_label_picker_visible() and v.handle_label_picker_key(event):
         return True
+    return False
+
+
+def _handle_multiview_blocked(w: Any, event: QKeyEvent) -> bool:
+    active_shortcut_ids = {shortcut.id for shortcut in shortcuts_for_profile(w._profile_name)}
+    blocked = any(
+        shortcut_id in active_shortcut_ids and event_matches_shortcut(event, shortcut_id)
+        for shortcut_id in w._MULTIVIEW_BLOCKED_SHORTCUTS
+    )
+    if not blocked or not w._multiview_tool_blocked("hotkey"):
+        return False
+    event.accept()
+    return True
+
+
+def _handle_favorite_shortcut(w: Any, event: QKeyEvent) -> bool:
+    if not w._tool_panel.is_v2 or event.isAutoRepeat():
+        return False
+    favorite_index = favorite_shortcut_index(event)
+    if favorite_index is None or not w._tool_panel.activate_favorite(favorite_index):
+        return False
+    # The favourites' visible 1–9 badges must work while the user is
+    # focused on the image, not only after tabbing into the panel.
+    event.accept()
+    return True
+
+
+def _handle_multiview_or_favorite(w: Any, _v: Any, event: QKeyEvent) -> bool:
     if w._multiview_enabled():
-        active_shortcut_ids = {shortcut.id for shortcut in shortcuts_for_profile(w._profile_name)}
-        if any(
-            shortcut_id in active_shortcut_ids and event_matches_shortcut(event, shortcut_id)
-            for shortcut_id in w._MULTIVIEW_BLOCKED_SHORTCUTS
-        ) and w._multiview_tool_blocked("hotkey"):
-            event.accept()
-            return True
-    elif (
-        w._tool_panel.is_v2
-        and not event.isAutoRepeat()
-        and (favorite_index := favorite_shortcut_index(event)) is not None
-        and w._tool_panel.activate_favorite(favorite_index)
-    ):
-        # The favourites' visible 1–9 badges must work while the user is
-        # focused on the image, not only after tabbing into the panel.
-        event.accept()
-        return True
+        return _handle_multiview_blocked(w, event)
+    return _handle_favorite_shortcut(w, event)
+
+
+def _handle_panel_search(w: Any, _v: Any, event: QKeyEvent) -> bool:
     if event_matches_shortcut(event, "panel_search") and not event.isAutoRepeat():
         if getattr(w._tool_panel, "is_v2", False):
             w._focus_panel_search()
             event.accept()
             return True
-    if event_matches_shortcut(event, "play_pause", exact_modifiers=False):
-        if w._controller.state_manager.snapshot.decode_in_progress:
-            event.accept()
-            return True
-        if w._multiview_enabled():
-            # Space drives shared playback in sync modes and the active
-            # pane's own playback in independent mode (spec §5.3).
-            w._multiview.toggle_play(w._multiview.session.active_pane)
-        else:
-            w._controller.toggle_playback()
+    return False
+
+
+def _handle_playback(w: Any, _v: Any, event: QKeyEvent) -> bool:
+    if not event_matches_shortcut(event, "play_pause", exact_modifiers=False):
+        return False
+    if w._controller.state_manager.snapshot.decode_in_progress:
         event.accept()
         return True
+    if w._multiview_enabled():
+        # Space drives shared playback in sync modes and the active pane's own
+        # playback in independent mode (spec §5.3).
+        w._multiview.toggle_play(w._multiview.session.active_pane)
+    else:
+        w._controller.toggle_playback()
+    event.accept()
+    return True
+
+
+def _handle_caliper_shortcuts(w: Any, v: Any, event: QKeyEvent) -> bool:
     if event_matches_shortcut(event, "caliper"):
         v.toggle_linear_caliper()
         w._sync_tool_button_active()
@@ -80,6 +106,10 @@ def handle_key_press(w: Any, event: QKeyEvent) -> bool:
         v.cycle_caliper_label()
         event.accept()
         return True
+    return False
+
+
+def _handle_contour_shortcuts(w: Any, v: Any, event: QKeyEvent) -> bool:
     if event_matches_shortcut(event, "manual_contour"):
         if v.start_contour():
             w._show_hint("Manual contour: click MA septal, lateral, then arc")
@@ -99,6 +129,10 @@ def handle_key_press(w: Any, event: QKeyEvent) -> bool:
         w._sync_tool_button_active()
         event.accept()
         return True
+    return False
+
+
+def _handle_doppler_shortcuts(w: Any, v: Any, event: QKeyEvent) -> bool:
     if event_matches_shortcut(event, "doppler_interval"):
         w._start_doppler_interval_tool()
         event.accept()
@@ -117,16 +151,25 @@ def handle_key_press(w: Any, event: QKeyEvent) -> bool:
         w._request_auto_segment_shortcut()
         event.accept()
         return True
-    if event_matches_shortcut(event, "finish_tool", exact_modifiers=False):
-        trace_active = v.doppler.get_tool_mode() == "trace"
-        if trace_active and v.doppler.finish_trace():
-            w._sync_tool_button_active()
-            event.accept()
-            return True
-        if v.finish_contour():
-            w._sync_tool_button_active()
-            event.accept()
-            return True
+    return False
+
+
+def _handle_finish_tool(w: Any, v: Any, event: QKeyEvent) -> bool:
+    if not event_matches_shortcut(event, "finish_tool", exact_modifiers=False):
+        return False
+    trace_active = v.doppler.get_tool_mode() == "trace"
+    if trace_active and v.doppler.finish_trace():
+        w._sync_tool_button_active()
+        event.accept()
+        return True
+    if v.finish_contour():
+        w._sync_tool_button_active()
+        event.accept()
+        return True
+    return False
+
+
+def _handle_delete_selection(w: Any, v: Any, event: QKeyEvent) -> bool:
     if (
         event_matches_shortcut(event, "delete_selection", exact_modifiers=False)
         and event.key() == Qt.Key.Key_Backspace
@@ -134,22 +177,29 @@ def handle_key_press(w: Any, event: QKeyEvent) -> bool:
     ):
         event.accept()
         return True
-    if event_matches_shortcut(event, "delete_selection", exact_modifiers=False):
-        if v._delete_selected_caliper():
-            w._show_status(tr("status.caliper_deleted"))
-            event.accept()
-            return True
-        if v.delete_contour_for_current_phase():
-            w._controller.on_contours_changed(v.contours())
-            w._show_status(tr("status.contour_deleted"))
+    if not event_matches_shortcut(event, "delete_selection", exact_modifiers=False):
+        return False
+    if v._delete_selected_caliper():
+        w._show_status(tr("status.caliper_deleted"))
         event.accept()
         return True
-    if event_matches_shortcut(event, "cancel_tool", exact_modifiers=False):
-        w._cancel_active_tool()
-        w._sync_tool_button_active()
-        event.accept()
-        return True
-    # Ghost overlay keys (temporal fusion).
+    if v.delete_contour_for_current_phase():
+        w._controller.on_contours_changed(v.contours())
+        w._show_status(tr("status.contour_deleted"))
+    event.accept()
+    return True
+
+
+def _handle_cancel_tool(w: Any, _v: Any, event: QKeyEvent) -> bool:
+    if not event_matches_shortcut(event, "cancel_tool", exact_modifiers=False):
+        return False
+    w._cancel_active_tool()
+    w._sync_tool_button_active()
+    event.accept()
+    return True
+
+
+def _handle_ghost_shortcuts(w: Any, v: Any, event: QKeyEvent) -> bool:
     if event_matches_shortcut(event, "ghost_toggle"):
         mode = v.toggle_ghost_mode()
         w._show_hint(f"Ghost: {mode}")
@@ -170,4 +220,28 @@ def handle_key_press(w: Any, event: QKeyEvent) -> bool:
         w._show_hint(f"Ghost: neighbor {v.ghost_mode}")
         event.accept()
         return True
+    return False
+
+
+_HANDLERS: tuple[_KeyHandler, ...] = (
+    _handle_label_picker,
+    _handle_multiview_or_favorite,
+    _handle_panel_search,
+    _handle_playback,
+    _handle_caliper_shortcuts,
+    _handle_contour_shortcuts,
+    _handle_doppler_shortcuts,
+    _handle_finish_tool,
+    _handle_delete_selection,
+    _handle_cancel_tool,
+    _handle_ghost_shortcuts,
+)
+
+
+def handle_key_press(w: Any, event: QKeyEvent) -> bool:
+    """Route one key press through the ordered shortcut handlers."""
+    v = w._active_viewer or w._viewer
+    for handler in _HANDLERS:
+        if handler(w, v, event):
+            return True
     return False

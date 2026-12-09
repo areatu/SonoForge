@@ -465,6 +465,249 @@ def reject_outlier_neighbors(
     return accepted
 
 
+def _fusion_fallback(
+    *,
+    center_contour: Contour,
+    neighbor_contours: dict[int, Contour],
+    valid_neighbor_ids: list[int],
+    anchor_frame_index: int,
+    requested: int,
+    config: TemporalFusionConfig,
+) -> TemporalFusionResult:
+    """Return the anchor contour unchanged when fusion cannot be justified."""
+    return TemporalFusionResult(
+        anchor_frame_index=anchor_frame_index,
+        fused_contour=center_contour,
+        center_contour=center_contour,
+        neighbor_contours={i: neighbor_contours[i] for i in valid_neighbor_ids},
+        frames_used=1,
+        frames_requested=requested,
+        config=config,
+    )
+
+
+def _align_and_filter_neighbors(
+    *,
+    center_mask: np.ndarray,
+    neighbor_masks: dict[int, np.ndarray],
+    center_contour: Contour,
+    neighbor_contours: dict[int, Contour],
+    phase: str,
+    config: TemporalFusionConfig,
+) -> tuple[list[int], dict[int, Contour], list[np.ndarray]] | None:
+    """Align neighbor contours/masks, then apply outlier and confidence gates."""
+    center_ma = center_contour.mitral_annulus
+    if center_ma is None:
+        return None
+    center_centroid = _ma_centroid(center_ma)
+    valid_neighbor_ids = sorted(i for i in neighbor_masks if i in neighbor_contours)
+    alignment_params: dict[int, tuple[float, float, float]] = {}
+    aligned_neighbor_contours: dict[int, Contour] = {}
+    for i in valid_neighbor_ids:
+        contour = neighbor_contours[i]
+        dx, dy, angle = compute_rigid_alignment(center_contour, contour)
+        alignment_params[i] = (dx, dy, angle)
+        aligned_neighbor_contours[i] = _apply_rigid_to_contour(contour, dx, dy, center_centroid, angle)
+
+    aligned_masks = _aligned_vote_masks(
+        center_mask=center_mask,
+        neighbor_masks=neighbor_masks,
+        neighbor_ids=valid_neighbor_ids,
+        alignment_params=alignment_params,
+        rotation_origin=center_centroid,
+    )
+    if config.outlier_rejection:
+        aligned_neighbor_contours = reject_outlier_neighbors(
+            center_contour,
+            aligned_neighbor_contours,
+            max_shift_ratio=config.max_neighbor_shift_ratio,
+        )
+        valid_neighbor_ids = sorted(aligned_neighbor_contours)
+        aligned_masks = _aligned_vote_masks(
+            center_mask=center_mask,
+            neighbor_masks=neighbor_masks,
+            neighbor_ids=valid_neighbor_ids,
+            alignment_params=alignment_params,
+            rotation_origin=center_centroid,
+        )
+    if config.confidence_weighted:
+        confidence_scores = {
+            i: compute_neighbor_confidence(
+                center_contour,
+                aligned_neighbor_contours.get(i, neighbor_contours[i]),
+                phase=phase,
+            )
+            for i in valid_neighbor_ids
+        }
+        valid_neighbor_ids = [
+            i for i in valid_neighbor_ids if confidence_scores.get(i, 0.0) >= config.min_confidence_score
+        ]
+        aligned_masks = _aligned_vote_masks(
+            center_mask=center_mask,
+            neighbor_masks=neighbor_masks,
+            neighbor_ids=valid_neighbor_ids,
+            alignment_params=alignment_params,
+            rotation_origin=center_centroid,
+        )
+    return valid_neighbor_ids, aligned_neighbor_contours, aligned_masks
+
+
+def _open_arc_from_fused_mask(
+    *,
+    fused_mask: np.ndarray,
+    center_contour: Contour,
+    phase: str,
+    original_shape: tuple[int, int],
+) -> (
+    tuple[list[tuple[float, float]], tuple[tuple[float, float], tuple[float, float]], tuple[float, float], np.ndarray]
+    | None
+):
+    """Convert a fused mask into an open arc, or reject an empty/invalid mask."""
+    if int(np.count_nonzero(fused_mask)) < 80:
+        return None
+    if (center_contour.chamber or "").upper() == "LA":
+        from echo_personal_tool.domain.services.la_segmentation_service import la_mask_to_contour
+
+        try:
+            open_points, annulus, apex = la_mask_to_contour(fused_mask, num_nodes=DEFAULT_NODE_COUNT)
+        except ValueError:
+            return None
+        return open_points, annulus, apex, fused_mask
+    try:
+        open_points, annulus, apex, refined_mask = lv_cavity_mask_to_open_arc(
+            fused_mask,
+            original_shape=original_shape,
+            phase=phase,
+            view_hint=center_contour.view or "A4C",
+            num_nodes=DEFAULT_NODE_COUNT,
+        )
+    except ValueError:
+        return None
+    return open_points, annulus, apex, refined_mask
+
+
+def _neighbor_node_list(
+    *,
+    center_contour: Contour,
+    aligned_neighbor_contours: dict[int, Contour],
+    valid_neighbor_ids: list[int],
+    open_points: list[tuple[float, float]],
+    n_nodes: int,
+) -> list[list[tuple[float, float]]]:
+    neighbor_node_lists: list[list[tuple[float, float]]] = []
+    for i in valid_neighbor_ids:
+        contour = aligned_neighbor_contours.get(i, center_contour)
+        points = _resample_arc_to_nodes(contour, num_nodes=n_nodes)
+        if len(points) != n_nodes and len(points) >= 2:
+            points = resample_open_arc(points, num_nodes=n_nodes)
+        if len(points) != n_nodes:
+            points = list(open_points)
+        neighbor_node_lists.append(points)
+    return neighbor_node_lists
+
+
+def _fuse_contour_nodes(
+    *,
+    center_contour: Contour,
+    aligned_neighbor_contours: dict[int, Contour],
+    valid_neighbor_ids: list[int],
+    open_points: list[tuple[float, float]],
+    annulus: tuple[tuple[float, float], tuple[float, float]],
+    phase: str,
+    config: TemporalFusionConfig,
+) -> tuple[list[tuple[float, float]], int | None, float]:
+    """Median/clamp interior nodes and return the apex index and MA length."""
+    ma_len = _ma_length(annulus)
+    shift_cap = config.max_node_shift_ratio(phase) * ma_len
+    apex_shift_cap = config.apex_max_shift_ratio(phase) * ma_len
+    n_nodes = DEFAULT_NODE_COUNT
+    center_nodes = _resample_arc_to_nodes(center_contour, num_nodes=n_nodes)
+    apex_idx = None
+    if len(center_nodes) >= 3:
+        apex_idx = apex_index_on_open_arc(center_nodes, center_contour.mitral_annulus or annulus)
+
+    neighbor_node_lists = _neighbor_node_list(
+        center_contour=center_contour,
+        aligned_neighbor_contours=aligned_neighbor_contours,
+        valid_neighbor_ids=valid_neighbor_ids,
+        open_points=open_points,
+        n_nodes=n_nodes,
+    )
+
+    if neighbor_node_lists and len(center_nodes) == n_nodes:
+        median_nodes = [
+            _component_wise_median([center_nodes[j]] + [nodes[j] for nodes in neighbor_node_lists])
+            for j in range(n_nodes)
+        ]
+        fused_nodes = clamp_nodes_to_center(
+            median_nodes,
+            center_nodes,
+            shift_cap,
+            apex_index=apex_idx,
+            apex_shift_cap=apex_shift_cap,
+        )
+    else:
+        fused_nodes = list(open_points)
+    return fused_nodes, apex_idx, ma_len
+
+
+def _lock_apex_and_pin_annulus(
+    *,
+    fused_nodes: list[tuple[float, float]],
+    fused_apex: tuple[float, float],
+    apex_idx: int | None,
+    center_contour: Contour,
+    aligned_neighbor_contours: dict[int, Contour],
+    valid_neighbor_ids: list[int],
+    annulus: tuple[tuple[float, float], tuple[float, float]],
+    ma_len: float,
+    phase: str,
+    config: TemporalFusionConfig,
+) -> tuple[list[tuple[float, float]], tuple[float, float], tuple[tuple[float, float], tuple[float, float]]]:
+    """Apply the apex direction lock, then fuse and pin the annulus endpoints."""
+    if config.apex_direction_lock:
+        neighbor_apices = [
+            canonical
+            for i in valid_neighbor_ids
+            if (canonical := _canonical_apex(aligned_neighbor_contours[i])) is not None
+        ]
+        center_apex = _canonical_apex(center_contour) or fused_apex
+        epsilon = config.apex_max_shift_ratio(phase) * ma_len
+        fused_apex = apply_apex_direction_lock(fused_apex, neighbor_apices, center_apex, epsilon)
+    if apex_idx is not None and 0 < apex_idx < len(fused_nodes) - 1:
+        fused_nodes[apex_idx] = fused_apex
+
+    center_annulus = center_contour.mitral_annulus or annulus
+    neighbor_annuli = [
+        annulus_i for i in valid_neighbor_ids if (annulus_i := aligned_neighbor_contours[i].mitral_annulus) is not None
+    ]
+    delta = config.annulus_max_shift_ratio(phase) * ma_len
+    fused_annulus = fuse_annulus_endpoints(center_annulus, neighbor_annuli, delta)
+    fused_nodes[0] = fused_annulus[0]
+    fused_nodes[-1] = fused_annulus[1]
+    return fused_nodes, fused_apex, fused_annulus
+
+
+def _smooth_fused_nodes(
+    fused_nodes: list[tuple[float, float]],
+    *,
+    fused_annulus: tuple[tuple[float, float], tuple[float, float]],
+    fused_apex: tuple[float, float],
+    is_la: bool,
+    phase: str,
+) -> list[tuple[float, float]]:
+    """Remove papillary concavities for LV and smooth the final open arc."""
+    if is_la:
+        return smooth_open_arc(fused_nodes, fused_annulus, apex=fused_apex, iterations=4, blend=0.45)
+    refined = exclude_papillary_concavities(
+        fused_nodes,
+        fused_annulus,
+        fused_apex,
+        phase=phase,
+    )
+    return smooth_open_arc(refined, fused_annulus, apex=fused_apex, iterations=4, blend=0.45)
+
+
 def temporal_fuse(
     center_mask: np.ndarray,
     neighbor_masks: dict[int, np.ndarray],
@@ -487,216 +730,78 @@ def temporal_fuse(
     """
     valid_neighbor_ids = sorted(i for i in neighbor_masks if i in neighbor_contours)
     requested = frames_requested if frames_requested is not None else len(neighbor_masks) + 1
-
-    # --- 1. Compute centroids for alignment ---
-    center_ma = center_contour.mitral_annulus
-    if center_ma is None:
-        # Cannot align without MA — fall back to center-only
-        return TemporalFusionResult(
-            anchor_frame_index=anchor_frame_index,
-            fused_contour=center_contour,
-            center_contour=center_contour,
-            neighbor_contours={i: neighbor_contours[i] for i in valid_neighbor_ids},
-            frames_used=1,
-            frames_requested=requested,
-            config=config,
-        )
-
-    center_centroid = _ma_centroid(center_ma)
-
-    alignment_params: dict[int, tuple[float, float, float]] = {}
-    aligned_neighbor_contours: dict[int, Contour] = {}
-    for i in valid_neighbor_ids:
-        c = neighbor_contours[i]
-        dx, dy, angle = compute_rigid_alignment(center_contour, c)
-        alignment_params[i] = (dx, dy, angle)
-        aligned_neighbor_contours[i] = _apply_rigid_to_contour(c, dx, dy, center_centroid, angle)
-
-    aligned_masks = _aligned_vote_masks(
+    aligned = _align_and_filter_neighbors(
         center_mask=center_mask,
         neighbor_masks=neighbor_masks,
-        neighbor_ids=valid_neighbor_ids,
-        alignment_params=alignment_params,
-        rotation_origin=center_centroid,
+        center_contour=center_contour,
+        neighbor_contours=neighbor_contours,
+        phase=phase,
+        config=config,
     )
-
-    # --- 1b. Outlier rejection ---
-    if config.outlier_rejection:
-        aligned_neighbor_contours = reject_outlier_neighbors(
-            center_contour,
-            aligned_neighbor_contours,
-            max_shift_ratio=config.max_neighbor_shift_ratio,
+    if aligned is None:
+        return _fusion_fallback(
+            center_contour=center_contour,
+            neighbor_contours=neighbor_contours,
+            valid_neighbor_ids=valid_neighbor_ids,
+            anchor_frame_index=anchor_frame_index,
+            requested=requested,
+            config=config,
         )
-        valid_neighbor_ids = sorted(aligned_neighbor_contours.keys())
-        aligned_masks = _aligned_vote_masks(
-            center_mask=center_mask,
-            neighbor_masks=neighbor_masks,
-            neighbor_ids=valid_neighbor_ids,
-            alignment_params=alignment_params,
-            rotation_origin=center_centroid,
-        )
+    valid_neighbor_ids, aligned_neighbor_contours, aligned_masks = aligned
 
-    # --- 1c. Compute neighbor confidence scores ---
-    confidence_scores: dict[int, float] = {}
-    if config.confidence_weighted:
-        for i in valid_neighbor_ids:
-            nc = aligned_neighbor_contours.get(i, neighbor_contours[i])
-            confidence_scores[i] = compute_neighbor_confidence(
-                center_contour,
-                nc,
-                phase=phase,
-            )
-        valid_neighbor_ids = [
-            i for i in valid_neighbor_ids if confidence_scores.get(i, 0.0) >= config.min_confidence_score
-        ]
-        aligned_masks = _aligned_vote_masks(
-            center_mask=center_mask,
-            neighbor_masks=neighbor_masks,
-            neighbor_ids=valid_neighbor_ids,
-            alignment_params=alignment_params,
-            rotation_origin=center_centroid,
-        )
-
-    # --- 2. Mask vote fusion ---
-    n_valid = len(aligned_masks)
-    threshold = min(config.vote_threshold, n_valid)
+    threshold = min(config.vote_threshold, len(aligned_masks))
     fused_mask = mask_vote_fusion(aligned_masks, threshold=threshold)
-
-    # --- 3. Two-pass open arc (LV) / LA contour ---
-    is_la = (center_contour.chamber or "").upper() == "LA"
-    if is_la:
-        from echo_personal_tool.domain.services.la_segmentation_service import la_mask_to_contour
-
-        if int(np.count_nonzero(fused_mask)) < 80:
-            return TemporalFusionResult(
-                anchor_frame_index=anchor_frame_index,
-                fused_contour=center_contour,
-                center_contour=center_contour,
-                neighbor_contours={i: neighbor_contours[i] for i in valid_neighbor_ids},
-                frames_used=1,
-                frames_requested=requested,
-                config=config,
-            )
-        try:
-            open_points, annulus, apex = la_mask_to_contour(fused_mask, num_nodes=DEFAULT_NODE_COUNT)
-        except ValueError:
-            return TemporalFusionResult(
-                anchor_frame_index=anchor_frame_index,
-                fused_contour=center_contour,
-                center_contour=center_contour,
-                neighbor_contours={i: neighbor_contours[i] for i in valid_neighbor_ids},
-                frames_used=1,
-                frames_requested=requested,
-                config=config,
-            )
-    else:
-        if int(np.count_nonzero(fused_mask)) < 80:
-            return TemporalFusionResult(
-                anchor_frame_index=anchor_frame_index,
-                fused_contour=center_contour,
-                center_contour=center_contour,
-                neighbor_contours={i: neighbor_contours[i] for i in valid_neighbor_ids},
-                frames_used=1,
-                frames_requested=requested,
-                config=config,
-            )
-
-        try:
-            open_points, annulus, apex, fused_mask = lv_cavity_mask_to_open_arc(
-                fused_mask,
-                original_shape=original_shape,
-                phase=phase,
-                view_hint=center_contour.view or "A4C",
-                num_nodes=DEFAULT_NODE_COUNT,
-            )
-        except ValueError:
-            return TemporalFusionResult(
-                anchor_frame_index=anchor_frame_index,
-                fused_contour=center_contour,
-                center_contour=center_contour,
-                neighbor_contours={i: neighbor_contours[i] for i in valid_neighbor_ids},
-                frames_used=1,
-                frames_requested=requested,
-                config=config,
-            )
-
-    # --- 4. Node clamp ---
-    ma_len = _ma_length(annulus)
-    shift_cap = config.max_node_shift_ratio(phase) * ma_len
-    apex_shift_cap = config.apex_max_shift_ratio(phase) * ma_len
-    n_nodes = DEFAULT_NODE_COUNT
-    center_nodes = _resample_arc_to_nodes(center_contour, num_nodes=n_nodes)
-
-    # Apex node = interior node farthest from MA chord (Simpson / A1)
-    apex_idx = None
-    if len(center_nodes) >= 3:
-        apex_idx = apex_index_on_open_arc(center_nodes, center_contour.mitral_annulus or annulus)
-
-    neighbor_node_lists: list[list[tuple[float, float]]] = []
-    for i in valid_neighbor_ids:
-        c = aligned_neighbor_contours.get(i, neighbor_contours[i])
-        pts = _resample_arc_to_nodes(c, num_nodes=n_nodes)
-        if len(pts) != n_nodes and len(pts) >= 2:
-            pts = resample_open_arc(pts, num_nodes=n_nodes)
-        if len(pts) != n_nodes:
-            pts = list(open_points)
-        neighbor_node_lists.append(pts)
-
-    if neighbor_node_lists and len(center_nodes) == n_nodes:
-        median_nodes = [
-            _component_wise_median([center_nodes[j]] + [nl[j] for nl in neighbor_node_lists]) for j in range(n_nodes)
-        ]
-        fused_nodes = clamp_nodes_to_center(
-            median_nodes,
-            center_nodes,
-            shift_cap,
-            apex_index=apex_idx,
-            apex_shift_cap=apex_shift_cap,
+    open_arc = _open_arc_from_fused_mask(
+        fused_mask=fused_mask,
+        center_contour=center_contour,
+        phase=phase,
+        original_shape=original_shape,
+    )
+    if open_arc is None:
+        return _fusion_fallback(
+            center_contour=center_contour,
+            neighbor_contours=neighbor_contours,
+            valid_neighbor_ids=valid_neighbor_ids,
+            anchor_frame_index=anchor_frame_index,
+            requested=requested,
+            config=config,
         )
-    else:
-        fused_nodes = list(open_points)
+    open_points, annulus, apex, _refined_mask = open_arc
 
-    # --- 5. Canonical apex + direction lock (before annulus pin) ---
+    fused_nodes, apex_idx, ma_len = _fuse_contour_nodes(
+        center_contour=center_contour,
+        aligned_neighbor_contours=aligned_neighbor_contours,
+        valid_neighbor_ids=valid_neighbor_ids,
+        open_points=open_points,
+        annulus=annulus,
+        phase=phase,
+        config=config,
+    )
     clamp_annulus = center_contour.mitral_annulus or annulus
     try:
         fused_apex = apex_point(fused_nodes, clamp_annulus)
     except ValueError:
         fused_apex = apex
-    if config.apex_direction_lock:
-        neighbor_apices = [
-            canonical
-            for i in valid_neighbor_ids
-            if (canonical := _canonical_apex(aligned_neighbor_contours[i])) is not None
-        ]
-        center_apex = _canonical_apex(center_contour) or fused_apex
-        epsilon = config.apex_max_shift_ratio(phase) * ma_len
-        fused_apex = apply_apex_direction_lock(fused_apex, neighbor_apices, center_apex, epsilon)
-    if apex_idx is not None and 0 < apex_idx < len(fused_nodes) - 1:
-        fused_nodes[apex_idx] = fused_apex
-
-    # --- 6. Annulus fusion then pin endpoints ---
-    # Use center_contour.mitral_annulus as reference for δ clamp (spec §5.1)
-    center_annulus = center_contour.mitral_annulus or annulus
-    neighbor_annuli = [
-        ann for i in valid_neighbor_ids if (ann := aligned_neighbor_contours[i].mitral_annulus) is not None
-    ]
-    delta = config.annulus_max_shift_ratio(phase) * ma_len
-    fused_annulus = fuse_annulus_endpoints(center_annulus, neighbor_annuli, delta)
-    fused_nodes[0] = fused_annulus[0]
-    fused_nodes[-1] = fused_annulus[1]
-
-    # --- 7. Concavity exclusion + smooth ---
-    if is_la:
-        smoothed = smooth_open_arc(fused_nodes, fused_annulus, apex=fused_apex, iterations=4, blend=0.45)
-    else:
-        refined = exclude_papillary_concavities(
-            fused_nodes,
-            fused_annulus,
-            fused_apex,
-            phase=phase,
-        )
-        smoothed = smooth_open_arc(refined, fused_annulus, apex=fused_apex, iterations=4, blend=0.45)
-
+    fused_nodes, fused_apex, fused_annulus = _lock_apex_and_pin_annulus(
+        fused_nodes=fused_nodes,
+        fused_apex=fused_apex,
+        apex_idx=apex_idx,
+        center_contour=center_contour,
+        aligned_neighbor_contours=aligned_neighbor_contours,
+        valid_neighbor_ids=valid_neighbor_ids,
+        annulus=annulus,
+        ma_len=ma_len,
+        phase=phase,
+        config=config,
+    )
+    is_la = (center_contour.chamber or "").upper() == "LA"
+    smoothed = _smooth_fused_nodes(
+        fused_nodes,
+        fused_annulus=fused_annulus,
+        fused_apex=fused_apex,
+        is_la=is_la,
+        phase=phase,
+    )
     fused_contour = Contour(
         phase=center_contour.phase,
         view=center_contour.view,
@@ -710,7 +815,6 @@ def temporal_fuse(
         sop_instance_uid=center_contour.sop_instance_uid,
         review_pending=True,
     )
-
     return TemporalFusionResult(
         anchor_frame_index=anchor_frame_index,
         fused_contour=fused_contour,

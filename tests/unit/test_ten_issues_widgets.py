@@ -318,6 +318,9 @@ def test_issue_5_styled_file_dialog_recents_bar_layout_and_localization(qtbot) -
         _attach_recents_bar(dlg, fake_store)
         dlg.resize(750, 600)
         _style_dialog(dlg)
+        # Qt may retranslate the built-in accept caption during show.  The
+        # dialog must restore the application's wording afterwards (#772).
+        dlg.setLabelText(QFileDialog.DialogLabel.Accept, "Открыть")
         dlg.show()
         QApplication.processEvents()
 

@@ -3,22 +3,10 @@
   "comment": "Ratchet for issue #474 (python scripts/check_class_size.py). Every number is a ceiling: classes above 1500 lines (lines, methods), modules above 2000 lines, and the self.* attribute count of the tracked classes may only stay or go down. Run --fix after a refactoring to lower them; it never raises a ceiling.",
   "class_limit": 1500,
   "module_limit": 2000,
-  "classes": {
-    "presentation/main_window.py::MainWindow": {
-      "lines": 2974,
-      "methods": 354
-    },
-    "presentation/viewer_widget.py::ViewerWidget": {
-      "lines": 2125,
-      "methods": 359
-    }
-  },
-  "modules": {
-    "presentation/main_window.py": 3246,
-    "presentation/viewer_widget.py": 2447
-  },
+  "classes": {},
+  "modules": {},
   "fields": {
-    "presentation/main_window.py::MainWindow": 75,
-    "presentation/viewer_widget.py::ViewerWidget": 35
+    "presentation/main_window.py::MainWindow": 60,
+    "presentation/viewer_widget.py::ViewerWidget": 30
   }
 }

@@ -151,23 +151,58 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
     controller.on_contours_changed([contour])
     assert len(viewer.contours()) == 1
     original_points = tuple(viewer.contours()[0].points)
-    middle = len(points) // 2
+    # Avoid the apex, which lies against the view's top clipping edge.
+    middle = len(points) // 4
     x, y = points[middle]
     # Drive the real input route via public Qt/pyqtgraph APIs rather than
     # pinning the test to the viewer's private drag implementation.
     stack = viewer.parentWidget()
     assert isinstance(stack, QStackedWidget)
     stack.setCurrentWidget(viewer)
+    viewer.window().resize(1280, 800)
     viewer.window().show()
+    # An offscreen window can be visible before its native surface is exposed.
+    # Mouse input sent in that interval is discarded, making the drag a no-op.
+    qtbot.waitExposed(viewer.window())
     graphics = viewer.findChild(pg.GraphicsLayoutWidget)
     assert graphics is not None
     view_box = graphics.getItem(0, 0)
-    qtbot.waitUntil(lambda: graphics.viewport().isVisible())
-    start = graphics.mapFromScene(view_box.mapViewToScene(QPointF(x, y)))
-    end = graphics.mapFromScene(view_box.mapViewToScene(QPointF(x + 1.0, y + 1.0)))
-    qtbot.mousePress(graphics.viewport(), Qt.MouseButton.LeftButton, pos=start)
-    qtbot.mouseMove(graphics.viewport(), pos=end)
-    qtbot.mouseRelease(graphics.viewport(), Qt.MouseButton.LeftButton, pos=end)
+    qtbot.waitUntil(
+        lambda: (
+            graphics.viewport().isVisible()
+            and graphics.viewport().width() > 0
+            and graphics.viewport().height() > 0
+            and view_box.sceneBoundingRect().width() > 100
+            and view_box.sceneBoundingRect().height() > 100
+        )
+    )
+    # Target the actual rendered node item, not a separately reconstructed
+    # data-to-scene transform that can drift while the view is laying out.
+    node = None
+    for item in graphics.scene().items():
+        if not isinstance(item, pg.ScatterPlotItem) or item.zValue() != 30:
+            continue
+        node_x, node_y = item.getData()
+        if (
+            node_x is not None
+            and node_y is not None
+            and len(node_x) == len(node_y) == 1
+            and np.isclose(node_x[0], x)
+            and np.isclose(node_y[0], y)
+        ):
+            node = item
+            break
+    assert node is not None
+    start = view_box.mapViewToDevice(QPointF(x, y)).toPoint()
+    end = view_box.mapViewToDevice(QPointF(x + 5.0, y + 5.0)).toPoint()
+    # QGraphicsView's cell/border decorations remain geometrically above the
+    # plot, so verify the target is present under the cursor rather than the
+    # topmost (possibly mouse-transparent) scene item.
+    assert node in graphics.items(start)
+    viewport = graphics.viewport()
+    qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+    qtbot.mouseMove(viewport, pos=end)
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
     [edited] = controller.state_manager.snapshot.contours
     assert edited.auto_edited and edited.review_pending
     assert tuple(edited.points) != original_points
