@@ -159,6 +159,7 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
     stack = viewer.parentWidget()
     assert isinstance(stack, QStackedWidget)
     stack.setCurrentWidget(viewer)
+    viewer.window().resize(1280, 800)
     viewer.window().show()
     # An offscreen window can be visible before its native surface is exposed.
     # Mouse input sent in that interval is discarded, making the drag a no-op.
