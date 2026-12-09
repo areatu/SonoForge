@@ -47,6 +47,7 @@ class ViewerToolsMixin:
     _caliper_repeat_mode: Any
     _caliper_sequence: Any
     _caliper_sequence_size: Any
+    _caliper_unchained_sequence: Any
     _dist_serial: Any
     _last_caliper_sequence_labels: Any
 
@@ -259,6 +260,7 @@ class ViewerToolsMixin:
         self.mmode.reset_session_vertical_labels()
         self._caliper_sequence = []
         self._caliper_sequence_size = 0
+        self._caliper_unchained_sequence = False
         self._last_caliper_sequence_labels = ()
         return begin_linear_caliper(self, label)
 
@@ -268,13 +270,25 @@ class ViewerToolsMixin:
         return self.activate_generic_dist_caliper() is not None
 
     @_prof
-    def start_linear_caliper_sequence(self: Any, labels: tuple[str, ...]) -> bool:
+    def start_linear_caliper_sequence(self: Any, labels: tuple[str, ...], *, chain: bool = True) -> bool:
+        """Arm a multi-segment caliper sequence.
+
+        ``chain=True`` is the anatomical convention (Teichholz, LV diastole):
+        the next segment starts where the previous one ended, because the
+        segments describe one continuous structure.  ``chain=False`` starts
+        every segment at the first click: the three dimensions of «объём по
+        трём измерениям» are independent lengths of one organ, and a chained
+        second dimension would begin at the end of the first one.  Either way
+        the caller names only the segments that are still missing, so a
+        sequence can be resumed on another frame or clip.
+        """
         if not labels:
             return False
         self._caliper_repeat_mode = False
         self.mmode.reset_session_vertical_labels()
         self._caliper_sequence = list(labels[1:])
         self._caliper_sequence_size = len(labels)
+        self._caliper_unchained_sequence = not chain
         self._last_caliper_sequence_labels = tuple(labels)
         return begin_linear_caliper(self, labels[0])
 

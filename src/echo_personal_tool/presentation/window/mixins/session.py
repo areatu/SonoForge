@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtWidgets import QDialog
 
@@ -17,6 +17,7 @@ from echo_personal_tool.application.user_preferences import (
 from echo_personal_tool.domain.models import InstanceMetadata
 from echo_personal_tool.domain.models.user import Permission
 from echo_personal_tool.presentation.coordinators.user_session_coordinator import check_window_permission
+from echo_personal_tool.presentation.frame_range_export_dialog import FrameExportChoice
 from echo_personal_tool.presentation.layout.presets import LayoutConfigV2
 from echo_personal_tool.presentation.start_page import RecentStudySummary
 from echo_personal_tool.presentation.tool_buttons import buttons as tool_buttons
@@ -31,6 +32,9 @@ from echo_personal_tool.presentation.window.overlay_position import restore_resu
 from echo_personal_tool.presentation.window.start_page_recents import refresh_start_page_recents
 from echo_personal_tool.presentation.window.teichholz_ed import on_teichholz_ed_complete
 from echo_personal_tool.presentation.window.teichholz_es import on_teichholz_es_complete
+
+if TYPE_CHECKING:
+    from echo_personal_tool.application.controller.burn_in import BurnInSource
 
 
 class WindowSessionMixin:
@@ -239,18 +243,30 @@ class WindowSessionMixin:
     def _refresh_start_page_recents(self: Any) -> None:
         refresh_start_page_recents(self)
 
-    def _ask_frame_range(self: Any, instance: InstanceMetadata) -> tuple[tuple[int, int] | None, bool] | bool:
+    def _ask_frame_range(
+        self: Any, instance: InstanceMetadata, *, offer_burn_in: bool = True
+    ) -> FrameExportChoice | bool:
         """Ask «whole file or a consecutive frame range?» before an export.
 
-        Returns the range (or ``None`` for the whole file) and the privacy
-        choice, or ``False`` when the user cancelled.
+        Returns the :class:`FrameExportChoice` — range (``None`` for the whole
+        file), the privacy choice and whether the measurement layer is burned
+        into the frames — or ``False`` when the user cancelled.
+        ``offer_burn_in`` is ``False`` for callers that cannot draw the layer
+        (a clip without measurements), so the switch is not offered there.
         """
-        from echo_personal_tool.presentation.frame_range_export_dialog import FrameRangeExportDialog
+        from echo_personal_tool.presentation.frame_range_export_dialog import (
+            FrameExportChoice,
+            FrameRangeExportDialog,
+        )
 
-        dialog = FrameRangeExportDialog(self, total_frames=max(1, instance.number_of_frames))
+        dialog = FrameRangeExportDialog(
+            self,
+            total_frames=max(1, instance.number_of_frames),
+            offer_burn_in=offer_burn_in,
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return False
-        return (dialog.frame_range(), dialog.anonymize())
+        return FrameExportChoice(dialog.frame_range(), dialog.anonymize(), dialog.burn_in())
 
     def _on_export_mp4_requested(self: Any, instance: object) -> None:
         on_export_mp4_requested(self, instance)
@@ -261,12 +277,37 @@ class WindowSessionMixin:
     def _on_mp4_export_finished(self: Any, path: str) -> None:
         self._show_status(tr("status.mp4_exported", path=path))
 
+    def export_burn_layer(self: Any, instance: object) -> BurnInSource | None:
+        """The burn-in layer this window can offer for *instance*, if any.
+
+        ``None`` means «do not even ask»: a clip with no measurements and no
+        contour has nothing to burn, and offering the switch would promise a
+        layer the export cannot draw.
+        """
+        controller = getattr(self, "_controller", None)
+        if controller is None or not isinstance(instance, InstanceMetadata):
+            return None
+        # Deliberately not wrapped in a catch-all: exporting a file without the
+        # layer the physician asked to burn in — and saying nothing — is worse
+        # than a failure that surfaces.
+        source = controller.burn_in_source(
+            instance, length_display_unit=getattr(self._user_preferences, "length_display_unit", "mm")
+        )
+        return None if source.empty else source
+
     def _on_export_dcm_requested(self: Any, instance: object) -> None:
         if not check_window_permission(self, Permission.EXPORT_DATA):
             return
         from echo_personal_tool.presentation.dicom_export import request_dicom_export
 
-        request_dicom_export(self, instance, self._ask_frame_range, self._show_status, self._on_dcm_export_failed)
+        request_dicom_export(
+            self,
+            instance,
+            self._ask_frame_range,
+            self._show_status,
+            self._on_dcm_export_failed,
+            self.export_burn_layer(instance),
+        )
 
     def _on_dismiss_doppler_hint_requested(self: Any, instance: object) -> None:
         # The warning is per open clip: dismissing it hides the manual

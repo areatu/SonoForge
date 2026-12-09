@@ -136,6 +136,18 @@ def report_cyrillic_font_path() -> Path:
     return _resolved_font_path("Inter-Regular.ttf")
 
 
+def resource_font_path(file_name: str) -> Path:
+    """On-disk path of one bundled TTF (extracted from the package on first use).
+
+    For non-Qt renderers that need a real file: the Pillow burn-in of the export
+    draws the overlay with the same Inter face the UI uses, never with a system
+    font that may lack the Cyrillic glyphs.
+    """
+    if file_name not in _FONT_FILES and not (Path(__file__).parent / "fonts" / file_name).is_file():
+        raise ValueError(f"not a bundled font: {file_name}")
+    return _resolved_font_path(file_name)
+
+
 @lru_cache(maxsize=len(_FONT_FILES))
 def _resolved_font_path(file_name: str) -> Path:
     dest = _FONT_CACHE_DIR / file_name

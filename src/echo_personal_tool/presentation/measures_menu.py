@@ -325,6 +325,8 @@ _MENU: tuple[tuple[str, tuple[_MenuButton, ...]], ...] = (
             _btn("menu.pancreas_body", caliper_label="PANC-B"),
             _btn("menu.pancreas_tail", caliper_label="PANC-T"),
             _btn("menu.pancreas_duct", caliper_label="PANC-D"),
+            _btn("menu.spleen_length", caliper_label="SPL-L"),
+            _btn("menu.spleen_width", caliper_label="SPL-W"),
             _btn("menu.abd_aorta", caliper_label="AA"),
         ),
     ),

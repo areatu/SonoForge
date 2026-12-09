@@ -8,6 +8,8 @@ range the export workers slice with.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -26,9 +28,22 @@ from echo_personal_tool.presentation.styled_dialogs import localize_dialog_butto
 
 
 class FrameRangeExportDialog(QDialog):
-    """«Whole file or consecutive frames?» before an MP4/DICOM export."""
+    """«Whole file or consecutive frames?» before an MP4/DICOM export.
 
-    def __init__(self, parent: QWidget | None = None, *, total_frames: int) -> None:
+    Offers the two export switches that belong to the *file*, not to its
+    destination: de-identification (always on by default) and burning the
+    measurement layer into the image (off by default — a burned-in layer cannot
+    be edited back out of the file).
+    """
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        total_frames: int,
+        offer_burn_in: bool = True,
+        default_burn_in: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("export_range.title"))
         self._total = max(1, int(total_frames))
@@ -74,6 +89,15 @@ class FrameRangeExportDialog(QDialog):
         warning = QLabel(tr("export_range.anonymize_hint"), self)
         warning.setWordWrap(True)
         layout.addWidget(warning)
+        self._burn_in: QCheckBox | None = None
+        if offer_burn_in:
+            self._burn_in = QCheckBox(tr("export_range.burn_in"), self)
+            self._burn_in.setChecked(bool(default_burn_in))
+            self._burn_in.setToolTip(tr("export_range.burn_in_hint"))
+            layout.addWidget(self._burn_in)
+            burn_in_hint = QLabel(tr("export_range.burn_in_hint"), self)
+            burn_in_hint.setWordWrap(True)
+            layout.addWidget(burn_in_hint)
         layout.addWidget(buttons)
 
         self._range_radio.toggled.connect(self._update_enabled)
@@ -91,6 +115,10 @@ class FrameRangeExportDialog(QDialog):
     def anonymize(self) -> bool:
         return self._anonymize.isChecked()
 
+    def burn_in(self) -> bool:
+        """Whether the measurement layer is burned into the exported frames."""
+        return self._burn_in is not None and self._burn_in.isChecked()
+
     def frame_range(self) -> tuple[int, int] | None:
         """0-based inclusive frame range, or ``None`` for the whole file."""
         if not self._range_radio.isChecked():
@@ -98,3 +126,40 @@ class FrameRangeExportDialog(QDialog):
         start = max(0, self._from_spin.value() - 1)
         end = min(self._total - 1, self._to_spin.value() - 1)
         return (start, end)
+
+
+@dataclass(frozen=True)
+class FrameExportChoice:
+    """What the export dialog answered, in the one shape the callers read.
+
+    ``frame_range`` is 0-based inclusive, or ``None`` for the whole file.
+    """
+
+    frame_range: tuple[int, int] | None
+    anonymize: bool
+    burn_in: bool
+
+
+def parse_frame_export_answer(answer: object) -> FrameExportChoice | None:
+    """Read a :meth:`_ask_frame_range` answer, or ``None`` when it was declined.
+
+    The asker returns a :class:`FrameExportChoice`; the older ``(range,
+    anonymize)`` tuple, a bare range and a bare ``None`` are still accepted
+    because tests and third-party call sites build them by hand — plain ``None``
+    means «the whole file», as it did before the switch existed.  Only an
+    explicit ``False`` is a refusal, and then the export stops.
+    """
+    if isinstance(answer, bool):
+        return None if answer is False else FrameExportChoice(None, True, False)
+    if isinstance(answer, FrameExportChoice):
+        return answer
+    if isinstance(answer, tuple) and len(answer) == 3 and isinstance(answer[1], bool):
+        frame_range, anonymize, burn_in = answer
+        return FrameExportChoice(frame_range, bool(anonymize), bool(burn_in))
+    if isinstance(answer, tuple) and len(answer) == 2 and isinstance(answer[1], bool):
+        frame_range, anonymize = answer
+        return FrameExportChoice(frame_range, bool(anonymize), False)
+    # A bare range: ``(0, 4)`` — or nothing at all, which used to mean the whole
+    # file before the switch existed.
+    frame_range = answer if isinstance(answer, tuple) else None
+    return FrameExportChoice(frame_range, True, False)

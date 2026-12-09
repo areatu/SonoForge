@@ -319,15 +319,24 @@ class WindowMeasurementActionsMixin:
             self._show_status(tr("status.load_frame"))
 
     def _on_organ_volume_requested(self: Any) -> None:
-        """General ultrasound volume: three distance calipers, ellipsoid result.
+        """General ultrasound volume: three independent distance calipers.
 
-        The report builder derives the millilitres from the three labels once
-        they are in the study, so the button only runs the chain; the result
-        row appears in the report without a fourth click.
+        The three dimensions of one organ are measured on whatever frame or clip
+        shows them best, so the sequence is resumed from the study instead of
+        restarting here: two dimensions measured on the first frame, a press on
+        another frame and the third caliper completes the same triplet.  The
+        segments are independent (``chain=False``) — a width does not start
+        where the length ended.  The report builder derives the millilitres from
+        the three labels once they are in the study, so the button only arms the
+        caliper; the result row appears in the report without a fourth click.
         """
+        from echo_personal_tool.domain.services.organ_volumes import organ_volume_remaining_labels
+
         self._tool_panel.measure.clear_action_highlight()
-        labels = ("ORGAN-VOL-1", "ORGAN-VOL-2", "ORGAN-VOL-3")
-        if self._viewer.start_linear_caliper_sequence(labels):
+        labels = organ_volume_remaining_labels(
+            [measurement.label for measurement in self._controller.study_linear_measurements()]
+        )
+        if self._viewer.start_linear_caliper_sequence(labels, chain=False):
             self._viewer.clear_frame_overlay()
             self._viewer.append_frame_overlay(tr("status.organ_volume_sequence"))
             self._show_status(tr("status.organ_volume_sequence"))
@@ -337,7 +346,9 @@ class WindowMeasurementActionsMixin:
     def _on_linear_caliper_sequence_completed(self: Any) -> None:
         from echo_personal_tool.presentation.window.teichholz_es import handle_mmode_lv_sequence_completed
 
-        if self._viewer.last_caliper_sequence()[:1] == ("ORGAN-VOL-1",):
+        # A resumed triplet may be armed from its second dimension on, so the
+        # whole «ORGAN-VOL-» family — not only the first label — is the marker.
+        if any(label.startswith("ORGAN-VOL-") for label in self._viewer.last_caliper_sequence()):
             self._show_status(tr("status.organ_volume_done"))
             return
         if handle_mmode_lv_sequence_completed(self, MeasurementAction.TEICHHOLZ_ES):

@@ -12,12 +12,16 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
 from echo_personal_tool.infrastructure.safe_diagnostics import log_boundary_failure
+
+if TYPE_CHECKING:
+    from echo_personal_tool.application.controller.burn_in import BurnInSource
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +77,7 @@ class Mp4ExportWorker(QRunnable):
         mask: Callable[[np.ndarray], np.ndarray] | None = None,
         frame_range: tuple[int, int] | None = None,
         parent: QObject | None = None,
+        burn_layer: BurnInSource | None = None,
     ) -> None:
         super().__init__()
         self._source_path = Path(source_path)
@@ -82,6 +87,9 @@ class Mp4ExportWorker(QRunnable):
         self._mask = mask
         #: 0-based inclusive frame range, or ``None`` for the whole file.
         self._frame_range = frame_range
+        # ``BurnInSource`` of the clip, built on the GUI thread; ``None`` keeps
+        # the export a plain copy.
+        self._burn_layer = burn_layer
         self.signals = Mp4ExportSignals()
         self.setAutoDelete(True)
 
@@ -96,10 +104,31 @@ class Mp4ExportWorker(QRunnable):
             log_boundary_failure(logger, "mp4.export", exc, code="unexpected", level=logging.ERROR)
             self.signals.failed.emit(MP4_EXPORT_FAILURE_CODE)
 
-    def _writer_frame(self, frame: np.ndarray) -> np.ndarray:
-        """Prepare one decoded frame for the writer: mask it, then convert to BGR."""
+    def _writer_frame(self, frame: np.ndarray, index: int | None = None, *, source_is_bgr: bool = False) -> np.ndarray:
+        """Prepare one decoded frame for the writer.
+
+        Order matters, and it is the viewer's: the measurement layer is burned
+        in *before* the mask, so the de-identification band still covers the
+        header even when a caliper ended up under it, and the layer that the
+        physician saw on screen is the layer that reaches the file.  The frame
+        is then converted to BGR for the encoder.
+
+        A frame read from an MP4 decoder arrives already in BGR; the layer is
+        drawn in RGB, so it is turned back before drawing and back again after
+        — otherwise the cyan stroke would come out orange.
+        """
+        if self._burn_layer is not None and index is not None:
+            if source_is_bgr:
+                frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            frame = self._burn_layer.burn(frame, index)
+            if source_is_bgr and frame.ndim == 3:
+                frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
         if self._mask is not None:
             frame = self._mask(frame)
+        if source_is_bgr and frame.ndim == 3:
+            # Already BGR for the encoder; only the colour-space round trip for
+            # drawing had to be undone, and the mask saw the RGB frame.
+            return frame
         return self._to_bgr(frame)
 
     def _export_from_mp4(self) -> None:
@@ -120,7 +149,7 @@ class Mp4ExportWorker(QRunnable):
                     ok, bgr = cap.read()
                     if not ok or bgr is None:
                         break
-                    writer.write(self._writer_frame(bgr))
+                    writer.write(self._writer_frame(bgr, i, source_is_bgr=True))
                     i += 1
                     if i % 5 == 0 or i == total:
                         self.signals.progress.emit(i, total)
@@ -149,7 +178,7 @@ class Mp4ExportWorker(QRunnable):
 
         if span <= 1:
             frame = first_frame if start == 0 else session.decode_all_frames()[start]
-            self._write_single_frame(frame, span)
+            self._write_single_frame(frame, span, start)
             return
 
         fps = 1000.0 / self._frame_time_ms if self._frame_time_ms else 30.0
@@ -159,7 +188,7 @@ class Mp4ExportWorker(QRunnable):
             all_frames = session.decode_all_frames()
             written = 0
             for i in range(start, end + 1):
-                bgr = self._writer_frame(all_frames[i])
+                bgr = self._writer_frame(all_frames[i], i)
                 writer.write(bgr)
                 written += 1
                 if written % 5 == 0 or written == span:
@@ -170,12 +199,12 @@ class Mp4ExportWorker(QRunnable):
 
         self.signals.finished.emit(self._dest_path)
 
-    def _write_single_frame(self, frame: np.ndarray, total: int) -> None:
+    def _write_single_frame(self, frame: np.ndarray, total: int, index: int = 0) -> None:
         fps = 1000.0 / self._frame_time_ms if self._frame_time_ms else 30.0
         h, w = frame.shape[:2]
         writer = _open_video_writer(self._dest_path, "mp4v", fps, w, h)
         try:
-            bgr = self._writer_frame(frame)
+            bgr = self._writer_frame(frame, index)
             writer.write(bgr)
             self.signals.progress.emit(1, total)
         finally:

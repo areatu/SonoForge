@@ -164,3 +164,62 @@ def test_uncalibrated_calipers_do_not_guess_a_volume() -> None:
     )
     rows = _rows(snapshot)
     assert MEASUREMENTS["bladder.volume"].label("ru").short not in rows
+
+
+# ── Independent segments and resuming across frames and clips ──────────
+
+
+class TestOrganVolumeSequence:
+    """The three dimensions are independent calipers of one study-wide triplet.
+
+    The owner's two complaints (2026-12-09): the second dimension started where
+    the first one ended, and pressing the button again after switching the frame
+    or the file restarted the triplet instead of finishing it.
+    """
+
+    def test_the_first_press_wants_all_three_dimensions(self) -> None:
+        from echo_personal_tool.domain.services.organ_volumes import organ_volume_remaining_labels
+
+        assert organ_volume_remaining_labels([]) == ("ORGAN-VOL-1", "ORGAN-VOL-2", "ORGAN-VOL-3")
+
+    def test_a_finished_triplet_starts_a_new_one(self) -> None:
+        from echo_personal_tool.domain.services.organ_volumes import organ_volume_remaining_labels
+
+        labels = ["ORGAN-VOL-1", "ORGAN-VOL-2", "ORGAN-VOL-3"]
+        assert organ_volume_remaining_labels(labels) == ("ORGAN-VOL-1", "ORGAN-VOL-2", "ORGAN-VOL-3")
+
+    def test_a_press_after_two_dimensions_resumes_with_the_third(self) -> None:
+        from echo_personal_tool.domain.services.organ_volumes import organ_volume_remaining_labels
+
+        labels = ["ORGAN-VOL-1", "ORGAN-VOL-2"]
+        assert organ_volume_remaining_labels(labels) == ("ORGAN-VOL-3",)
+
+    def test_a_press_after_one_dimension_resumes_with_the_second(self) -> None:
+        from echo_personal_tool.domain.services.organ_volumes import organ_volume_remaining_labels
+
+        assert organ_volume_remaining_labels(["ORGAN-VOL-1"]) == ("ORGAN-VOL-2", "ORGAN-VOL-3")
+
+    def test_calipers_unrelated_to_the_tool_do_not_disturb_the_sequence(self) -> None:
+        from echo_personal_tool.domain.services.organ_volumes import organ_volume_remaining_labels
+
+        labels = ["LIV-LL", "ORGAN-VOL-1", "GB-L", "ORGAN-VOL-2", "LIV-KVR"]
+        assert organ_volume_remaining_labels(labels) == ("ORGAN-VOL-3",)
+
+    def test_re_measuring_the_first_dimension_starts_over(self) -> None:
+        from echo_personal_tool.domain.services.organ_volumes import organ_volume_remaining_labels
+
+        labels = ["ORGAN-VOL-1", "ORGAN-VOL-2", "ORGAN-VOL-1"]
+        assert organ_volume_remaining_labels(labels) == ("ORGAN-VOL-2", "ORGAN-VOL-3")
+
+    def test_a_triplet_measured_on_three_clips_still_reports_its_volume(self) -> None:
+        """Each dimension came from a different file; the report row is one."""
+        set_language("ru")
+        snapshot = MeasurementSnapshot(
+            linear_measurements=(
+                LinearMeasurement("ORGAN-VOL-1", 200.0, 100.0, frame_index=0, sop_instance_uid="clip-a"),
+                LinearMeasurement("ORGAN-VOL-2", 100.0, 50.0, frame_index=12, sop_instance_uid="clip-a"),
+                LinearMeasurement("ORGAN-VOL-3", 80.0, 40.0, frame_index=3, sop_instance_uid="clip-b"),
+            )
+        )
+        rows = _rows(snapshot)
+        assert rows[MEASUREMENTS["organ.volume"].label("ru").short] == ("104.6", "mL", GROUP_PLANIMETRY)

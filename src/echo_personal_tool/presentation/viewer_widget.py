@@ -206,6 +206,7 @@ class ViewerWidget(
     _persistent_caliper_label_items: list[pg.TextItem]
     _caliper_sequence: list[str]
     _caliper_sequence_size: int
+    _caliper_unchained_sequence: bool
     _last_caliper_sequence_labels: tuple[str, ...]
     _undo_redo: UndoRedoManager
     _caliper_drag_active: bool

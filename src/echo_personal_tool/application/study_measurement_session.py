@@ -659,9 +659,43 @@ class StudyMeasurementSessionStore:
             ),
         )
 
+    def attach_linear_measurements(
+        self,
+        study_uid: str,
+        instance_uid: str,
+        measurements: tuple[LinearMeasurement, ...],
+    ) -> None:
+        """Store calipers that arrived already tagged with their clip and frame.
+
+        The viewer path (:meth:`set_linear_measurements_for_instance`) tags
+        untagged calipers as it stores them; this entry point is for callers
+        that have the clip identity at hand — a test, a verification script or
+        a document restore — and must not have the solver guess it.
+        """
+        tagged = tuple(
+            measurement
+            if measurement.sop_instance_uid == instance_uid
+            else replace(measurement, sop_instance_uid=instance_uid)
+            for measurement in measurements
+        )
+        self._set(
+            study_uid,
+            replace(self.get(study_uid), linear_measurements=self.get(study_uid).linear_measurements + tagged),
+        )
+
     def clear_instance_measurements(self, study_uid: str, instance_uid: str) -> None:
         """Drop every caliper of one clip (used by the on-image 'clear' action)."""
         self.set_linear_measurements_for_instance(study_uid, instance_uid, ())
+
+    def study_linear_measurements(self, study_uid: str) -> tuple[LinearMeasurement, ...]:
+        """Every caliper of the study, across clips and frames.
+
+        A measurement tool that spans clips (the three dimensions of the
+        «объём по трём измерениям» triplet are usually taken on different
+        frames and often on different files) has to read the whole study
+        here: the viewer only knows the clip it currently shows.
+        """
+        return self.get(study_uid).linear_measurements
 
     def merge_doppler_for_instance(
         self,
