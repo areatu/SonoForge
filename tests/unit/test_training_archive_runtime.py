@@ -165,8 +165,15 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
     qtbot.waitExposed(viewer.window())
     graphics = viewer.findChild(pg.GraphicsLayoutWidget)
     assert graphics is not None
+    view_box = graphics.getItem(0, 0)
     qtbot.waitUntil(
-        lambda: graphics.viewport().isVisible() and graphics.viewport().width() > 0 and graphics.viewport().height() > 0
+        lambda: (
+            graphics.viewport().isVisible()
+            and graphics.viewport().width() > 0
+            and graphics.viewport().height() > 0
+            and view_box.sceneBoundingRect().width() > 100
+            and view_box.sceneBoundingRect().height() > 100
+        )
     )
     # Target the actual rendered node item, not a separately reconstructed
     # data-to-scene transform that can drift while the view is laying out.
@@ -185,7 +192,6 @@ def test_real_viewer_ai_node_drag_stays_pending_and_archives_as_edited(live_arch
             node = item
             break
     assert node is not None
-    view_box = graphics.getItem(0, 0)
     start = view_box.mapViewToDevice(QPointF(x, y)).toPoint()
     end = view_box.mapViewToDevice(QPointF(x + 5.0, y + 5.0)).toPoint()
     assert graphics.itemAt(start) is node
