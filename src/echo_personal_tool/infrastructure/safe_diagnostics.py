@@ -22,6 +22,7 @@ _OPERATIONS = frozenset(
         "measurement.export",
         "measurement.import",
         "measurement.import_preview",
+        "measurement.retry",
         "measurement.close",
         "measurements.vault",
         "ef_validation.cli",
