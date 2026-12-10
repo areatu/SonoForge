@@ -263,6 +263,8 @@ def test_rotation_spinbox_anchors_at_the_upper_left_corner(editor):
     dialog.rotate_selection(17.5)
 
     assert calls == [(17.5, (0, 0))]
+    # This fake only records the pivot; it is not a QGraphicsItem for scene cleanup.
+    dialog.wall_roi = None
 
 
 def test_rectangle_selection_on_main_scene_proposes_without_numeric_input(editor, qtbot):
@@ -565,7 +567,7 @@ def test_rotatable_rectangle_recomputes_in_source_pixels_and_persists_orientatio
     assert dialog.review.draft.source.roi_polygon == accepted.source.roi_polygon
 
 
-def test_angle_control_rotates_about_center_and_failed_search_revokes_acceptance(editor, monkeypatch):
+def test_angle_control_rotates_about_upper_left_and_failed_search_revokes_acceptance(editor, monkeypatch):
     from PySide6.QtCore import QPointF
 
     dialog, store = editor
@@ -573,14 +575,14 @@ def test_angle_control_rotates_about_center_and_failed_search_revokes_acceptance
     dialog.update_rectangle(QPointF(10, 10), QPointF(85, 40))
     dialog.rectangle_finished()
     dialog.confirm()
-    before = dialog.wall_roi.mapToParent(QPointF(37.5, 15))
+    before = dialog.wall_roi.mapToParent(QPointF(0, 0))
 
     def refused():
         raise ImtRefusal("two_wall_edges_not_found")
 
     monkeypatch.setattr(dialog, "propose", refused)
     dialog.angle.setValue(5)
-    after = dialog.wall_roi.mapToParent(QPointF(37.5, 15))
+    after = dialog.wall_roi.mapToParent(QPointF(0, 0))
     assert after.x() == pytest.approx(before.x()) and after.y() == pytest.approx(before.y())
     assert dialog.wall_roi.angle() == 5
     assert not dialog.review.live and not dialog.accept_button.isEnabled()

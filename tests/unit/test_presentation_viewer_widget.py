@@ -654,6 +654,13 @@ class TestContourViewBoxMouseEvents:
 
 
 class TestSaveViewerImage:
+    @pytest.fixture(autouse=True)
+    def _include_measurements_by_default(self, monkeypatch):
+        monkeypatch.setattr(
+            "echo_personal_tool.presentation.viewer.image_export.ask_include_measurements",
+            lambda _parent: True,
+        )
+
     def test_creates_file_from_grab(self, viewer, tmp_path):
         from unittest.mock import patch
 

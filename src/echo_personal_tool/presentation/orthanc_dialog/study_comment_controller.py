@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QPlainTextEdit, QPushButton
 
 from echo_personal_tool.application.localization import tr
-from echo_personal_tool.infrastructure.study_comment_store import load_study_comment, save_study_comment
+from echo_personal_tool.application.study_comments import load_study_comment, save_study_comment
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ class StudyCommentController:
         self._loading = True
         try:
             self._editor.setPlainText(load_study_comment(study_uid))
-        except Exception as exc:  # noqa: BLE001 - comments are a local convenience
+        except (OSError, sqlite3.Error) as exc:
             log.warning("Could not load local study comment (%s)", type(exc).__name__)
             self._editor.clear()
         finally:
@@ -58,7 +59,7 @@ class StudyCommentController:
             return
         try:
             save_study_comment(self._study_uid, self._editor.toPlainText())
-        except Exception as exc:  # noqa: BLE001 - do not block PACS browsing
+        except (OSError, sqlite3.Error) as exc:
             log.warning("Could not save local study comment (%s)", type(exc).__name__)
             self._set_status(tr("orthanc.study_comment_save_failed"))
             return

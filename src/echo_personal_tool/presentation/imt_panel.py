@@ -87,11 +87,11 @@ def build_imt_panel(editor: ImtPanelPort) -> None:
     reset.setToolTip(tr("imt.angle_reset"))
     reset.clicked.connect(lambda: editor.angle.setValue(0))
     selection_row.addWidget(reset)
-    layout.addLayout(selection_row)
     editor.propose_button = QPushButton(tr("imt.run_auto"))
     editor.propose_button.setEnabled(False)
     editor.propose_button.clicked.connect(lambda: editor.run(editor.propose))
-    layout.addWidget(editor.propose_button)
+    selection_row.addWidget(editor.propose_button)
+    layout.addLayout(selection_row)
     metrics = QHBoxLayout()
     editor.metrics = {}
     for key in ("minimum", "mean", "maximum"):
