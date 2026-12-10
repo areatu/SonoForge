@@ -367,6 +367,19 @@ def test_rectangle_only_search_refuses_missing_second_edge(source, policy):
         propose_imt(image, source, policy)
 
 
+def test_automatic_hints_prefer_a_quiet_media_layer_between_edges(source, policy):
+    from echo_personal_tool.domain.services.imt_detection import automatic_hints
+
+    evidence = np.zeros((64, 96))
+    evidence[10] = 1.0
+    evidence[18] = 1.0
+    evidence[30] = 1.1
+    evidence[38] = 1.1
+    evidence[20:37] = 0.8  # noisy band inside every wider candidate's media
+    first, second = automatic_hints(evidence, source, policy)
+    assert (first, second) == (10.0, 18.0)
+
+
 def test_rectangle_only_search_refuses_flat_image(source, policy):
     with pytest.raises(ImtRefusal, match="flat_roi"):
         propose_imt(np.zeros((64, 96)), source, policy)
