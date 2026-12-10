@@ -253,6 +253,18 @@ def test_actual_overlay_edit_recomputes_and_keeps_persisted_acceptance_unchanged
     assert store.get("1.2.3").imt_measurements == (dialog.review.draft,)
 
 
+def test_rotation_spinbox_anchors_at_the_upper_left_corner(editor):
+    from types import SimpleNamespace
+
+    dialog, _store = editor
+    calls = []
+    dialog.wall_roi = SimpleNamespace(setAngle=lambda angle, *, center: calls.append((angle, center)))
+
+    dialog.rotate_selection(17.5)
+
+    assert calls == [(17.5, (0, 0))]
+
+
 def test_rectangle_selection_on_main_scene_proposes_without_numeric_input(editor, qtbot):
     from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt
     from PySide6.QtWidgets import QGraphicsSceneMouseEvent
@@ -280,9 +292,14 @@ def test_rectangle_selection_on_main_scene_proposes_without_numeric_input(editor
     assert dialog.review.live and not dialog.review.draft.confirmed
     assert dialog.review.draft.mean_mm == pytest.approx(0.8, abs=0.03)
     assert dialog.wall_roi is not None
+    assert dialog.propose_button.isEnabled()
     assert len(dialog.overlays) == 2
     assert not dialog.selection_armed
     assert get_theme_tokens()["state.ok"] in dialog.metrics["mean"].styleSheet()
+    revision = dialog.review.draft.revision
+    dialog.propose_button.click()
+    assert dialog.review is not None and dialog.review.live
+    assert dialog.review.draft.revision == revision + 1
     dialog.confirm()
     dialog.save()
 

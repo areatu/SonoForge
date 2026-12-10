@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QSplitter,
@@ -148,6 +149,17 @@ def _build_series_panel(w: Any, tree_cls: Any) -> QWidget:
     w._patient_label.setWordWrap(True)
     w._patient_label.setTextFormat(Qt.TextFormat.RichText)
     w._patient_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    w._comment_label = QLabel(tr("orthanc.study_comment"))
+    w._comment_edit = QPlainTextEdit()
+    w._comment_edit.setObjectName("studyCommentEdit")
+    w._comment_edit.setPlaceholderText(tr("orthanc.study_comment_placeholder"))
+    w._comment_edit.setMaximumBlockCount(30)
+    w._comment_edit.setFixedHeight(68)
+    w._comment_edit.setEnabled(False)
+    w._comment_edit.textChanged.connect(w._on_study_comment_changed)
+    w._comment_save_btn = QPushButton(tr("orthanc.study_comment_save"))
+    w._comment_save_btn.clicked.connect(w._save_study_comment)
+    w._comment_save_btn.setEnabled(False)
     w._series_header = QLabel()
     w._series_actions = QWidget()
     series_actions_row = QHBoxLayout(w._series_actions)
@@ -166,6 +178,12 @@ def _build_series_panel(w: Any, tree_cls: Any) -> QWidget:
     right_layout.setContentsMargins(6, 8, 10, 8)
     right_layout.setSpacing(6)
     right_layout.addWidget(w._patient_label)
+    comment_heading = QHBoxLayout()
+    comment_heading.addWidget(w._comment_label)
+    comment_heading.addStretch(1)
+    comment_heading.addWidget(w._comment_save_btn)
+    right_layout.addLayout(comment_heading)
+    right_layout.addWidget(w._comment_edit)
     w._history_panel = QWidget()
     history_row = QHBoxLayout(w._history_panel)
     history_row.setContentsMargins(0, 0, 0, 0)

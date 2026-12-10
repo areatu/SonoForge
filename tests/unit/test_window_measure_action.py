@@ -83,6 +83,17 @@ def test_a_plain_string_payload_is_coerced_to_the_enum() -> None:
     assert ("on_caliper_requested", ("diameter",), {}) in w.log
 
 
+def test_imt_semiauto_menu_action_opens_the_auto_review_editor(monkeypatch) -> None:
+    w = FakeWindow()
+    opened = []
+    monkeypatch.setattr(measure_action, "show_imt_editor", opened.append)
+
+    measure_action.on_measure_action(w, "imt_semiauto", view="", phase="")
+
+    assert opened == [w]
+    assert ("clear_highlight", (), {}) in w.log
+
+
 def test_an_unknown_payload_is_silently_dropped() -> None:
     w = FakeWindow()
     measure_action.on_measure_action(w, "no-such-action", view="A4C", phase="ED")

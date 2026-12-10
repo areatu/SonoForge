@@ -36,6 +36,7 @@ class ImtPanelPort(Protocol):
     use_dicom: QPushButton
     edit_boundaries: QCheckBox
     accept_button: QPushButton
+    propose_button: QPushButton
     details: QScrollArea
 
     @property
@@ -87,6 +88,10 @@ def build_imt_panel(editor: ImtPanelPort) -> None:
     reset.clicked.connect(lambda: editor.angle.setValue(0))
     selection_row.addWidget(reset)
     layout.addLayout(selection_row)
+    editor.propose_button = QPushButton(tr("imt.run_auto"))
+    editor.propose_button.setEnabled(False)
+    editor.propose_button.clicked.connect(lambda: editor.run(editor.propose))
+    layout.addWidget(editor.propose_button)
     metrics = QHBoxLayout()
     editor.metrics = {}
     for key in ("minimum", "mean", "maximum"):

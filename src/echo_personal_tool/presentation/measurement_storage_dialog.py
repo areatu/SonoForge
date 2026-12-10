@@ -236,10 +236,28 @@ class MeasurementStorageDialog(QDialog):
             self.refresh()
 
     def retry(self):
-        if not self.persistence.flush():
-            self.message("io")
         self.setEnabled(False)
-        self.refresh(on_done=lambda: self.setEnabled(True))
+
+        def recovered(error):
+            if not self._alive:
+                return
+            if error:
+                self.setEnabled(True)
+                self.message(error)
+                self.refresh()
+                return
+            conflicts = sorted(self.persistence.restore_conflicts)
+            conflict_signal = getattr(self.controller, "persistence_conflict", None)
+            if conflicts:
+                if conflict_signal is not None:
+                    conflict_signal.emit(conflicts)
+                else:
+                    self.persistence.adopt_conflicts()
+            if not self.persistence.flush():
+                self.message("io")
+            self.refresh(on_done=lambda: self.setEnabled(True))
+
+        self.persistence.retry_storage(recovered)
 
     def export_current(self):
         path, _ = QFileDialog.getSaveFileName(

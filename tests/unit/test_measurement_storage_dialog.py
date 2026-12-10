@@ -11,10 +11,10 @@ from echo_personal_tool.presentation.measurement_storage_dialog import Measureme
 pytestmark = pytest.mark.gui
 
 
-def _make_dialog(tmp_path, monkeypatch):
+def _make_dialog(tmp_path, monkeypatch, *, cipher_recovery=None):
     monkeypatch.setattr("echo_personal_tool.application.measurement_persistence.describe_study", lambda _: {})
     store = StudyMeasurementSessionStore()
-    p = MeasurementPersistence(tmp_path, store, enabled=True)
+    p = MeasurementPersistence(tmp_path, store, enabled=True, cipher_recovery=cipher_recovery)
     p.load([SimpleNamespace(study_uid="1.2.3")], lambda: None)
     assert p.flush()
     store.set_patient_metrics("1.2.3", 170.0, 70.0)
@@ -71,12 +71,19 @@ def test_summary_uses_plural_forms(tmp_path, monkeypatch, qapp, isolated_qsettin
     assert p.close()
 
 
-def test_retry_disables_dialog_until_refresh_completes(tmp_path, monkeypatch, qapp, isolated_qsettings):
-    p, dialog = _make_dialog(tmp_path, monkeypatch)
+def test_retry_retries_key_resolution_and_refreshes_records(tmp_path, monkeypatch, qapp, isolated_qsettings):
+    resolutions = []
+
+    def resolve_cipher():
+        resolutions.append(True)
+        return None, None
+
+    p, dialog = _make_dialog(tmp_path, monkeypatch, cipher_recovery=resolve_cipher)
     try:
         dialog.retry()
         assert not dialog.isEnabled()
         assert p.flush()
+        assert resolutions == [True]
         assert dialog.isEnabled()
     finally:
         dialog.close()

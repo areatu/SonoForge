@@ -410,6 +410,8 @@ class MeasurementPersistence(QObject):
         can_delete: Callable[[], bool] | None = None,
         audit_callback: Callable[[str, str, int], None] | None = None,
         cipher: MeasurementsCipher | None = None,
+        cipher_recovery: Callable[[], tuple[MeasurementsCipher | None, MeasurementsCipher | None]] | None = None,
+        encryption_required: bool = False,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -419,7 +421,8 @@ class MeasurementPersistence(QObject):
         self._can_write = can_write
         self._can_delete = can_delete
         self._audit_callback = audit_callback
-        self.repository = MeasurementRepository(root, cipher=cipher)
+        self.repository = MeasurementRepository(root, cipher=cipher, require_encryption=encryption_required)
+        self._cipher_recovery = cipher_recovery
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="measurement-io")
         self._pending = 0
         self._dirty: dict[str, StudyMeasurementData] = {}
@@ -549,6 +552,70 @@ class MeasurementPersistence(QObject):
             self.save_pending()
         else:
             self._timer.start(1000)
+
+    def retry_storage(self, callback: Callable[[str | None], None] | None) -> None:
+        """Re-resolve the encryption key, then retry restoring blocked studies.
+
+        A keychain can become available after startup (for example after its
+        desktop session unlocks). The original startup attempt deliberately
+        fails closed; this action retries against that same secure store and
+        never creates a replacement key for encrypted records.
+        """
+        if self._closed:
+            self._deliver_callback(callback, "io")
+            return
+
+        def recover() -> tuple[dict[str, _SOURCES], set[str]]:
+            if self._cipher_recovery is not None:
+                target_cipher, read_cipher = self._cipher_recovery()
+                self.repository.migrate_encryption(target_cipher, read_cipher=read_cipher)
+                self.repository.set_cipher(target_cipher)
+            recovered: dict[str, _SOURCES] = {}
+            conflicts: set[str] = set()
+            for uid in tuple(self._load_errors):
+                study = self._studies.get(uid)
+                if study is None:
+                    continue
+                try:
+                    sources = describe_study(study)
+                    record = self.repository.load(uid)
+                    if record and any(
+                        key in record["sources"] and record["sources"][key] != value
+                        for key, value in sources.items()
+                    ):
+                        raise MeasurementStorageError("source")
+                    self._contexts[uid] = (record, sources)
+                    self._load_errors.pop(uid, None)
+                    recovered[uid] = sources
+                    if record is not None:
+                        conflicts.add(uid)
+                except (MeasurementStorageError, OSError, ValueError) as exc:
+                    raw_code = (
+                        exc.code
+                        if isinstance(exc, MeasurementStorageError)
+                        else ("io" if isinstance(exc, OSError) else "source")
+                    )
+                    self._load_errors[uid] = safe_failure_code(raw_code, fallback="io")
+                    log_boundary_failure(logger, "measurement.retry", exc, code=self._load_errors[uid])
+            return recovered, conflicts
+
+        def applied(value: object, error: str | None) -> None:
+            if error:
+                self._deliver_callback(callback, error)
+                return
+            recovered, conflicts = value if isinstance(value, tuple) else ({}, set())
+            self.sources.update(recovered)
+            self._errors.difference_update(recovered)
+            # A recovered disk record and already-open live measurements need
+            # the same explicit RAM-vs-disk choice as any other restore conflict.
+            self.restore_conflicts.update(conflicts)
+            for uid in conflicts:
+                self._epochs[uid] = self._epochs.get(uid, 0) + 1
+                self._dirty.pop(uid, None)
+            self.status.emit("blocked" if self._errors else "ready")
+            self._deliver_callback(callback, None)
+
+        self._submit(recover, applied, context="measurement.retry")
 
     def list_saved_records(self, callback: Callable[..., None] | None, *, limit: int | None = None) -> None:
         """Summaries of the stored records, read on the serial worker (QH-1a).

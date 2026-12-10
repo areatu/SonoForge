@@ -458,6 +458,22 @@ def _store_holds_envelopes(root: Path) -> bool:
     return False
 
 
+def _measurement_cipher_state(
+    root: Path,
+    prefs: UserPreferences,
+    capabilities: ProfileCapabilities,
+) -> tuple[MeasurementsCipher | None, MeasurementsCipher | None]:
+    """Resolve the desired write key and current read key without migrating data."""
+    if not capabilities.measurement_storage:
+        return None, None
+    enabled = bool(getattr(prefs, "measurements_at_rest_encrypted", False))
+    holds_envelopes = _store_holds_envelopes(root)
+    if not enabled and not holds_envelopes:
+        return None, None
+    cipher = load_or_create_cipher(root, allow_create=not holds_envelopes)
+    return (cipher if enabled else None), cipher
+
+
 def _resolve_measurements_at_rest_cipher(
     root: Path,
     prefs: UserPreferences,
@@ -473,26 +489,24 @@ def _resolve_measurements_at_rest_cipher(
     """
     if not capabilities.measurement_storage:
         return None
-    enabled = bool(getattr(prefs, "measurements_at_rest_encrypted", False))
     holds_envelopes = _store_holds_envelopes(root)
-    if not enabled and not holds_envelopes:
+    if not bool(getattr(prefs, "measurements_at_rest_encrypted", False)) and not holds_envelopes:
         return None
     try:
-        # Never generate a replacement vault key over an existing encrypted
-        # store.  A missing OS-keychain entry/device vault is a recoverability
-        # failure, not a fresh-install path; creating a new key would make the
-        # original records look like damaged files forever.
-        cipher = load_or_create_cipher(root, allow_create=not holds_envelopes)
+        # Never generate a replacement key over an existing encrypted store.
+        target_cipher, read_cipher = _measurement_cipher_state(root, prefs, capabilities)
     except MeasurementStorageError as exc:
         log_boundary_failure(logger, "measurements.vault", exc, code=exc.code, level=logging.WARNING)
         return None
     try:
-        converted, already = MeasurementRepository(root, cipher=cipher).migrate_encryption(cipher if enabled else None)
+        converted, already = MeasurementRepository(root, cipher=read_cipher).migrate_encryption(
+            target_cipher, read_cipher=read_cipher
+        )
     except MeasurementStorageError as exc:
         log_boundary_failure(logger, "measurements.vault", exc, code=exc.code, level=logging.WARNING)
-        return cipher if _store_holds_envelopes(root) else None
+        return read_cipher if _store_holds_envelopes(root) else None
     logger.info("measurements at-rest: %d migrated, %d already current", converted, already)
-    return cipher if enabled else None
+    return target_cipher
 
 
 def normalize_profile_name(profile: str | None) -> str:
@@ -678,6 +692,10 @@ def build_app_services(
         can_delete=lambda: user_session.can(Permission.DELETE_MEASUREMENTS),
         audit_callback=_make_persistence_audit_hook(user_session),
         cipher=_resolve_measurements_at_rest_cipher(resolved_paths.measurements_dir, resolved_prefs, capabilities),
+        cipher_recovery=lambda: _measurement_cipher_state(
+            resolved_paths.measurements_dir, resolved_prefs, capabilities
+        ),
+        encryption_required=bool(getattr(resolved_prefs, "measurements_at_rest_encrypted", False)),
     )
     frame_cache = FrameCache(
         evict_window=cache_budget.playback_config.evict_window,

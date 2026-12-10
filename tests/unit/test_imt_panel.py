@@ -32,6 +32,10 @@ def test_panel_builder_collapses_details_and_wires_explicit_actions(qtbot):
     panel.show()
     assert panel.details.isHidden() and not panel.more.isChecked()
     assert not panel.accept_button.isEnabled() and not panel.angle.isEnabled()
+    assert not panel.propose_button.isEnabled()
+    panel.propose_button.setEnabled(True)
+    qtbot.mouseClick(panel.propose_button, Qt.MouseButton.LeftButton)
+    assert ("propose", ()) in calls
     qtbot.mouseClick(panel.more, Qt.MouseButton.LeftButton)
     assert panel.details.isVisible()
     qtbot.mouseClick(panel.more, Qt.MouseButton.LeftButton)

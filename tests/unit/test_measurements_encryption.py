@@ -231,6 +231,14 @@ def test_repository_with_cipher_writes_envelopes_and_round_trips(tmp_path: Path)
     assert repo.load(UID)["revision"] == stored["revision"]
 
 
+def test_repository_required_encryption_never_falls_back_to_plaintext(tmp_path: Path) -> None:
+    repo = MeasurementRepository(tmp_path, require_encryption=True)
+    with pytest.raises(MeasurementStorageError) as excinfo:
+        repo.save(UID, _store(), SOURCES, 0)
+    assert excinfo.value.code == "key_unavailable"
+    assert not list(tmp_path.glob("*.json"))
+
+
 def test_repository_without_cipher_refuses_envelopes(tmp_path: Path) -> None:
     cipher = MeasurementsCipher(b"\x44" * 32)
     sealed = MeasurementRepository(tmp_path, cipher=cipher)
