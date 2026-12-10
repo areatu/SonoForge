@@ -192,11 +192,11 @@ def test_without_a_value_the_value_says_so(card_factory) -> None:
 
 
 def test_how_to_is_hidden_until_the_handbook_has_the_text(card_factory, monkeypatch) -> None:
-    """UQ-12: the block appears with the field (UI-5 PR-3), not before."""
+    """UQ-12: the block is hidden without instructions and shown for populated echo rows (#277)."""
     from echo_personal_tool.domain.services import reference_card as domain
     from echo_personal_tool.domain.services.reference_card import ReferenceCardModel
 
-    card, model = card_factory(param_id="lvedd", value=48.0, unit="мм", sex="F", language="ru")
+    card, model = card_factory(param_id="cca_imt", value=0.7, unit="мм", sex="F", language="ru")
     assert not card._how_to.isVisibleTo(card)
 
     with_text = ReferenceCardModel(
@@ -205,6 +205,11 @@ def test_how_to_is_hidden_until_the_handbook_has_the_text(card_factory, monkeypa
     card.set_model(with_text)
     assert card._how_to.isVisibleTo(card)
     assert "перпендикулярно" in card._how_to.text()
+
+    _, lvedd_model = card_factory(param_id="lvedd", value=48.0, unit="мм", sex="F", language="ru")
+    card.set_model(lvedd_model)
+    assert card._how_to.isVisibleTo(card)
+    assert "PLAX" in card._how_to.text()
     domain.clear_cache()
 
 
