@@ -47,8 +47,11 @@ def _positive_edges(crop: np.ndarray) -> np.ndarray:
     if high - low <= np.finfo(float).eps * max(1.0, abs(float(high))):
         raise ImtRefusal("flat_roi")
     normalised = np.clip((crop - low) / (high - low), 0.0, 1.0)
-    # Technical denoising parameter, not a clinical wall/IMT cutoff.
-    return np.asarray(np.maximum(np.gradient(gaussian_filter(normalised, sigma=0.8), axis=0), 0.0))
+    # Technical denoising parameter, not a clinical wall/IMT cutoff. The crop is
+    # meant to be wall-aligned, so most noise is smoothed *along* the wall
+    # (axis=1); a small blur across it keeps each edge at its own depth.
+    smoothed = gaussian_filter(normalised, sigma=(0.8, 2.4))
+    return np.asarray(np.maximum(np.gradient(smoothed, axis=0), 0.0))
 
 
 def _trace(edge: np.ndarray, lower: np.ndarray, upper: np.ndarray, policy: ImtPolicy) -> np.ndarray:

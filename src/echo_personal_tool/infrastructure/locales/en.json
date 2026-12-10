@@ -4037,6 +4037,8 @@
   "ml.all_chambers": "All chambers",
   "imt.select": "Select IMT region on image",
   "imt.select_hint": "Drag around both far-wall boundaries (up to 512 × 256 source pixels). Right-click cancels selection. Then review the proposed lines.",
+  "imt.draw_guides": "Boundaries by mouse",
+  "imt.draw_guides_hint": "Drag the first line along the intima–media boundary, then the second along the media–adventitia boundary. Right-click cancels.",
   "imt.advanced": "Advanced search settings",
   "imt.auto_guides": "Automatic (or LI-left,LI-right,MA-left,MA-right)",
   "imt.minimum": "Min IMT",

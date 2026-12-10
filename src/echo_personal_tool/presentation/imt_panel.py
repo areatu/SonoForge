@@ -37,6 +37,7 @@ class ImtPanelPort(Protocol):
     edit_boundaries: QCheckBox
     accept_button: QPushButton
     propose_button: QPushButton
+    guide_button: QPushButton
     details: QScrollArea
 
     @property
@@ -44,6 +45,7 @@ class ImtPanelPort(Protocol):
     def run(self, callback: Callable[[], None]) -> None: ...
     def start_selection(self) -> None: ...
     def set_boundary_editing(self, enabled: bool) -> None: ...
+    def draw_guides(self) -> None: ...
     def accept_result(self) -> None: ...
     def reject(self) -> None: ...
     def restore_dicom_scale(self) -> None: ...
@@ -87,6 +89,10 @@ def build_imt_panel(editor: ImtPanelPort) -> None:
     select = QPushButton(tr("imt.select"))
     select.clicked.connect(lambda: editor.run(editor.start_selection))
     selection_row.addWidget(select, 1)
+    editor.guide_button = QPushButton(tr("imt.draw_guides"))
+    editor.guide_button.setToolTip(tr("imt.draw_guides_hint"))
+    editor.guide_button.clicked.connect(lambda: editor.run(editor.draw_guides))
+    selection_row.addWidget(editor.guide_button, 1)
     editor.propose_button = QPushButton(tr("imt.run_auto"))
     editor.propose_button.setEnabled(False)
     editor.propose_button.clicked.connect(lambda: editor.run(editor.propose))

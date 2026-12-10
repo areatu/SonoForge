@@ -44,6 +44,7 @@ class ImtEditor(QWidget):
     edit_boundaries: QCheckBox
     accept_button: QPushButton
     propose_button: QPushButton
+    guide_button: QPushButton
     details: QScrollArea
     viewport: QWidget
     angle: QDoubleSpinBox
@@ -70,6 +71,11 @@ class ImtEditor(QWidget):
         self.wall_roi: pg.RectROI | None = None
         self.selection_armed = False
         self.drag_origin: QPointF | None = None
+        self.guide_armed = False
+        self.guide_origin: QPointF | None = None
+        self.guide_preview: Any = None
+        self.guide_lines: list[tuple[QPointF, QPointF]] = []
+        self.guide_items: list[Any] = []
         self.selection_source: ImtSource | None = None
         self.selection_frame: tuple[object, ...] | None = None
         self.scene = self.host._viewer.overlay_view.scene()
@@ -110,6 +116,7 @@ class ImtEditor(QWidget):
         self.selection_frame = None
         self.selection_armed = False
         self.drag_origin = None
+        self.clear_guides()
         self.propose_button.setEnabled(False)
 
     def reposition(self) -> None:
@@ -181,19 +188,21 @@ class ImtEditor(QWidget):
         if watched is self.viewport and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             QTimer.singleShot(0, self.reposition)
             return False
-        if watched is not self.scene or not self.selection_armed:
+        if watched is not self.scene or not (self.selection_armed or self.guide_armed):
             return False
         self.check_context()
-        if not self.selection_armed:
+        if not (self.selection_armed or self.guide_armed):
             return False
         kind = event.type()
+        view = self.host._viewer.overlay_view
+        if self.guide_armed:
+            return self.guide_event(event, kind, view)
         if kind == QEvent.Type.GraphicsSceneMousePress:
             if event.button() == Qt.MouseButton.RightButton:
                 self.clear_selection()
                 return True
             if event.button() != Qt.MouseButton.LeftButton:
                 return False
-            view = self.host._viewer.overlay_view
             if not view.sceneBoundingRect().contains(event.scenePos()):
                 return False
             self.drag_origin = view.mapSceneToView(event.scenePos())
@@ -202,7 +211,7 @@ class ImtEditor(QWidget):
             origin = self.drag_origin
             if origin is None:
                 return False
-            point = self.host._viewer.overlay_view.mapSceneToView(event.scenePos())
+            point = view.mapSceneToView(event.scenePos())
             self.run(lambda: self.update_rectangle(origin, point))
             if kind == QEvent.Type.GraphicsSceneMouseRelease:
                 self.selection_armed = False
@@ -258,6 +267,92 @@ class ImtEditor(QWidget):
             self.wall_roi.sigRegionChangeFinished.connect(self.rectangle_changed)
             self.wall_roi.setProperty("imt_connected", True)
         self.selection_source = self.source()
+        self.propose()
+
+    def draw_guides(self) -> None:
+        """Arm two mouse strokes: one seed line per boundary, not a rectangle."""
+        self.state()
+        self.selection_armed = False
+        self.drag_origin = None
+        self.clear_guides()
+        self.guide_armed = True
+        if self.wall_roi is not None:
+            # The rectangle would swallow the strokes as a move or resize.
+            self.wall_roi.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.set_boundary_editing(False)
+        self.status.setText(tr("imt.draw_guides_hint"))
+
+    def clear_guides(self) -> None:
+        for item in self.guide_items:
+            self.host._viewer.overlay_view.removeItem(item)
+        self.guide_items = []
+        self.guide_lines = []
+        self.guide_origin = None
+        self.guide_preview = None
+        self.guide_armed = False
+        if self.wall_roi is not None:
+            self.wall_roi.setAcceptedMouseButtons(Qt.MouseButton.LeftButton)
+
+    def guide_item(self, first: QPointF, last: QPointF) -> Any:
+        item = pg.PlotCurveItem([first.x(), last.x()], [first.y(), last.y()], pen=pg.mkPen("y", width=2))
+        item.setZValue(95)
+        self.host._viewer.overlay_view.addItem(item)
+        self.guide_items.append(item)
+        return item
+
+    def guide_event(self, event: Any, kind: QEvent.Type, view: Any) -> bool:
+        if kind == QEvent.Type.GraphicsSceneMousePress:
+            if event.button() == Qt.MouseButton.RightButton:
+                self.cancel_guides()
+                return True
+            if event.button() != Qt.MouseButton.LeftButton or len(self.guide_lines) >= 2:
+                return False
+            if not view.sceneBoundingRect().contains(event.scenePos()):
+                return False
+            self.guide_origin = view.mapSceneToView(event.scenePos())
+            self.guide_preview = self.guide_item(self.guide_origin, self.guide_origin)
+            return True
+        if kind not in (QEvent.Type.GraphicsSceneMouseMove, QEvent.Type.GraphicsSceneMouseRelease):
+            return False
+        origin = self.guide_origin
+        if origin is None:
+            return False
+        point = view.mapSceneToView(event.scenePos())
+        if kind == QEvent.Type.GraphicsSceneMouseMove:
+            self.guide_preview.setData([origin.x(), point.x()], [origin.y(), point.y()])
+            return True
+        self.guide_origin = None
+        self.guide_preview = None
+        if abs(point.x() - origin.x()) < 4:
+            self.guide_items.pop().setVisible(False)  # a click is not a guide
+            self.status.setText(tr("imt.draw_guides_hint"))
+            return True
+        self.guide_lines.append((origin, point))
+        if len(self.guide_lines) < 2:
+            self.status.setText(tr("imt.draw_guides_hint"))
+            return True
+        self.run(self.apply_guides)
+        return True
+
+    def cancel_guides(self) -> None:
+        self.clear_guides()
+        if self.review is not None:
+            self.summary()
+        else:
+            self.status.setText(tr("imt.select_hint"))
+
+    def apply_guides(self) -> None:
+        """Extrapolate both strokes to the ROI edges, then search between them."""
+        values = [int(v.strip()) for v in self.fields["roi"].text().split(",")]
+        if len(values) != 4 or values[0] >= values[2]:
+            raise ImtRefusal("four_roi_coordinates_required")
+        x0, x1 = values[0], values[2]
+        # The upper stroke is the lumen edge whatever order it was drawn in.
+        ordered = sorted(self.guide_lines, key=lambda line: line[0].y() + line[1].y())
+        self.fields["guides"].setText(
+            ",".join(f"{guide_y(line, x):.1f}" for line in ordered for x in (x0, x1))
+        )
+        self.clear_guides()
         self.propose()
 
     def rotate_selection(self, angle: float) -> None:
@@ -596,6 +691,16 @@ class ImtEditor(QWidget):
             self.review.invalidate()
             self.clear_overlays()
             self.summary()
+
+
+def guide_y(line: tuple[QPointF, QPointF], x: float) -> float:
+    """Height of a drawn stroke at a given column, extrapolated from its span."""
+    first, last = line
+    span = last.x() - first.x()
+    if abs(span) < 1e-6:
+        return first.y()
+    ratio = (x - first.x()) / span
+    return first.y() + ratio * (last.y() - first.y())
 
 
 def verified_scale(context: CalibrationContext) -> bool:
