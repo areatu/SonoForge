@@ -48,7 +48,7 @@ SonoForge can:
 
 When the OS reports 100 % scale, a 4K monitor can make the interface physically small: nothing is scaled and buttons stay tiny. Choose 100–250 % in 25 % steps in `Settings → Appearance & layout → Interface scale`; `Auto` keeps the operating-system scale.
 
-The multiplier applies to the whole interface at once (buttons, panels, fonts, measurement markers) and takes effect **after a restart** — the app offers to restart immediately. Fractional values such as 150 % are rendered exactly by Qt, so widgets do not drift apart. On a 4K screen at 100 % OS scale the app offers 150 % once.
+The multiplier applies to the whole interface at once (buttons, panels, fonts, measurement markers) and takes effect **after a restart** — the app offers to restart immediately. Going back to `Auto` (or 100 %) removes the multiplier the app set, so the next launch uses the OS scale right away; a `QT_SCALE_FACTOR` you set by hand is left untouched. Fractional values such as 150 % are rendered exactly by Qt, so widgets do not drift apart. On a 4K screen at 100 % OS scale the app offers 150 % once.
 
 Line widths and the results-overlay font are separate settings multiplied by the same factor: if calipers or labels still look small, raise `Results overlay font size` (10–40 px) and `Caliper line width`.
 
