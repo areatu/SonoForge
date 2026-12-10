@@ -237,3 +237,22 @@ def test_record_notices_never_cover_the_image_but_remain_in_reports(language, fr
         for note in notes:
             assert note not in text
         assert "⚠" not in text
+
+
+def test_rv_fac_overlay_links_to_canonical_rv_handbook_entry() -> None:
+    from echo_personal_tool.domain.services.measurement_results_formatter import build_overlay_rows
+    from echo_personal_tool.domain.services.reference_topics import PROJECTION_TO_HANDBOOK
+
+    rows = build_overlay_rows(MeasurementSnapshot(rv_fac_percent=42.0))
+    fac_row = next(row for row in rows if row.measurement_id == "rv.fac")
+    assert fac_row.param_id == "fac_rv"
+    assert fac_row.param_id == PROJECTION_TO_HANDBOOK["rv.fac"]
+
+    normal_html = format_results_overlay_html(MeasurementSnapshot(rv_fac_percent=42.0))
+    assert 'href="fac_rv"' in normal_html
+    assert 'href="fac"' not in normal_html
+    assert "#ff6b6b" not in normal_html
+
+    reduced_html = format_results_overlay_html(MeasurementSnapshot(rv_fac_percent=28.0))
+    assert 'href="fac_rv"' in reduced_html
+    assert "#ff6b6b" in reduced_html
