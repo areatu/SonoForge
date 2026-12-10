@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from echo_personal_tool.application.composition import user_session_of
 from echo_personal_tool.application.localization import tr, tr_plural
-from echo_personal_tool.application.saved_records import filter_saved_records
+from echo_personal_tool.application.saved_records import SavedRecordsListing, filter_saved_records
 from echo_personal_tool.application.user_preferences import load_user_preferences, save_user_preferences
 from echo_personal_tool.domain.models.user import Permission
 from echo_personal_tool.presentation.dark_theme import get_theme_tokens
@@ -105,7 +106,7 @@ class MeasurementStorageDialog(QDialog):
         super().closeEvent(event)
 
     @staticmethod
-    def _code_text(code):
+    def _code_text(code: object) -> str:
         """Localised label for a storage error code, falling back to the raw code."""
         key = "persistence.code." + str(code)
         text = tr(key)
@@ -176,7 +177,7 @@ class MeasurementStorageDialog(QDialog):
             status=status_val if status == status_key else status,
         )
 
-    def refresh(self, on_done=None):
+    def refresh(self, on_done: Callable[[], None] | None = None) -> None:
         """Read record summaries through the application API (QH-1a).
 
         The dialog used to stat the repository itself and show only a size, which
@@ -185,7 +186,7 @@ class MeasurementStorageDialog(QDialog):
         and an explicit failure text instead of a silently empty list.
         """
 
-        def apply(listing):
+        def apply(listing: SavedRecordsListing) -> None:
             if not self._alive:
                 return
             if on_done is not None:
@@ -194,7 +195,7 @@ class MeasurementStorageDialog(QDialog):
 
         self.persistence.list_saved_records(apply)
 
-    def _render(self, listing) -> None:
+    def _render(self, listing: SavedRecordsListing) -> None:
         self._last_listing = listing
         self.records.clear()
         if listing.failed:
@@ -227,7 +228,7 @@ class MeasurementStorageDialog(QDialog):
             text += " · " + tr_plural("persistence.stats_unreadable", listing.unreadable)
         self.summary.setText(text)
 
-    def message(self, error=None):
+    def message(self, error: str | None = None) -> None:
         if not self._alive:
             return
         if error:
@@ -238,7 +239,7 @@ class MeasurementStorageDialog(QDialog):
     def retry(self):
         self.setEnabled(False)
 
-        def recovered(error):
+        def recovered(error: str | None) -> None:
             if not self._alive:
                 return
             if error:

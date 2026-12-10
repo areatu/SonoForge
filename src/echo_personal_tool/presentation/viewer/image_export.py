@@ -15,6 +15,7 @@ and every step calls back into the viewer, so ``patch.object(viewer,
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -69,7 +70,7 @@ def ask_include_measurements(parent: QWidget) -> bool | None:
 
 
 @contextmanager
-def _overlay_visibility(viewer: Any, include_measurements: bool):
+def _overlay_visibility(viewer: Any, include_measurements: bool) -> Iterator[None]:
     """Temporarily leave only the image item visible when export omits overlays."""
     if include_measurements:
         yield
