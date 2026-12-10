@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QStackedWidget,
@@ -164,6 +165,7 @@ from echo_personal_tool.presentation.orthanc_dialog.patient_history import (
     request_patient_history,
 )
 from echo_personal_tool.presentation.orthanc_dialog.studies_loaded import on_studies_loaded
+from echo_personal_tool.presentation.orthanc_dialog.study_comment_controller import StudyCommentController
 from echo_personal_tool.presentation.orthanc_preview_loader import OrthancPreviewLoader
 from echo_personal_tool.presentation.orthanc_study_delegate import (
     ROLE_CHECKED,
@@ -507,6 +509,8 @@ def _known_series_uids(series_cache: dict[str, list[SeriesInfo]], study_uid: str
 
 
 class OrthancStudyDialog(QDialog):
+    _comment_edit: QPlainTextEdit
+    _comment_save_btn: QPushButton
     """Browse studies with a master–detail layout and download the selection."""
 
     # Batch state lives in exactly one owner (application/download_batch.py).
@@ -690,6 +694,13 @@ class OrthancStudyDialog(QDialog):
         self.setMinimumSize(760, 480)
 
         self._build_ui()
+        self._study_comment_controller = StudyCommentController(
+            self,
+            self._comment_edit,
+            self._comment_save_btn,
+            self._set_status,
+        )
+        self.finished.connect(lambda _result: self._study_comment_controller.save())
         self._restore_ui_preferences()
         self._init_timer.start(0)
 
@@ -1356,7 +1367,9 @@ class OrthancStudyDialog(QDialog):
         study_uid = current.data(0, ROLE_UID)
         if not study_uid:
             return
+        self._study_comment_controller.save()
         self._current_study_uid = str(study_uid)
+        self._study_comment_controller.load(self._current_study_uid)
         self._show_study_details(self._current_study_uid)
         self._populate_series(self._current_study_uid)
 

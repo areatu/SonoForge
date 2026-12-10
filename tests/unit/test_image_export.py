@@ -18,7 +18,15 @@ from typing import Any
 import pytest
 from PySide6.QtCore import QRect
 from PySide6.QtGui import QAction, QColor, QPixmap
-from PySide6.QtWidgets import QApplication, QGraphicsView, QLabel, QMessageBox, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QGraphicsRectItem,
+    QGraphicsScene,
+    QGraphicsView,
+    QLabel,
+    QMessageBox,
+    QWidget,
+)
 
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.presentation.viewer import image_export as ie
@@ -122,6 +130,11 @@ class FakeViewer(QWidget):
 
     def composite_frame_export(self, capture: Any, geo: Any) -> None:
         self.composites.append((capture, geo))
+
+
+@pytest.fixture(autouse=True)
+def accept_measurement_export_option(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ie, "ask_include_measurements", lambda _parent: True)
 
 
 @pytest.fixture()
@@ -398,3 +411,34 @@ def test_composite_without_viewport_uses_view_rect(qapp: QApplication) -> None:
     capture.fill(QColor("white"))
     controller.composite_frame_export(capture, QRect(0, 0, 80, 60))
     assert not capture.isNull()
+
+
+def test_still_export_can_temporarily_hide_and_restore_measurement_layers(qapp: QApplication) -> None:
+    from echo_personal_tool.presentation.viewer.image_export import _overlay_visibility
+
+    owner = QWidget()
+    graphics = QGraphicsView(owner)
+    scene = QGraphicsScene(graphics)
+    graphics.setScene(scene)
+    image = QGraphicsRectItem(0, 0, 20, 20)
+    trace = QGraphicsRectItem(2, 2, 5, 5)
+    scene.addItem(image)
+    scene.addItem(trace)
+    label = QLabel("results", owner)
+    owner.show()
+    qapp.processEvents()
+    viewer = SimpleNamespace(
+        _graphics=graphics,
+        _image_item=image,
+        children=owner.children,
+    )
+    try:
+        with _overlay_visibility(viewer, False):
+            assert image.isVisible()
+            assert not trace.isVisible()
+            assert not label.isVisible()
+        assert image.isVisible()
+        assert trace.isVisible()
+        assert label.isVisible()
+    finally:
+        owner.deleteLater()

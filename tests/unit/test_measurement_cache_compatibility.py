@@ -40,7 +40,7 @@ def _download(cache, tmp_path, study_uid, *, payload=None):
 
 def _controller(make_app_services, enabled: bool):
     services = make_app_services(
-        preferences=UserPreferences(measurement_persistence_enabled=enabled),
+        preferences=UserPreferences(measurement_persistence_enabled=enabled, measurements_at_rest_encrypted=False),
     )
     return AppController(
         services,
@@ -164,7 +164,7 @@ def test_cache_and_measurement_delete_are_isolated(tmp_path, make_app_services, 
     cache = OrthancSessionCache(app_data / "cache" / "orthanc")
     _, path, studies = _download(cache, tmp_path, "1.2.3")
     services = make_app_services(
-        preferences=UserPreferences(measurement_persistence_enabled=True),
+        preferences=UserPreferences(measurement_persistence_enabled=True, measurements_at_rest_encrypted=False),
         paths=AppPaths.under(app_data),
     )
     controller = AppController(services, thread_pool=SimpleNamespace(start=lambda *args: None))

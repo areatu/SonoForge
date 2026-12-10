@@ -36,11 +36,17 @@ class MeasurementRepository:
         max_bytes: int = 1024**3,
         *,
         cipher: MeasurementsCipher | None = None,
+        require_encryption: bool = False,
     ):
         self.root = Path(root)
         self.max_bytes = max_bytes
         self._cipher = cipher
+        self._require_encryption = bool(require_encryption)
         self._lock_file: IO[bytes] | None = None
+
+    def set_cipher(self, cipher: MeasurementsCipher | None) -> None:
+        """Replace the active at-rest key after an explicit storage retry."""
+        self._cipher = cipher
 
     def _safe(self, path: Path) -> Path:
         # Never follow record/root links, including Windows junctions/reparse points.
@@ -127,6 +133,8 @@ class MeasurementRepository:
         signatures: list[dict[str, Any]] | None = None,
         addenda: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
+        if self._require_encryption and self._cipher is None:
+            raise MeasurementStorageError("key_unavailable")
         self.acquire()
         path = self._path(uid)
         previous = self.load(uid)  # corrupt/future records block writes, never auto-replaced

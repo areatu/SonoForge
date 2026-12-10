@@ -15,12 +15,14 @@ and every step calls back into the viewer, so ``patch.object(viewer,
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QPoint, QRect
 from PySide6.QtGui import QCursor, QPainter, QPixmap
-from PySide6.QtWidgets import QMenu, QMessageBox, QWidget
+from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QMenu, QMessageBox, QVBoxLayout, QWidget
 
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.presentation.icon_loader import load_action_icon
@@ -42,6 +44,55 @@ def _force_png_suffix(path: str) -> str:
     if suffix == ".png":
         return path
     return f"{path}.png"
+
+
+def ask_include_measurements(parent: QWidget) -> bool | None:
+    """Ask whether a still-image export should include visible measurement layers."""
+    from echo_personal_tool.presentation.styled_dialogs import localize_dialog_button_box
+
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(tr("viewer.save_frame_overlay_title"))
+    label = QLabel(tr("export_range.burn_in_hint"), dialog)
+    label.setWordWrap(True)
+    check = QCheckBox(tr("export_range.burn_in"), dialog)
+    check.setChecked(True)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, dialog)
+    localize_dialog_button_box(buttons)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(label)
+    layout.addWidget(check)
+    layout.addWidget(buttons)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return None
+    return check.isChecked()
+
+
+@contextmanager
+def _overlay_visibility(viewer: Any, include_measurements: bool) -> Iterator[None]:
+    """Temporarily leave only the image item visible when export omits overlays."""
+    if include_measurements:
+        yield
+        return
+    graphics = getattr(viewer, "_graphics", None)
+    scene = graphics.scene() if graphics is not None and callable(getattr(graphics, "scene", None)) else None
+    image_item = getattr(viewer, "_image_item", None)
+    items = list(scene.items()) if scene is not None else []
+    saved_items = [(item, item.isVisible()) for item in items if item is not image_item]
+    children = [child for child in viewer.children() if isinstance(child, QWidget) and child is not graphics]
+    saved_children = [(child, child.isVisible()) for child in children]
+    try:
+        for item, _visible in saved_items:
+            item.setVisible(False)
+        for child, _visible in saved_children:
+            child.hide()
+        yield
+    finally:
+        for item, visible in saved_items:
+            item.setVisible(visible)
+        for child, visible in saved_children:
+            child.setVisible(visible)
 
 
 class ExportController:
@@ -118,6 +169,9 @@ class ExportController:
         v = self._viewer
         if v._current_frame is None:
             return
+        include_measurements = ask_include_measurements(v)
+        if include_measurements is None:
+            return
         from echo_personal_tool.presentation.styled_dialogs import styled_save_file
 
         path, _ = styled_save_file(
@@ -129,18 +183,23 @@ class ExportController:
         if not path:
             return
         path = _force_png_suffix(path)
-        full = v.grab()
-        if full.isNull():
-            QMessageBox.warning(v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.grab"))
-            return
-        geo = v._graphics.geometry()
-        cropped = full.copy(geo.x(), geo.y(), geo.width(), geo.height())
-        if cropped.isNull():
-            QMessageBox.warning(v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path))
-            return
-        v.composite_frame_export(cropped, geo)
-        if not cropped.save(path):
-            QMessageBox.warning(v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path))
+        with _overlay_visibility(v, include_measurements):
+            full = v.grab()
+            if full.isNull():
+                QMessageBox.warning(v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.grab"))
+                return
+            geo = v._graphics.geometry()
+            cropped = full.copy(geo.x(), geo.y(), geo.width(), geo.height())
+            if cropped.isNull():
+                QMessageBox.warning(
+                    v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path)
+                )
+                return
+            v.composite_frame_export(cropped, geo)
+            if not cropped.save(path):
+                QMessageBox.warning(
+                    v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path)
+                )
 
     def composite_frame_export(self, capture: QPixmap, geo: QRect) -> None:
         """Paint the pyqtgraph scene and the Qt overlay labels into *capture*.

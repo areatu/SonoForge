@@ -42,6 +42,7 @@ class ImtEditor(QWidget):
     use_dicom: QPushButton
     edit_boundaries: QCheckBox
     accept_button: QPushButton
+    propose_button: QPushButton
     details: QScrollArea
     viewport: QWidget
     angle: QDoubleSpinBox
@@ -108,6 +109,7 @@ class ImtEditor(QWidget):
         self.selection_frame = None
         self.selection_armed = False
         self.drag_origin = None
+        self.propose_button.setEnabled(False)
 
     def reposition(self) -> None:
         """Anchor inside the viewer, not over the selected far-wall segment."""
@@ -217,7 +219,9 @@ class ImtEditor(QWidget):
         y1 = max(0, min(height, ceil(max(first.y(), last.y()))))
         if self.wall_roi is None:
             self.wall_roi = pg.RectROI((x0, y0), (x1 - x0, y1 - y0), pen=pg.mkPen("c", width=2))
-            self.wall_roi.addRotateHandle((0.5, 0), (0.5, 0.5))
+            # Keep the rotation pivot anchored to the upper-left corner; the
+            # draggable circular handle sits at the opposite top corner.
+            self.wall_roi.addRotateHandle((1, 0), (0, 0))
             self.wall_roi.setToolTip(tr("imt.rotate_hint"))
             self.angle.setEnabled(True)
             self.wall_roi.setZValue(90)
@@ -247,6 +251,7 @@ class ImtEditor(QWidget):
             f"{floor(min(p.x() for p in corners))},{floor(min(p.y() for p in corners))},"
             f"{ceil(max(p.x() for p in corners))},{ceil(max(p.y() for p in corners))}"
         )
+        self.propose_button.setEnabled(True)
         if not self.wall_roi.property("imt_connected"):
             self.wall_roi.sigRegionChangeStarted.connect(self.rectangle_edit_started)
             self.wall_roi.sigRegionChangeFinished.connect(self.rectangle_changed)
@@ -258,7 +263,7 @@ class ImtEditor(QWidget):
         if self.wall_roi is None:
             return
         self.rectangle_edit_started()
-        self.wall_roi.setAngle(angle, center=(0.5, 0.5))
+        self.wall_roi.setAngle(angle, center=(0, 0))
 
     def rectangle_edit_started(self) -> None:
         self.selection_source = None

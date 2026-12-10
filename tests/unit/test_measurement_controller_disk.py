@@ -14,6 +14,11 @@ from tests.fixtures.generate_synthetic_dicom import write_synthetic_dicom
 pytestmark = pytest.mark.gui
 
 
+def _preferences(*, enabled: bool) -> UserPreferences:
+    """Keep these storage lifecycle tests independent of the host keyring."""
+    return UserPreferences(measurement_persistence_enabled=enabled, measurements_at_rest_encrypted=False)
+
+
 def test_controller_reopen_restores_metrics_and_calipers(tmp_path, make_app_services, qapp):
     root = tmp_path / "sources"
     root.mkdir()
@@ -22,7 +27,7 @@ def test_controller_reopen_restores_metrics_and_calipers(tmp_path, make_app_serv
     instance = studies[0].series[0].instances[0]
     pool = SimpleNamespace(start=lambda *args: None)
     first = AppController(
-        make_app_services(preferences=UserPreferences(measurement_persistence_enabled=True)),
+        make_app_services(preferences=_preferences(enabled=True)),
         thread_pool=pool,
     )
     first.load_pre_scanned_studies(studies)
@@ -32,7 +37,7 @@ def test_controller_reopen_restores_metrics_and_calipers(tmp_path, make_app_serv
     first.on_linear_measurements_changed([LinearMeasurement("LVEDD", 20.0, 10.0)])
     assert first.measurement_persistence.close()
     second = AppController(
-        make_app_services(preferences=UserPreferences(measurement_persistence_enabled=True)),
+        make_app_services(preferences=_preferences(enabled=True)),
         thread_pool=pool,
     )
     second.load_pre_scanned_studies(studies)
@@ -115,7 +120,7 @@ def test_runtime_enable_adopts_open_study_and_resolves_conflict(tmp_path, make_a
     instance = studies[0].series[0].instances[0]
     pool = SimpleNamespace(start=lambda *args: None)
     first = AppController(
-        make_app_services(preferences=UserPreferences(measurement_persistence_enabled=True)),
+        make_app_services(preferences=_preferences(enabled=True)),
         thread_pool=pool,
     )
     first.load_pre_scanned_studies(studies)
@@ -127,7 +132,7 @@ def test_runtime_enable_adopts_open_study_and_resolves_conflict(tmp_path, make_a
 
     # New session with autosave off: open the same study, measure, enable at runtime.
     second = AppController(
-        make_app_services(preferences=UserPreferences(measurement_persistence_enabled=False)),
+        make_app_services(preferences=_preferences(enabled=False)),
         thread_pool=pool,
     )
     conflicts: list = []
@@ -158,7 +163,7 @@ def test_runtime_enable_load_saved_restores_record(tmp_path, make_app_services, 
     instance = studies[0].series[0].instances[0]
     pool = SimpleNamespace(start=lambda *args: None)
     first = AppController(
-        make_app_services(preferences=UserPreferences(measurement_persistence_enabled=True)),
+        make_app_services(preferences=_preferences(enabled=True)),
         thread_pool=pool,
     )
     first.load_pre_scanned_studies(studies)
@@ -169,7 +174,7 @@ def test_runtime_enable_load_saved_restores_record(tmp_path, make_app_services, 
     assert first.measurement_persistence.close()
 
     second = AppController(
-        make_app_services(preferences=UserPreferences(measurement_persistence_enabled=False)),
+        make_app_services(preferences=_preferences(enabled=False)),
         thread_pool=pool,
     )
     second.load_pre_scanned_studies(studies)
@@ -191,7 +196,7 @@ def test_runtime_disable_settles_pending_edits(tmp_path, make_app_services, qapp
     studies = LocalMediaDirectoryScanner().scan(root)
     instance = studies[0].series[0].instances[0]
     controller = AppController(
-        make_app_services(preferences=UserPreferences(measurement_persistence_enabled=True)),
+        make_app_services(preferences=_preferences(enabled=True)),
         thread_pool=SimpleNamespace(start=lambda *args: None),
     )
     controller.load_pre_scanned_studies(studies)
