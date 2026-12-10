@@ -281,8 +281,64 @@ def test_russian_is_the_fallback_language_of_the_module() -> None:
 
 
 def test_how_to_is_empty_when_reference_data_has_no_instructions() -> None:
-    model = build_reference_card("lvedd", value=48.0, unit="мм", sex="F", language="ru")
+    # Non-echo vascular entries have no how_to yet; echo entries carry #277 texts.
+    model = build_reference_card("cca_imt", value=0.7, unit="мм", sex="F", language="ru")
     assert model.how_to == ()
+
+
+@pytest.mark.parametrize("language", ["ru", "en"])
+def test_echo_handbook_parameters_carry_bilingual_how_to_and_pass_schema(language: str) -> None:
+    import json
+
+    import jsonschema
+    import yaml
+
+    from echo_personal_tool.domain.services.reference_data_store import ReferenceDataStore
+
+    echo_slugs = {
+        "left_ventricle",
+        "left_atrium",
+        "right_ventricle",
+        "right_atrium",
+        "mitral_valve",
+        "aortic_valve",
+        "tricuspid_valve",
+        "pulmonary_valve",
+        "aorta",
+        "prosthetic_valves",
+        "other",
+    }
+    store = ReferenceDataStore(language=language).load()
+    schema = json.loads((store._yaml_path.parent / "references_schema.json").read_text(encoding="utf-8"))
+    param_schema = {"$ref": "#/$defs/ParameterRef", "$defs": schema["$defs"]}
+    raw = yaml.safe_load(store._yaml_path.read_text(encoding="utf-8"))
+
+    seen_ids: set[str] = set()
+    for topic in raw["topics"]:
+        if topic["slug"] not in echo_slugs:
+            continue
+        for pathology in topic.get("pathologies", []):
+            for param in pathology.get("parameters") or []:
+                jsonschema.validate(param, param_schema)
+                how_to = param.get("how_to") or {}
+                assert how_to.get("ru") and how_to.get("en"), param["id"]
+                assert len(how_to["ru"]) == len(how_to["en"]), param["id"]
+                assert param.get("source"), param["id"]
+                seen_ids.add(param["id"])
+
+    assert len(seen_ids) == 124
+    assert {"lvedd", "fac", "fac_rv", "asc_aorta", "heart_rate"} <= seen_ids
+
+    lvedd = build_reference_card("lvedd", value=48.0, unit="мм", sex="F", language=language)
+    assert len(lvedd.how_to) == 2
+    assert "PLAX" in lvedd.how_to[0]
+
+    fac_alias = build_reference_card("fac", value=40.0, unit="%", sex="F", language=language)
+    assert "fac_rv" in fac_alias.full_name
+    assert "fac_rv" in fac_alias.how_to[0]
+
+    asc = build_reference_card("asc_aorta", value=32.0, unit="мм", sex="F", language=language)
+    assert "SoV" in asc.full_name
 
 
 def test_how_to_flows_from_reference_data_to_card_model(tmp_path, monkeypatch) -> None:

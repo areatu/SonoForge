@@ -16,6 +16,19 @@ topics:
       norm_female: {low: 36, high: 51}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      how_to:
+        ru:
+        - 'PLAX, zoom: линейный размер ЛЖ в конце диастоли (перед QRS) на уровне кончиков
+          створок МК, перпендикулярно длинной оси ЛЖ; только компактный миокард, без трабекул
+          и папиллярных мышц.'
+        - ASE — 2D-guided M-mode или прямой 2D; BSE — прямой 2D PLAX (M-mode/Teichholz не
+          рекомендуются).
+        en:
+        - 'PLAX zoom: LV linear dimension at end-diastole (before QRS) at mitral leaflet
+          tips, perpendicular to the LV long axis; compacted myocardium only, excluding
+          trabeculae and papillary muscles.'
+        - ASE — 2D-guided M-mode or direct 2D; BSE — direct 2D PLAX preferred (M-mode/Teichholz
+          discouraged).
       gradations:
       - name: Normal
         range_male: {low: 42, high: 59}
@@ -37,6 +50,19 @@ topics:
       norm_female: {low: 20, high: 35}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      how_to:
+        ru:
+        - 'PLAX, zoom: линейный размер ЛЖ в конце систолы (минимальная полость, перед открытием
+          МК) на уровне кончиков створок МК, перпендикулярно длинной оси ЛЖ; только компактный
+          миокард.'
+        - ASE — 2D-guided M-mode или прямой 2D; BSE — прямой 2D PLAX (M-mode/Teichholz не
+          рекомендуются).
+        en:
+        - 'PLAX zoom: LV linear dimension at end-systole (smallest cavity, before mitral
+          opening) at mitral leaflet tips, perpendicular to the LV long axis; compacted
+          myocardium only.'
+        - ASE — 2D-guided M-mode or direct 2D; BSE — direct 2D PLAX preferred (M-mode/Teichholz
+          discouraged).
       gradations:
       - name: Normal
         range_male: {low: 25, high: 40}
@@ -58,6 +84,13 @@ topics:
       norm_female: {low: 46, high: 106}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults (biplane Simpson)
+      how_to:
+        ru:
+        - 'А4С+А2С, биплайн Simpson (MOD): эндокардиальная граница в конце диастоли (перед
+          QRS), без форшортинга; усреднение за 3–5 циклов (при ФП — больше).'
+        en:
+        - 'A4C+A2C biplane Simpson (MOD): endocardial border at end-diastole (before QRS),
+          avoiding foreshortening; average 3–5 beats (more in AF).'
       gradations:
       - name: Normal
         range_male: {low: 62, high: 150}
@@ -70,6 +103,13 @@ topics:
       norm_female: {low: 29, high: 61}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults (biplane Simpson)
+      how_to:
+        ru:
+        - Как у LVEDV (А4С+А2С, биплайн Simpson, конец диастоли, без форшортинга); индекс
+          = объём / площадь тела (BSA).
+        en:
+        - As for LVEDV (A4C+A2C biplane Simpson, end-diastole, no foreshortening); indexed
+          value = volume / body surface area (BSA).
       gradations:
       - name: Normal
         range_male: {low: 34, high: 74}
@@ -91,6 +131,13 @@ topics:
       norm_female: {low: 14, high: 42}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults (biplane Simpson)
+      how_to:
+        ru:
+        - 'А4С+А2С, биплайн Simpson (MOD): эндокардиальная граница в конце систолы (минимальный
+          объём), без форшортинга; усреднение за 3–5 циклов (при ФП — больше).'
+        en:
+        - 'A4C+A2C biplane Simpson (MOD): endocardial border at end-systole (smallest volume),
+          avoiding foreshortening; average 3–5 beats (more in AF).'
       gradations:
       - name: Normal
         range_male: {low: 21, high: 61}
@@ -103,6 +150,13 @@ topics:
       norm_female: {low: 8, high: 24}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults (biplane Simpson)
+      how_to:
+        ru:
+        - Как у LVESV (А4С+А2С, биплайн Simpson, конец систолы, без форшортинга); индекс
+          = объём / площадь тела (BSA).
+        en:
+        - As for LVESV (A4C+A2C biplane Simpson, end-systole, no foreshortening); indexed
+          value = volume / body surface area (BSA).
       gradations:
       - name: Normal
         range_male: {low: 11, high: 31}
@@ -124,6 +178,13 @@ topics:
       norm_female: {low: 6, high: 10}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      how_to:
+        ru:
+        - 'PLAX, zoom, конец диастоли: толщина задней стенки ЛЖ перпендикулярно стенке на
+          уровне кончиков МК; только компактный миокард, без трабекул.'
+        en:
+        - 'PLAX zoom, end-diastole: LV posterior wall thickness perpendicular to the wall
+          at mitral leaflet tips; compacted myocardium only, excluding trabeculae.'
       gradations:
       - name: Normal
         range_male: {low: 6, high: 11}
@@ -145,6 +206,14 @@ topics:
       norm_female: {low: 6, high: 10}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      how_to:
+        ru:
+        - 'PLAX, zoom, конец диастоли: толщина МЖП перпендикулярно стенке на уровне кончиков
+          МК; только компактный миокард, без трабекул и папиллярных мышц.'
+        en:
+        - 'PLAX zoom, end-diastole: interventricular septal thickness perpendicular to the
+          wall at mitral leaflet tips; compacted myocardium only, excluding trabeculae and
+          papillary muscles.'
       gradations:
       - name: Normal
         range_male: {low: 6, high: 11}
@@ -167,11 +236,18 @@ topics:
     - id: lvm
       name: LVM
       unit: g
-      method: Linear method (M-mode), ASE cube formula
       norm_male: {low: 88, high: 224}
       norm_female: {low: 67, high: 162}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      method: Linear method (M-mode), ASE cube formula
+      how_to:
+        ru:
+        - 'По линейным размерам конца диастоли (LVEDD, IVSd, LVPWd): масса = 0.8×1.04×[(LVEDD+IVSd+LVPWd)³
+          − LVEDD³] + 0.6 (куб, ASE).'
+        en:
+        - 'From end-diastolic linear dimensions (LVEDD, IVSd, LVPWd): mass = 0.8×1.04×[(LVEDD+IVSd+LVPWd)³
+          − LVEDD³] + 0.6 (ASE cube formula).'
       gradations:
       - name: Normal
         range_male: {low: 88, high: 224}
@@ -192,6 +268,13 @@ topics:
       norm_female: {low: 43, high: 95}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      how_to:
+        ru:
+        - Как у LVM (куб по LVEDD/IVSd/LVPWd конца диастоли); индекс = масса / площадь тела
+          (BSA).
+        en:
+        - As for LVM (cube formula from end-diastolic LVEDD/IVSd/LVPWd); indexed value =
+          mass / body surface area (BSA).
       gradations:
       - name: Normal
         range_male: {low: 49, high: 115}
@@ -207,10 +290,18 @@ topics:
         range_female: {low: 122}
     - id: rwt_hyp
       name: RWT
+      unit: ''
       norm_male: {low: 0.32, high: 0.42}
       norm_female: {low: 0.32, high: 0.42}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      how_to:
+        ru:
+        - 'Безразмерное: RWT = 2×LVPWd / LVEDD (конец диастоли, PLAX zoom на уровне кончиков
+          МК).'
+        en:
+        - 'Dimensionless: RWT = 2×LVPWd / LVEDD (end-diastole, PLAX zoom at mitral leaflet
+          tips).'
       gradations:
       - name: Normal
         range_male: {low: 0.32, high: 0.42}
@@ -222,6 +313,11 @@ topics:
       norm_female: {low: 6, high: 10}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      how_to:
+        ru:
+        - Как у LVPWd (PLAX zoom, конец диастоли, компактный миокард); см. также lvpwd.
+        en:
+        - As for LVPWd (PLAX zoom, end-diastole, compacted myocardium); see also lvpwd.
       gradations:
       - name: Normal
         range_male: {low: 6, high: 11}
@@ -233,6 +329,11 @@ topics:
       norm_female: {low: 6, high: 10}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      how_to:
+        ru:
+        - Как у IVSd (PLAX zoom, конец диастоли, компактный миокард); см. также ivsd.
+        en:
+        - As for IVSd (PLAX zoom, end-diastole, compacted myocardium); see also ivsd.
       gradations:
       - name: Normal
         range_male: {low: 6, high: 11}
@@ -247,6 +348,13 @@ topics:
       norm_female: {low: 54, high: 74}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      how_to:
+        ru:
+        - 'А4С+А2С, биплайн Simpson: ФВ = (КДО − КСО)/КДО×100%, без форшортинга; усреднение
+          за 3–5 циклов (при ФП — больше).'
+        en:
+        - 'A4C+A2C biplane Simpson: EF = (EDV − ESV)/EDV×100%, avoiding foreshortening;
+          average 3–5 beats (more in AF).'
       gradations:
       - name: Normal
         range_male: {low: 52, high: 72}
@@ -265,8 +373,15 @@ topics:
       unit: '%'
       norm_male: {low: -22, high: -18}
       norm_female: {low: -22, high: -18}
-      source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
-        by Echocardiography in Adults
+      source: 2025, ASE, Clinical Applications of Strain (Thomas et al.); 2018, EACVI/ASE,
+        Strain Standardization
+      how_to:
+        ru:
+        - Спекл-трекинг в А4С/А2С/А3С, энд-систолический пик (у AVC), усреднение по сегментам;
+          знак минус сохраняется, без форшортинга.
+        en:
+        - Speckle-tracking in A4C/A2C/A3C, end-systolic peak (at AVC), averaged across segments;
+          negative sign retained, avoiding foreshortening.
       gradations:
       - name: Normal
         range_male: {low: -22, high: -18}
@@ -287,6 +402,13 @@ topics:
       norm_female: {low: 54, high: 74}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      how_to:
+        ru:
+        - '3D full-volume: эндокардиальная граница в 3D, КДО/КСО без геометрических допущений;
+          ФВ = (КДО − КСО)/КДО×100%.'
+        en:
+        - '3D full-volume: 3D endocardial border, EDV/ESV without geometric assumptions;
+          EF = (EDV − ESV)/EDV×100%.'
       gradations:
       - name: Normal
         range_male: {low: 52, high: 72}
@@ -305,8 +427,16 @@ topics:
       unit: mmHg/s
       norm_male: {low: 1200}
       norm_female: {low: 1200}
-      source: "1989, Bargiggia et al., Circulation 80:1287–1292 (CW Doppler dP/dt); threshold >1200 mmHg/s as used in clinical echo calculators"
+      source: '1989, Bargiggia et al., Circulation 80:1287–1292 (CW Doppler dP/dt); ASE/BSE:
+        only with MR (CW), not routine for contractility'
       note: "Time for the MR jet to rise from 1 to 3 m/s (32 mmHg). Not valid with acute severe MR or an eccentric, incompletely recorded jet."
+      how_to:
+        ru:
+        - 'CW струи МР: сегмент 1–3 м/с, dP/dt = 4×(v2² − v1²)/Δt; только при МР, не рутинный
+          индекс сократимости.'
+        en:
+        - 'CW MR jet: 1–3 m/s segment, dP/dt = 4×(v2² − v1²)/Δt; only with MR, not a routine
+          contractility index.'
       gradations:
       - name: Normal
         range_male: {low: 1200}
@@ -316,8 +446,19 @@ topics:
       unit: mL/m²
       norm_male: {low: 35}
       norm_female: {low: 35}
-      source: 2025, ASE, Recommendations for the Evaluation of Left Ventricular Diastolic
-        Function by Echocardiography
+      source: 2015, ASE/EACVI, Chamber Quantification (LVOT SV); 2025, ASE, Diastolic Function
+        (SVi)
+      how_to:
+        ru:
+        - 'PW в ВТЛЖ (под АК): УО = площадь ВТЛЖ × VTI систолической огибающей; SVi = УО
+          / BSA.'
+        - 'Диаметр ВТЛЖ: ASE — на уровне кольца или 3–10 мм субвальвулярно (совпадая с PW-окном);
+          BSE — на вставке створок / hinge points (zoomed PLAX, середина систолы, I–I).'
+        en:
+        - 'PW in the LVOT (below the AV): SV = LVOT area × systolic envelope VTI; SVi =
+          SV / BSA.'
+        - 'LVOT diameter: ASE — at the annulus or 3–10 mm subvalvular (matching the PW window);
+          BSE — at cusp insertion / hinge points (zoomed PLAX, mid-systole, I–I).'
       gradations:
       - name: Normal
         range_male: {low: 35}
@@ -332,12 +473,21 @@ topics:
         range_male: {high: 24}
         range_female: {high: 24}
     - id: fac
-      name: FAC
+      name: RV fractional area change (FAC, alias)
+      full_name: Right ventricular fractional area change (FAC) — alias of fac_rv; not LV
+        fractional shortening (FS)
       unit: '%'
       norm_male: {low: 35}
       norm_female: {low: 35}
-      source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
-        Heart in Adults and Special Considerations in Pulmonary Hypertension
+      source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right Heart
+        in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'Алиас fac_rv (ПЖ, не ЛЖ): RV-focused А4С, площади ПЖ в конце диастоли/систолы;
+          FAC = (EDA − ESA)/EDA×100%; см. fac_rv.'
+        en:
+        - 'Alias of fac_rv (RV, not LV): RV-focused A4C, RV areas at end-diastole/end-systole;
+          FAC = (EDA − ESA)/EDA×100%; see fac_rv.'
       gradations:
       - name: Normal
         range_male: {low: 35}
@@ -361,10 +511,18 @@ topics:
     parameters:
     - id: e_e_prime_avg
       name: Mean E/e'
+      unit: ''
       norm_male: {high: 10.0}
       norm_female: {high: 10.0}
       source: 2025, ASE, Recommendations for the Evaluation of Left Ventricular Diastolic
         Function by Echocardiography
+      how_to:
+        ru:
+        - E — митральный PW на кончиках створок (SV 1–3 мм), e′ — TDI 5–10 мм SV (септальный+латеральный)/2;
+          E/e′ = E / среднее e′.
+        en:
+        - E — mitral PW at leaflet tips (1–3 mm sample), e′ — TDI 5–10 mm sample (septal+lateral)/2;
+          E/e′ = E / mean e′.
       gradations:
       - name: Normal
         range_male: {high: 10.0}
@@ -376,6 +534,13 @@ topics:
       norm_female: {low: 7.0}
       source: 2025, ASE, Recommendations for the Evaluation of Left Ventricular Diastolic
         Function by Echocardiography
+      how_to:
+        ru:
+        - TDI PW у септального кольца МК (SV 5–10 мм), раннедиастолический пик e′, угол
+          <20°; усреднение за 3–5 циклов.
+        en:
+        - TDI PW at the septal mitral annulus (5–10 mm sample), early-diastolic e′ peak,
+          angle <20°; average 3–5 beats.
       gradations:
       - name: Normal
         range_male: {low: 7.0}
@@ -387,6 +552,13 @@ topics:
       norm_female: {low: 10.0}
       source: 2025, ASE, Recommendations for the Evaluation of Left Ventricular Diastolic
         Function by Echocardiography
+      how_to:
+        ru:
+        - TDI PW у латерального кольца МК (SV 5–10 мм), раннедиастолический пик e′, угол
+          <20°; усреднение за 3–5 циклов.
+        en:
+        - TDI PW at the lateral mitral annulus (5–10 mm sample), early-diastolic e′ peak,
+          angle <20°; average 3–5 beats.
       gradations:
       - name: Normal
         range_male: {low: 10.0}
@@ -398,6 +570,17 @@ topics:
       norm_female: {high: 34.0}
       source: 2025, ASE, Recommendations for the Evaluation of Left Ventricular Diastolic
         Function by Echocardiography
+      how_to:
+        ru:
+        - А4С+А2С без форшортинга (длины в пределах 5 мм), конец систолы (максимальный объём);
+          LAVi = объём / BSA.
+        - ASE — биплайн Simpson (MOD) или area-length; BSE — только биплайн Simpson MOD
+          (area-length завышает на 10–15%).
+        en:
+        - A4C+A2C without foreshortening (lengths within 5 mm), end-systole (maximal volume);
+          LAVi = volume / BSA.
+        - ASE — biplane Simpson (MOD) or area-length; BSE — biplane Simpson MOD only (area-length
+          overestimates by 10–15%).
       gradations:
       - name: Normal
         range_male: {high: 34.0}
@@ -409,6 +592,13 @@ topics:
       norm_female: {high: 2.8}
       source: 2025, ASE, Recommendations for the Evaluation of Left Ventricular Diastolic
         Function by Echocardiography
+      how_to:
+        ru:
+        - CW струи ТР в RV-focused А4С (при необходимости — несколько окон), выравнивание
+          струи, пиковая скорость; усреднение за 3–5 циклов; см. также tr_vmax_ph.
+        en:
+        - CW TR jet in RV-focused A4C (additional windows if needed), jet alignment, peak
+          velocity; average 3–5 beats; see also tr_vmax_ph.
       gradations:
       - name: Normal
         range_male: {high: 2.8}
@@ -420,6 +610,13 @@ topics:
       norm_female: {high: 70.0}
       source: 2025, ASE, Recommendations for the Evaluation of Left Ventricular Diastolic
         Function by Echocardiography
+      how_to:
+        ru:
+        - 'PW в А4С: от конца систолического потока в ВТЛЖ до начала митрального E.'
+        - ASE — в алгоритме диастолики 2025; BSE — не рутинно.
+        en:
+        - 'PW in A4C: from the end of LVOT systolic flow to the onset of mitral E.'
+        - ASE — in the 2025 diastolic algorithm; BSE — not routine.
       gradations:
       - name: Normal
         range_male: {low: 70.0}
@@ -431,6 +628,12 @@ topics:
       norm_female: {low: 40.0}
       source: 2025, ASE, Recommendations for the Evaluation of Left Ventricular Diastolic
         Function by Echocardiography
+      how_to:
+        ru:
+        - 'RUPV PW в 1–2 см от устья вены: волны S и D; SFF = длительность S / общая длительность
+          потока.'
+        en:
+        - 'RUPV PW 1–2 cm into the vein: S and D waves; SFF = S duration / total flow duration.'
       gradations:
       - name: Normal
         range_male: {low: 40.0}
@@ -442,6 +645,13 @@ topics:
       norm_female: {high: 30.0}
       source: 2025, ASE, Recommendations for the Evaluation of Left Ventricular Diastolic
         Function by Echocardiography
+      how_to:
+        ru:
+        - Ar — RUPV PW (реверс после A), A — митральный PW (ASE) или аннулярный PW (BSE);
+          Ar−A = длительность Ar − длительность A.
+        en:
+        - Ar — RUPV PW (reversal after A), A — mitral PW (ASE) or annular PW (BSE); Ar−A
+          = Ar duration − A duration.
       gradations:
       - name: Normal
         range_male: {high: 30.0}
@@ -453,16 +663,31 @@ topics:
       norm_female: {high: 35.0}
       source: 2025, ASE, Recommendations for the Evaluation of Left Ventricular Diastolic
         Function by Echocardiography
+      how_to:
+        ru:
+        - 'RUPV PW в 1–2 см от устья: пиковая скорость волны Ar (реверс после A).'
+        en:
+        - 'RUPV PW 1–2 cm into the vein: peak Ar wave velocity (reversal after A).'
       gradations:
       - name: Normal
         range_male: {high: 35.0}
         range_female: {high: 35.0}
     - id: evp_ratio
       name: E/Vp ratio
+      unit: ''
       norm_male: {high: 2.5}
       norm_female: {high: 2.5}
       source: 2025, ASE, Recommendations for the Evaluation of Left Ventricular Diastolic
         Function by Echocardiography
+      how_to:
+        ru:
+        - E — митральный PW, Vp — цветной M-mode в А4С (от кончиков МК к верхушке, сдвиг
+          ≥50 см/с); E/Vp = E / Vp.
+        - ASE — описан в алгоритме 2025; BSE — не рутинно.
+        en:
+        - E — mitral PW, Vp — color M-mode in A4C (from mitral tips to apex, shift ≥50 cm/s);
+          E/Vp = E / Vp.
+        - ASE — described in the 2025 algorithm; BSE — not routine.
       gradations:
       - name: Normal
         range_male: {high: 2.5}
@@ -472,7 +697,14 @@ topics:
       unit: '%'
       norm_male: {low: 18.0}
       norm_female: {low: 18.0}
-      source: '2023, ASE, Left Atrial Strain: A Clinical Review'
+      source: 2025, ASE, Diastolic Function (LARS); 2025, ASE, Strain; 2024, BSE, Diastolic
+        Function
+      how_to:
+        ru:
+        - Резервуарный стрейн ЛП (LASr) в А4С/А2С, ноль — R–R (ASE) или QRS; см. также la_strain_reservoir.
+        en:
+        - LA reservoir strain (LASr) in A4C/A2C, zero-reference R–R (ASE) or QRS; see also
+          la_strain_reservoir.
       gradations:
       - name: Normal
         range_male: {low: 18.0}
@@ -496,7 +728,19 @@ topics:
       unit: mL
       norm_male: {low: 24, high: 77}
       norm_female: {low: 20, high: 67}
-      source: 2014, EACVI/NORRE, Normal Values for Echocardiography (Kou et al.)
+      source: '2015, ASE/EACVI, Chamber Quantification; 2020, BSE, Minimum Dataset (reference
+        intervals: 2014, EACVI/NORRE, Kou et al.)'
+      how_to:
+        ru:
+        - А4С+А2С без форшортинга (длины в пределах 5 мм), конец систолы (максимальный объём),
+          эндокардиальная граница.
+        - ASE — биплайн Simpson (MOD) или area-length; BSE — только биплайн Simpson MOD
+          (area-length завышает на 10–15%).
+        en:
+        - A4C+A2C without foreshortening (lengths within 5 mm), end-systole (maximal volume),
+          endocardial border.
+        - ASE — biplane Simpson (MOD) or area-length; BSE — biplane Simpson MOD only (area-length
+          overestimates by 10–15%).
       gradations:
       - name: Normal
         range_male: {low: 24, high: 77}
@@ -508,6 +752,15 @@ topics:
       norm_female: {high: 34}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults
+      how_to:
+        ru:
+        - Как у LAV (А4С+А2С, конец систолы, без форшортинга); LAVi = объём / BSA; см. также
+          la_vol_index.
+        - ASE — Simpson или area-length; BSE — только Simpson MOD.
+        en:
+        - As for LAV (A4C+A2C, end-systole, no foreshortening); LAVi = volume / BSA; see
+          also la_vol_index.
+        - ASE — Simpson or area-length; BSE — Simpson MOD only.
       gradations:
       - name: Normal
         range_male: {high: 34}
@@ -528,6 +781,11 @@ topics:
       norm_female: {high: 20}
       source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
         by Echocardiography in Adults (LA area in the apical 4-chamber view)
+      how_to:
+        ru:
+        - А4С, планиметрия ЛП в конце систолы (максимальная площадь); вспомогательно к объёму.
+        en:
+        - A4C LA planimetry at end-systole (maximal area); adjunct to volume.
       gradations:
       - name: Normal
         range_male: {high: 20}
@@ -546,14 +804,29 @@ topics:
       unit: mm
       norm_male: {low: 27, high: 41}
       norm_female: {low: 27, high: 41}
-      source: 2014, EACVI/NORRE, Normal Values for Echocardiography (Kou et al.)
+      source: '2015, ASE/EACVI, Chamber Quantification; 2020, BSE, Minimum Dataset (reference
+        intervals: 2014, EACVI/NORRE, Kou et al.)'
+      how_to:
+        ru:
+        - 'PLAX, I–I, конец систолы: передне-задний размер ЛП.'
+        - ASE — допустим как вспомогательный; BSE — не рекомендуется рутинно (плохая воспроизводимость).
+        en:
+        - 'PLAX, I–I, end-systole: LA anteroposterior dimension.'
+        - ASE — acceptable as an adjunct; BSE — not recommended routinely (poor reproducibility).
     - id: la_strain_reservoir
       name: LA Strain — Reservoir (LASr)
       unit: '%'
       norm_male: {low: 26.1}
       norm_female: {low: 26.1}
-      source: 2018, EACVI/ASE, Standardization of Left Atrial Strain (Sugimoto et
-        al.)
+      source: 2018, EACVI/ASE, LA Strain (Sugimoto et al.); 2025, ASE, Strain; 2024, BSE,
+        Diastolic Function
+      how_to:
+        ru:
+        - Спекл-трекинг ЛП в А4С/А2С (zoom при возможности), резервуарная фаза; ноль — R–R
+          (ASE) или QRS.
+        en:
+        - LA speckle-tracking in A4C/A2C (zoomed if possible), reservoir phase; zero-reference
+          R–R (ASE) or QRS.
       gradations:
       - name: Normal
         range_male: {low: 26.1}
@@ -563,8 +836,15 @@ topics:
       unit: '%'
       norm_male: {low: 12.0}
       norm_female: {low: 12.0}
-      source: 2018, EACVI/ASE, Standardization of Left Atrial Strain (Sugimoto et
-        al.)
+      source: 2018, EACVI/ASE, LA Strain (Sugimoto et al.); 2025, ASE, Strain; 2024, BSE,
+        Diastolic Function
+      how_to:
+        ru:
+        - Спекл-трекинг ЛП в А4С/А2С (zoom при возможности), конduit-фаза (пассивное наполнение);
+          ноль — R–R (ASE) или QRS.
+        en:
+        - LA speckle-tracking in A4C/A2C (zoomed if possible), conduit phase (passive filling);
+          zero-reference R–R (ASE) or QRS.
       gradations:
       - name: Normal
         range_male: {low: 12.0}
@@ -574,8 +854,15 @@ topics:
       unit: '%'
       norm_male: {low: 7.7}
       norm_female: {low: 7.7}
-      source: 2018, EACVI/ASE, Standardization of Left Atrial Strain (Sugimoto et
-        al.)
+      source: 2018, EACVI/ASE, LA Strain (Sugimoto et al.); 2025, ASE, Strain; 2024, BSE,
+        Diastolic Function
+      how_to:
+        ru:
+        - Спекл-трекинг ЛП в А4С/А2С (zoom при возможности), контрактильная фаза (сокращение
+          ЛП); ноль — R–R (ASE) или QRS.
+        en:
+        - LA speckle-tracking in A4C/A2C (zoomed if possible), contractile phase (atrial
+          contraction); zero-reference R–R (ASE) or QRS.
       gradations:
       - name: Normal
         range_male: {low: 7.7}
@@ -595,6 +882,13 @@ topics:
       norm_female: {high: 38}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'RV-focused А4С, конец диастоли: базальный диаметр ПЖ (от латеральной стенки до
+          септальной, на уровне трикуспидального кольца).'
+        en:
+        - 'RV-focused A4C, end-diastole: RV basal diameter (lateral wall to septum at tricuspid
+          annular level).'
       gradations:
       - name: Normal
         range_male: {high: 41}
@@ -609,6 +903,12 @@ topics:
       norm_female: {high: 33}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'RV-focused А4С, конец диастоли: средний диаметр ПЖ (на уровне кончиков трикуспидальных
+          створок).'
+        en:
+        - 'RV-focused A4C, end-diastole: RV mid diameter (at tricuspid leaflet tips level).'
       gradations:
       - name: Normal
         range_male: {high: 35}
@@ -623,6 +923,13 @@ topics:
       norm_female: {high: 68}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'RV-focused А4С, конец диастоли: продольная длина ПЖ (от трикуспидального кольца
+          до верхушки ПЖ).'
+        en:
+        - 'RV-focused A4C, end-diastole: RV longitudinal length (tricuspid annulus to RV
+          apex).'
       gradations:
       - name: Normal
         range_male: {high: 71}
@@ -637,6 +944,13 @@ topics:
       norm_female: {high: 5}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'Субкостально, конец диастоли: толщина свободной стенки ПЖ, без трабекул и модераторного
+          пучка.'
+        en:
+        - 'Subcostal, end-diastole: RV free-wall thickness, excluding trabeculae and moderator
+          band.'
       gradations:
       - name: Normal
         range_male: {high: 5}
@@ -651,6 +965,13 @@ topics:
       norm_female: {low: 46, high: 106}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 3D full-volume ПЖ, конец диастоли (предпочтительно); 2D-объём — только ориентир
+          (сложная геометрия ПЖ).
+        en:
+        - 3D full-volume RV, end-diastole (preferred); 2D volume is only approximate (complex
+          RV geometry).
       gradations:
       - name: Normal
         range_male: {high: 133}
@@ -665,6 +986,13 @@ topics:
       norm_female: {low: 16, high: 46}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 3D full-volume ПЖ, конец систолы (предпочтительно); 2D-объём — только ориентир
+          (сложная геометрия ПЖ).
+        en:
+        - 3D full-volume RV, end-systole (preferred); 2D volume is only approximate (complex
+          RV geometry).
       gradations:
       - name: Normal
         range_male: {high: 56}
@@ -679,6 +1007,11 @@ topics:
       norm_female: {high: 18}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'RV-focused А4С, конец диастоли: планиметрия площади ПЖ (эндокардиальная граница).'
+        en:
+        - 'RV-focused A4C, end-diastole: RV area planimetry (endocardial border).'
       gradations:
       - name: Normal
         range_male: {high: 18}
@@ -699,6 +1032,13 @@ topics:
       norm_female: {low: 17}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'M-mode в RV-focused А4С: экскурсия латерального трикуспидального кольца от конца
+          диастоли до пика систолы.'
+        en:
+        - 'M-mode in RV-focused A4C: lateral tricuspid annular excursion from end-diastole
+          to peak systole.'
       gradations:
       - name: Normal
         range_male: {low: 17}
@@ -719,6 +1059,13 @@ topics:
       norm_female: {low: 35}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'RV-focused А4С: площади ПЖ в конце диастоли (EDA) и конце систолы (ESA); FAC
+          = (EDA − ESA)/EDA×100%.'
+        en:
+        - 'RV-focused A4C: RV areas at end-diastole (EDA) and end-systole (ESA); FAC = (EDA
+          − ESA)/EDA×100%.'
       gradations:
       - name: Normal
         range_male: {low: 35}
@@ -739,6 +1086,12 @@ topics:
       norm_female: {low: 9.5}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'TDI PW у латерального трикуспидального кольца в RV-focused А4С: систолический
+          пик S′.'
+        en:
+        - 'TDI PW at the lateral tricuspid annulus in RV-focused A4C: systolic S′ peak.'
       gradations:
       - name: Normal
         range_male: {low: 9.5}
@@ -760,6 +1113,12 @@ topics:
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
       note: "Time for the TR jet to rise from 1 to 2 m/s (12 mmHg), sweep 200 mm/s. Not recommended for routine use."
+      how_to:
+        ru:
+        - 'CW струи ТР: сегмент 1–3 м/с, dP/dt = 4×(v2² − v1²)/Δt; только при ТР, не рутинный
+          индекс.'
+        en:
+        - 'CW TR jet: 1–3 m/s segment, dP/dt = 4×(v2² − v1²)/Δt; only with TR, not routine.'
       gradations:
       - name: Normal
         range_male: {low: 400}
@@ -769,8 +1128,14 @@ topics:
       unit: '%'
       norm_male: {low: -20, high: -17}
       norm_female: {low: -20, high: -17}
-      source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
-        Heart in Adults and Special Considerations in Pulmonary Hypertension
+      source: 2025, ASE, Right Heart & PH; 2025, ASE, Strain
+      how_to:
+        ru:
+        - Спекл-трекинг в RV-focused А4С, 6 сегментов (3 свободной стенки + 3 септальных),
+          энд-систолический пик; знак минус сохраняется.
+        en:
+        - Speckle-tracking in RV-focused A4C, 6 segments (3 free-wall + 3 septal), end-systolic
+          peak; negative sign retained.
       gradations:
       - name: Normal
         range_male: {low: -20, high: -17}
@@ -791,6 +1156,13 @@ topics:
       norm_female: {low: -25, high: -20}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - Спекл-трекинг в RV-focused А4С, только 3 сегмента свободной стенки ПЖ, энд-систолический
+          пик; знак минус сохраняется.
+        en:
+        - Speckle-tracking in RV-focused A4C, 3 free-wall segments only, end-systolic peak;
+          negative sign retained.
       gradations:
       - name: Normal
         range_male: {low: -25, high: -20}
@@ -811,6 +1183,11 @@ topics:
       norm_female: {low: 45}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - '3D full-volume ПЖ: КДО/КСО без геометрических допущений; ФВ ПЖ = (КДО − КСО)/КДО×100%.'
+        en:
+        - '3D full-volume RV: EDV/ESV without geometric assumptions; RVEF = (EDV − ESV)/EDV×100%.'
       gradations:
       - name: Normal
         range_male: {low: 45}
@@ -826,10 +1203,18 @@ topics:
         range_female: {high: 32}
     - id: rimp
       name: RIMP / Tei
+      unit: ''
       norm_male: {high: 0.4}
       norm_female: {high: 0.4}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'TDI: RIMP = (ICT + IRT)/ET (время изоволюмического сокращения + релаксации /
+          время выброса); не рутинно, зависит от ЧСС/ритма.'
+        en:
+        - 'TDI: RIMP = (ICT + IRT)/ET (isovolumic contraction + relaxation time / ejection
+          time); not routine, heart-rate/rhythm dependent.'
       gradations:
       - name: Normal
         range_male: {high: 0.4}
@@ -848,10 +1233,18 @@ topics:
     parameters:
     - id: e_a_rv
       name: RV E/A
+      unit: ''
       norm_male: {low: 0.8, high: 2.0}
       norm_female: {low: 0.8, high: 2.0}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'PW трикуспидального притока в RV-focused А4С: раннедиастолическая E и предсердная
+          A; E/A = E / A.'
+        en:
+        - 'PW tricuspid inflow in RV-focused A4C: early-diastolic E and atrial A; E/A =
+          E / A.'
       gradations:
       - name: Normal
         range_male: {low: 0.8, high: 2.0}
@@ -867,10 +1260,18 @@ topics:
         range_female: {low: 2.1}
     - id: e_e_prime_rv
       name: RV E/e'
+      unit: ''
       norm_male: {high: 6.0}
       norm_female: {high: 6.0}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - E — PW трикуспидального притока, e′ — TDI латерального трикуспидального кольца
+          (RV-focused А4С); E/e′ = E / e′.
+        en:
+        - E — tricuspid inflow PW, e′ — TDI at the lateral tricuspid annulus (RV-focused
+          A4C); E/e′ = E / e′.
       gradations:
       - name: Normal
         range_male: {high: 6.0}
@@ -887,6 +1288,13 @@ topics:
       norm_female: {high: 34}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - sPAP = 4×TRVmax² + RAP (TRVmax — CW ТР в RV-focused А4С, RAP — по НПВ); усреднение
+          за 3–5 циклов.
+        en:
+        - sPAP = 4×TRVmax² + RAP (TRVmax — CW TR in RV-focused A4C, RAP — from IVC); average
+          3–5 beats.
       gradations:
       - name: Normal
         range_male: {high: 34}
@@ -905,8 +1313,14 @@ topics:
       unit: mmHg
       norm_male: {high: 20}
       norm_female: {high: 20}
-      source: 2022, ESC/ERS, 2022 ESC/ERS Guidelines for the Diagnosis and Treatment
-        of Pulmonary Hypertension
+      source: 2025, ASE, Right Heart & PH; 2018, BSE, Pulmonary Hypertension; 2022, ESC/ERS,
+        Pulmonary Hypertension
+      how_to:
+        ru:
+        - mPAP = 1/3×sPAP + 2/3×PAEDP (PAEDP — по CW ЛР, см. dpap); оценка, не замена катетеризации.
+        en:
+        - mPAP = 1/3×sPAP + 2/3×PAEDP (PAEDP — from CW PR, see dpap); estimate, not a substitute
+          for catheterization.
       gradations:
       - name: Normal
         range_male: {high: 20}
@@ -916,8 +1330,13 @@ topics:
       unit: mmHg
       norm_male: {high: 20}
       norm_female: {high: 20}
-      source: 2022, ESC/ERS, 2022 ESC/ERS Guidelines for the Diagnosis and Treatment
-        of Pulmonary Hypertension
+      source: 2025, ASE, Right Heart & PH; 2018, BSE, Pulmonary Hypertension; 2022, ESC/ERS,
+        Pulmonary Hypertension
+      how_to:
+        ru:
+        - PAEDP = 4×PRV² + RAP (PRV — раннедиастолическая скорость ЛР по CW, RAP — по НПВ).
+        en:
+        - PAEDP = 4×PRV² + RAP (PRV — early-diastolic PR velocity by CW, RAP — from IVC).
       gradations:
       - name: Normal
         range_male: {high: 20}
@@ -927,8 +1346,15 @@ topics:
       unit: WU
       norm_male: {high: 2}
       norm_female: {high: 2}
-      source: 2022, ESC/ERS, 2022 ESC/ERS Guidelines for the Diagnosis and Treatment
-        of Pulmonary Hypertension
+      source: 2025, ASE, Right Heart & PH; 2018, BSE, Pulmonary Hypertension; 2022, ESC/ERS,
+        Pulmonary Hypertension
+      how_to:
+        ru:
+        - PVR = (mPAP − PAWP)/CO (PAWP — оценка по E/e′, CO — по ВТЛЖ); только ориентир,
+          референс — катетеризация.
+        en:
+        - PVR = (mPAP − PAWP)/CO (PAWP — estimated from E/e′, CO — from LVOT); approximate
+          only, catheterization is the reference.
       gradations:
       - name: Normal
         range_male: {high: 2}
@@ -941,8 +1367,13 @@ topics:
       unit: m/s
       norm_male: {high: 2.8}
       norm_female: {high: 2.8}
-      source: 2022, ESC/ERS, 2022 ESC/ERS Guidelines for the Diagnosis and Treatment
-        of Pulmonary Hypertension
+      source: 2025, ASE, Right Heart & PH; 2018, BSE, Pulmonary Hypertension; 2022, ESC/ERS,
+        Pulmonary Hypertension
+      how_to:
+        ru:
+        - Как у TR Vmax (CW ТР в RV-focused А4С, выравнивание струи); см. также tr_vmax.
+        en:
+        - As for TR Vmax (CW TR in RV-focused A4C, jet alignment); see also tr_vmax.
       gradations:
       - name: Normal
         range_male: {high: 2.8}
@@ -961,28 +1392,45 @@ topics:
       unit: ms
       norm_male: {low: 105}
       norm_female: {low: 105}
-      source: 2022, ESC/ERS, 2022 ESC/ERS Guidelines for the Diagnosis and Treatment
-        of Pulmonary Hypertension
+      source: 2025, ASE, Right Heart & PH; 2018, BSE, Pulmonary Hypertension; 2022, ESC/ERS,
+        Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'PW в ПЖОТ (PSAX): время от начала систолического потока до пика (AccT/PAAT).'
+        en:
+        - 'PW in the RVOT (PSAX): time from systolic flow onset to peak (AccT/PAAT).'
       gradations:
       - name: Normal
         range_male: {low: 105}
         range_female: {low: 105}
     - id: pa_ao_ratio
       name: PA/Ao ratio
+      unit: ''
       norm_male: {high: 0.9}
       norm_female: {high: 0.9}
-      source: 2022, ESC/ERS, 2022 ESC/ERS Guidelines for the Diagnosis and Treatment
-        of Pulmonary Hypertension
+      source: 2025, ASE, Right Heart & PH; 2018, BSE, Pulmonary Hypertension; 2022, ESC/ERS,
+        Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'PSAX, I–I, конец диастоли: диаметр лёгочного ствола / диаметр аорты (PA/Ao).'
+        en:
+        - 'PSAX, I–I, end-diastole: pulmonary trunk diameter / aortic diameter (PA/Ao).'
       gradations:
       - name: Normal
         range_male: {high: 0.9}
         range_female: {high: 0.9}
     - id: rv_lv_ratio
       name: RV/LV ratio (basal)
+      unit: ''
       norm_male: {high: 1.0}
       norm_female: {high: 1.0}
-      source: 2022, ESC/ERS, 2022 ESC/ERS Guidelines for the Diagnosis and Treatment
-        of Pulmonary Hypertension
+      source: 2025, ASE, Right Heart & PH; 2018, BSE, Pulmonary Hypertension; 2022, ESC/ERS,
+        Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'RV-focused А4С, конец диастоли: базальный диаметр ПЖ / базальный диаметр ЛЖ.'
+        en:
+        - 'RV-focused A4C, end-diastole: RV basal diameter / LV basal diameter.'
       gradations:
       - name: Normal
         range_male: {high: 1.0}
@@ -992,8 +1440,13 @@ topics:
       unit: m/s
       norm_male: {high: 2.2}
       norm_female: {high: 2.2}
-      source: 2022, ESC/ERS, 2022 ESC/ERS Guidelines for the Diagnosis and Treatment
-        of Pulmonary Hypertension
+      source: 2025, ASE, Right Heart & PH; 2018, BSE, Pulmonary Hypertension; 2022, ESC/ERS,
+        Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'CW ЛР: раннедиастолическая скорость (для PAEDP = 4×PRV² + RAP, см. dpap).'
+        en:
+        - 'CW PR: early-diastolic velocity (for PAEDP = 4×PRV² + RAP, see dpap).'
       gradations:
       - name: Normal
         range_male: {high: 2.2}
@@ -1013,6 +1466,13 @@ topics:
       norm_female: {high: 18}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'А4С, конец диастоли: планиметрия площади ПП.'
+        - ASE — абсолютная площадь; BSE — индексированная RAAi = площадь / BSA.
+        en:
+        - 'A4C, end-diastole: RA area planimetry.'
+        - ASE — absolute area; BSE — indexed RAAi = area / BSA.
       gradations:
       - name: Normal
         range_male: {high: 18}
@@ -1033,6 +1493,13 @@ topics:
       norm_female: {high: 33}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'А4С, single-plane MOD (диски), конец диастоли: объём ПП.'
+        - ASE — RAV/RAVi (single-plane MOD); BSE — не RAV, а RAAi (см. ra_area).
+        en:
+        - 'A4C single-plane MOD (discs), end-diastole: RA volume.'
+        - ASE — RAV/RAVi (single-plane MOD); BSE — not RAV but RAAi (see ra_area).
       gradations:
       - name: Normal
         range_male: {high: 39}
@@ -1052,31 +1519,51 @@ topics:
       unit: mL/m²
       norm_male: {high: 34}
       norm_female: {high: 27}
-      source: Reference limits of RAVi from the echocardiographic assessment of
-        pulmonary hypertension (BJCardio SOP; RAVi >34 men / >27 women is abnormal).
-        Alternatives — Lang 2015 (25±7/21±6), ASE 2025 (<30, disk method)
+      source: 2025, ASE, Right Heart & PH (RAVi, single-plane MOD); 2020, BSE, Right Heart
+        (RAAi); local BJCardio thresholds — see gradations
+      how_to:
+        ru:
+        - Как у RAV (А4С, single-plane MOD, конец диастоли); RAVi = объём / BSA.
+        - ASE — RAVi (single-plane MOD); BSE — RAAi (индексированная площадь, см. ra_area).
+        en:
+        - As for RAV (A4C single-plane MOD, end-diastole); RAVi = volume / BSA.
+        - ASE — RAVi (single-plane MOD); BSE — RAAi (indexed area, see ra_area).
       gradations:
       - name: Normal
         range_male: {high: 34}
         range_female: {high: 27}
     - id: ra_lax
       name: RA Length (SAG)
+      full_name: RA length (sagittal plane)
       unit: mm
       norm_male: {high: 53}
       norm_female: {high: 50}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'Конец диастоли: продольная длина ПП (сагиттальная плоскость); вспомогательно
+          к площади/объёму.'
+        en:
+        - 'End-diastole: RA longitudinal length (sagittal plane); adjunct to area/volume.'
       gradations:
       - name: Normal
         range_male: {high: 53}
         range_female: {high: 50}
     - id: ra_sax
       name: RA Width (CLS)
+      full_name: RA width (coronal plane)
       unit: mm
       norm_male: {high: 45}
       norm_female: {high: 43}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'Конец диастоли: поперечная ширина ПП (коронарная плоскость); вспомогательно к
+          площади/объёму.'
+        en:
+        - 'End-diastole: RA transverse width (coronal plane); adjunct to area/volume.'
       gradations:
       - name: Normal
         range_male: {high: 45}
@@ -1094,6 +1581,13 @@ topics:
       norm_female: {low: 0, high: 5}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'По НПВ (см. ivc_diameter): диаметр + коллапс на вдохе (sniff) → категория RAP
+          (3/8/15/20 мм рт. ст.).'
+        en:
+        - 'From IVC (see ivc_diameter): diameter + sniff collapsibility → RAP category (3/8/15/20
+          mmHg).'
       gradations:
       - name: Normal
         range_male: {low: 0, high: 5}
@@ -1108,6 +1602,13 @@ topics:
       norm_female: {high: 21}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'Субкостально, 1–2 см от ПП, конец выдоха: диаметр НПВ + коллапс на вдохе (sniff)
+          для RAP.'
+        en:
+        - 'Subcostal, 1–2 cm from the RA, end-expiration: IVC diameter + sniff collapsibility
+          for RAP.'
       gradations:
       - name: Normal
         range_male: {high: 21}
@@ -1127,6 +1628,11 @@ topics:
       unit: cm²
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'PISA: CW МР (Vmax) + цветной PISA (радиус r, Va); EROA = 2πr²×Va/Vmax.'
+        en:
+        - 'PISA: CW MR (Vmax) + color PISA (radius r, Va); EROA = 2πr²×Va/Vmax.'
       gradations:
       - name: Mild
         range_male: {high: 0.2}
@@ -1139,6 +1645,11 @@ topics:
       unit: mL
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - RVol = EROA × VTI струи МР (PISA) или объёмно (УО ЛЖ − УО аорты).
+        en:
+        - RVol = EROA × MR jet VTI (PISA) or volumetric (LV SV − aortic SV).
       gradations:
       - name: Mild
         range_male: {high: 30.0}
@@ -1151,6 +1662,13 @@ topics:
       unit: mm
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'PLAX/A4C, zoom: минимальная ширина струи (vena contracta) у клапана, перпендикулярно
+          потоку.'
+        en:
+        - 'PLAX/A4C zoom: narrowest jet width (vena contracta) at the valve, perpendicular
+          to flow.'
       gradations:
       - name: Mild
         range_male: {high: 3.0}
@@ -1163,6 +1681,11 @@ topics:
       unit: '%'
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - RF = RVol / общий УО ЛЖ ×100% (общий УО — по ВТЛЖ + RVol).
+        en:
+        - RF = RVol / total LV SV ×100% (total SV — from LVOT + RVol).
       gradations:
       - name: Mild
         range_male: {high: 30.0}
@@ -1180,10 +1703,17 @@ topics:
     - id: mr_eroa_secondary
       name: EROA
       unit: cm²
-      source: 2021, ESC/EACTS, 2021 ESC/EACTS Guidelines for the Management of Valvular
-        Heart Disease
+      source: '2017, ASE/SCMR, Native Valvular Regurgitation (secondary MR: lower thresholds);
+        2021, ESC/EACTS, Valvular Heart Disease'
       note: 'Elliptical orifice or low flow (secondary MR): severe may start at EROA
         ≥0.3 cm² (2021 ESC/EACTS; 2017 ASE/SCMR).'
+      how_to:
+        ru:
+        - 'Как у первичной МР (PISA: CW МР + цветной PISA; EROA = 2πr²×Va/Vmax); техника
+          та же, пороги — см. gradations.'
+        en:
+        - 'As for primary MR (PISA: CW MR + color PISA; EROA = 2πr²×Va/Vmax); same technique,
+          thresholds — see gradations.'
       gradations:
       - name: Mild
         range_male: {high: 0.2}
@@ -1198,6 +1728,11 @@ topics:
         Valvular Regurgitation
       note: 'Elliptical orifice or low flow (secondary MR): severe may start at RVol
         ≥45 mL (2021 ESC/EACTS; 2017 ASE/SCMR).'
+      how_to:
+        ru:
+        - Как у первичной МР (RVol = EROA × VTI или объёмно УО ЛЖ − УО аорты).
+        en:
+        - As for primary MR (RVol = EROA × VTI or volumetric LV SV − aortic SV).
       gradations:
       - name: Mild
         range_male: {high: 30.0}
@@ -1210,6 +1745,11 @@ topics:
       unit: '%'
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - Как у первичной МР (RF = RVol / общий УО ЛЖ ×100%).
+        en:
+        - As for primary MR (RF = RVol / total LV SV ×100%).
       gradations:
       - name: Mild
         range_male: {high: 30.0}
@@ -1230,8 +1770,15 @@ topics:
       unit: cm²
       norm_male: {low: 4.0, high: 6.0}
       norm_female: {low: 4.0, high: 6.0}
-      source: 2021, ESC/EACTS, 2021 ESC/EACTS Guidelines for the Management of Valvular
-        Heart Disease
+      source: 2009, ASE, Valve Stenosis; 2023, ASE, Rheumatic Heart Disease; 2021, BSE,
+        Mitral Valve; 2021, ESC/EACTS, Valvular Heart Disease
+      how_to:
+        ru:
+        - 2D-планиметрия в PSAX на уровне кончиков створок (zoom, максимальное открытие,
+          конец диастоли); 3D MPR — при возможности.
+        en:
+        - 2D planimetry in PSAX at leaflet tips (zoom, maximal opening, end-diastole); 3D
+          MPR if available.
       gradations:
       - name: Normal
         range_male: {low: 4.0, high: 6.0}
@@ -1250,8 +1797,15 @@ topics:
       unit: mmHg
       norm_male: {high: 5}
       norm_female: {high: 5}
-      source: 2021, ESC/EACTS, 2021 ESC/EACTS Guidelines for the Management of Valvular
-        Heart Disease
+      source: 2009, ASE, Valve Stenosis; 2023, ASE, Rheumatic Heart Disease; 2021, BSE,
+        Mitral Valve; 2021, ESC/EACTS, Valvular Heart Disease
+      how_to:
+        ru:
+        - 'CW митрального стеноза: трассировка огибающей, средний градиент; усреднение за
+          3–5 циклов (при ФП — больше).'
+        en:
+        - 'CW mitral stenosis: envelope tracing, mean gradient; average 3–5 beats (more
+          in AF).'
       gradations:
       - name: Normal
         range_male: {high: 5}
@@ -1267,8 +1821,14 @@ topics:
       unit: ms
       norm_male: {high: 150}
       norm_female: {high: 150}
-      source: 2021, ESC/EACTS, 2021 ESC/EACTS Guidelines for the Management of Valvular
-        Heart Disease
+      source: 2009, ASE, Valve Stenosis; 2023, ASE, Rheumatic Heart Disease; 2021, BSE,
+        Mitral Valve; 2021, ESC/EACTS, Valvular Heart Disease
+      how_to:
+        ru:
+        - 'CW митрального стеноза: PHT по наклону огибающей; площадь = 220/PHT (дополнительно
+          к планиметрии).'
+        en:
+        - 'CW mitral stenosis: PHT from envelope slope; area = 220/PHT (adjunct to planimetry).'
       gradations:
       - name: Normal
         range_male: {high: 150}
@@ -1298,7 +1858,15 @@ topics:
     - id: as_vmax
       name: Vmax
       unit: m/s
-      source: Bonita Anderson, Echo Reference Values, March 2017
+      source: 2017, ASE, Aortic Stenosis (Baumgartner et al., JASE 2017;30:372–392); 2009,
+        ASE, Valve Stenosis; 2021, BSE, Aortic Stenosis (Ring et al.)
+      how_to:
+        ru:
+        - CW в нескольких окнах (верхушечное, супрастернальное, правое парастернальное),
+          выравнивание струи, пиковая скорость Vmax.
+        en:
+        - CW in multiple windows (apical, suprasternal, right parasternal), jet alignment,
+          peak velocity Vmax.
       gradations:
       - name: Mild
         range_male: {low: 2.6, high: 2.9}
@@ -1309,7 +1877,15 @@ topics:
     - id: as_mg_aha
       name: Mean Gradient (AHA/ACC)
       unit: mmHg
-      source: Bonita Anderson, Echo Reference Values, March 2017
+      source: 2017, ASE, Aortic Stenosis (Baumgartner et al., JASE 2017;30:372–392); 2009,
+        ASE, Valve Stenosis; 2021, BSE, Aortic Stenosis (Ring et al.)
+      how_to:
+        ru:
+        - 'CW аортального стеноза: трассировка огибающей, средний градиент; усреднение за
+          3–5 циклов; см. также as_mg_esc.'
+        en:
+        - 'CW aortic stenosis: envelope tracing, mean gradient; average 3–5 beats; see also
+          as_mg_esc.'
       gradations:
       - name: Mild
         range_male: {high: 20.0}
@@ -1320,7 +1896,15 @@ topics:
     - id: as_mg_esc
       name: Mean Gradient (ESC)
       unit: mmHg
-      source: Bonita Anderson, Echo Reference Values, March 2017
+      source: 2017, ASE, Aortic Stenosis (Baumgartner et al., JASE 2017;30:372–392); 2009,
+        ASE, Valve Stenosis; 2021, BSE, Aortic Stenosis (Ring et al.)
+      how_to:
+        ru:
+        - Как у as_mg_aha (CW, трассировка огибающей, средний градиент); техника та же,
+          пороги — см. gradations.
+        en:
+        - As for as_mg_aha (CW, envelope tracing, mean gradient); same technique, thresholds
+          — see gradations.
       gradations:
       - name: Mild
         range_male: {high: 30.0}
@@ -1331,7 +1915,17 @@ topics:
     - id: as_ava
       name: AVA
       unit: cm²
-      source: Bonita Anderson, Echo Reference Values, March 2017
+      source: 2017, ASE, Aortic Stenosis (Baumgartner et al., JASE 2017;30:372–392); 2009,
+        ASE, Valve Stenosis; 2021, BSE, Aortic Stenosis (Ring et al.)
+      how_to:
+        ru:
+        - 'Continuity: AVA = (площадь ВТЛЖ × VTI ВТЛЖ) / VTI АК (PW ВТЛЖ + CW АК).'
+        - 'Диаметр ВТЛЖ: ASE — кольцо или 3–10 мм субвальвулярно; BSE — вставка створок
+          / hinge points (zoomed PLAX, середина систолы, I–I).'
+        en:
+        - 'Continuity: AVA = (LVOT area × LVOT VTI) / AV VTI (PW LVOT + CW AV).'
+        - 'LVOT diameter: ASE — annulus or 3–10 mm subvalvular; BSE — cusp insertion / hinge
+          points (zoomed PLAX, mid-systole, I–I).'
       gradations:
       - name: Mild
         range_male: {low: 1.5}
@@ -1342,7 +1936,17 @@ topics:
     - id: as_ava_indexed
       name: AVA Indexed
       unit: cm²/m²
-      source: Bonita Anderson, Echo Reference Values, March 2017
+      source: 2017, ASE, Aortic Stenosis (Baumgartner et al., JASE 2017;30:372–392); 2009,
+        ASE, Valve Stenosis; 2021, BSE, Aortic Stenosis (Ring et al.)
+      how_to:
+        ru:
+        - Как у AVA (continuity); AVAi = AVA / BSA; см. также as_ava.
+        - 'Диаметр ВТЛЖ: ASE — кольцо/3–10 мм субвальвулярно; BSE — hinge points (zoomed
+          PLAX, I–I).'
+        en:
+        - As for AVA (continuity); AVAi = AVA / BSA; see also as_ava.
+        - 'LVOT diameter: ASE — annulus/3–10 mm subvalvular; BSE — hinge points (zoomed
+          PLAX, I–I).'
       gradations:
       - name: Mild
         range_male: {low: 0.85}
@@ -1352,7 +1956,18 @@ topics:
         range_male: {high: 0.6}
     - id: as_dsi
       name: DSI
-      source: Bonita Anderson, Echo Reference Values, March 2017
+      unit: ''
+      source: 2017, ASE, Aortic Stenosis (Baumgartner et al., JASE 2017;30:372–392); 2009,
+        ASE, Valve Stenosis; 2021, BSE, Aortic Stenosis (Ring et al.)
+      how_to:
+        ru:
+        - 'Безразмерный: DSI = AVA / площадь ВТЛЖ (= VTI ВТЛЖ / VTI АК); см. также as_ava.'
+        - 'Диаметр ВТЛЖ: ASE — кольцо/3–10 мм субвальвулярно; BSE — hinge points (zoomed
+          PLAX, I–I).'
+        en:
+        - 'Dimensionless: DSI = AVA / LVOT area (= LVOT VTI / AV VTI); see also as_ava.'
+        - 'LVOT diameter: ASE — annulus/3–10 mm subvalvular; BSE — hinge points (zoomed
+          PLAX, I–I).'
       gradations:
       - name: Mild
         range_male: {low: 0.5}
@@ -1372,6 +1987,11 @@ topics:
       unit: cm²
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'PISA: CW АР (Vmax) + цветной PISA (PLAX/PSAX, радиус r, Va); EROA = 2πr²×Va/Vmax.'
+        en:
+        - 'PISA: CW AR (Vmax) + color PISA (PLAX/PSAX, radius r, Va); EROA = 2πr²×Va/Vmax.'
       gradations:
       - name: Mild
         range_male: {high: 0.1}
@@ -1384,6 +2004,11 @@ topics:
       unit: mL
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - RVol = EROA × VTI струи АР (PISA) или объёмно (УО ЛЖ − УО аорты).
+        en:
+        - RVol = EROA × AR jet VTI (PISA) or volumetric (LV SV − aortic SV).
       gradations:
       - name: Mild
         range_male: {high: 30.0}
@@ -1396,6 +2021,13 @@ topics:
       unit: mm
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'PLAX, zoom: минимальная ширина струи (vena contracta) у АК, перпендикулярно потоку;
+          см. также ar_vena_contracta_width.'
+        en:
+        - 'PLAX zoom: narrowest jet width (vena contracta) at the AV, perpendicular to flow;
+          see also ar_vena_contracta_width.'
       gradations:
       - name: Mild
         range_male: {high: 3.0}
@@ -1408,6 +2040,11 @@ topics:
       unit: '%'
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - RF = RVol / общий УО ЛЖ ×100% (общий УО — по ВТЛЖ + RVol).
+        en:
+        - RF = RVol / total LV SV ×100% (total SV — from LVOT + RVol).
       gradations:
       - name: Mild
         range_male: {high: 30.0}
@@ -1420,6 +2057,11 @@ topics:
       unit: mm
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - Как у VC (PLAX zoom, минимальная ширина струи у АК); см. также ar_vc.
+        en:
+        - As for VC (PLAX zoom, narrowest jet width at the AV); see also ar_vc.
       gradations:
       - name: Mild
         range_male: {high: 3.0}
@@ -1428,6 +2070,11 @@ topics:
       unit: '%'
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'PLAX, цветной допплер: площадь струи АР / площадь ВТЛЖ ×100% (вспомогательно).'
+        en:
+        - 'PLAX color Doppler: AR jet area / LVOT area ×100% (adjunct).'
       gradations:
       - name: Mild
         range_male: {high: 5.0}
@@ -1440,6 +2087,11 @@ topics:
       unit: '%'
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'PLAX, цветной допплер: ширина струи АР / ширина ВТЛЖ ×100% (вспомогательно).'
+        en:
+        - 'PLAX color Doppler: AR jet width / LVOT width ×100% (adjunct).'
       gradations:
       - name: Mild
         range_male: {high: 25.0}
@@ -1452,6 +2104,11 @@ topics:
       unit: ms
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'CW АР: PHT по наклону огибающей; интерпретация с учётом КДД и комплаенса ЛЖ.'
+        en:
+        - 'CW AR: PHT from envelope slope; interpret with LVEDP and compliance in mind.'
       gradations:
       - name: Mild
         range_male: {low: 500.0}
@@ -1462,8 +2119,14 @@ topics:
     - id: ar_edv_reversal
       name: Diastolic flow reversal velocity (descending aorta)
       unit: cm/s
-      source: 2021, ESC/EACTS, 2021 ESC/EACTS Guidelines for the Management of Valvular
-        Heart Disease
+      source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native Valvular
+        Regurgitation; 2021, ESC/EACTS, 2021 ESC/EACTS Guidelines for the Management of
+        Valvular Heart Disease
+      how_to:
+        ru:
+        - 'PW в нисходящей аорте (супрастернально): голодиастолический реверс, пиковая скорость.'
+        en:
+        - 'PW in the descending aorta (suprasternal): holodiastolic reversal, peak velocity.'
       gradations:
       - name: Mild
         range_male: {high: 20.0}
@@ -1485,6 +2148,11 @@ topics:
       unit: cm²
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'PISA в RV-focused А4С: CW ТР (Vmax) + цветной PISA (радиус r, Va); EROA = 2πr²×Va/Vmax.'
+        en:
+        - 'PISA in RV-focused A4C: CW TR (Vmax) + color PISA (radius r, Va); EROA = 2πr²×Va/Vmax.'
       gradations:
       - name: Mild
         range_male: {high: 0.2}
@@ -1497,6 +2165,11 @@ topics:
       unit: mL
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - RVol = EROA × VTI струи ТР (PISA) или объёмно (УО ПЖ − УО аорты).
+        en:
+        - RVol = EROA × TR jet VTI (PISA) or volumetric (RV SV − aortic SV).
       gradations:
       - name: Mild
         range_male: {high: 30.0}
@@ -1509,6 +2182,13 @@ topics:
       unit: mm
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'RV-focused А4С, zoom: минимальная ширина струи (vena contracta) у ТК, перпендикулярно
+          потоку.'
+        en:
+        - 'RV-focused A4C zoom: narrowest jet width (vena contracta) at the TV, perpendicular
+          to flow.'
       gradations:
       - name: Severe
         range_male: {low: 7.0}
@@ -1521,8 +2201,15 @@ topics:
     - id: ts_area
       name: TV Area
       unit: cm²
-      source: 2021, ESC/EACTS, 2021 ESC/EACTS Guidelines for the Management of Valvular
-        Heart Disease
+      source: 2009, ASE, Valve Stenosis; 2020, BSE, Tricuspid & Pulmonary Valves; 2021,
+        ESC/EACTS, Valvular Heart Disease
+      how_to:
+        ru:
+        - 2D-планиметрия ТК в А4С (zoom, максимальное открытие, конец диастоли); дополнительно
+          — CW средний градиент и PHT.
+        en:
+        - 2D TV planimetry in A4C (zoom, maximal opening, end-diastole); plus CW mean gradient
+          and PHT.
       gradations:
       - name: Normal
         range_male: {low: 1.0}
@@ -1538,8 +2225,14 @@ topics:
       unit: mmHg
       norm_male: {high: 5}
       norm_female: {high: 5}
-      source: 2021, ESC/EACTS, 2021 ESC/EACTS Guidelines for the Management of Valvular
-        Heart Disease
+      source: 2009, ASE, Valve Stenosis; 2020, BSE, Tricuspid & Pulmonary Valves; 2021,
+        ESC/EACTS, Valvular Heart Disease
+      how_to:
+        ru:
+        - 'CW трикуспидального стеноза: трассировка огибающей, средний градиент; усреднение
+          за 3–5 циклов.'
+        en:
+        - 'CW tricuspid stenosis: envelope tracing, mean gradient; average 3–5 beats.'
       gradations:
       - name: Normal
         range_male: {high: 5}
@@ -1555,8 +2248,14 @@ topics:
       unit: ms
       norm_male: {high: 150}
       norm_female: {high: 150}
-      source: 2021, ESC/EACTS, 2021 ESC/EACTS Guidelines for the Management of Valvular
-        Heart Disease
+      source: 2009, ASE, Valve Stenosis; 2020, BSE, Tricuspid & Pulmonary Valves; 2021,
+        ESC/EACTS, Valvular Heart Disease
+      how_to:
+        ru:
+        - 'CW трикуспидального стеноза: PHT по наклону огибающей (дополнительно к планиметрии
+          и градиенту).'
+        en:
+        - 'CW tricuspid stenosis: PHT from envelope slope (adjunct to planimetry and gradient).'
       gradations:
       - name: Normal
         range_male: {high: 150}
@@ -1580,6 +2279,11 @@ topics:
       unit: '%'
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'PSAX, цветной допплер: ширина струи ЛР / ширина кольца ЛА ×100%.'
+        en:
+        - 'PSAX color Doppler: PR jet width / PA annulus width ×100%.'
       gradations:
       - name: Mild
         range_male: {high: 25.0}
@@ -1592,6 +2296,11 @@ topics:
       unit: '%'
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'RF = RVol / общий УО ПЖ ×100% (объёмно: УО ПЖОТ − УО ВТЛЖ).'
+        en:
+        - 'RF = RVol / total RV SV ×100% (volumetric: RVOT SV − LVOT SV).'
       gradations:
       - name: Mild
         range_male: {high: 20.0}
@@ -1604,13 +2313,25 @@ topics:
       unit: ms
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'CW ЛР: PHT по наклону огибающей.'
+        en:
+        - 'CW PR: PHT from envelope slope.'
       gradations:
       - name: Severe
         range_male: {high: 100.0}
     - id: pr_index
       name: PR Index
+      unit: ''
       source: 2017, ASE/SCMR, Recommendations for the Noninvasive Evaluation of Native
         Valvular Regurgitation
+      how_to:
+        ru:
+        - 'CW ЛР: производный PR-индекс (раннедиастолическая скорость и PHT; формула — ASE
+          2017).'
+        en:
+        - 'CW PR: derived PR index (early-diastolic velocity and PHT; formula — ASE 2017).'
       gradations:
       - name: Severe
         range_male: {high: 0.77}
@@ -1622,8 +2343,13 @@ topics:
     - id: ps_vmax
       name: Vmax
       unit: m/s
-      source: 2021, ESC/EACTS, 2021 ESC/EACTS Guidelines for the Management of Valvular
-        Heart Disease
+      source: 2009, ASE, Valve Stenosis; 2020, BSE, Tricuspid & Pulmonary Valves; 2021,
+        ESC/EACTS, Valvular Heart Disease
+      how_to:
+        ru:
+        - 'CW лёгочного стеноза в PSAX: выравнивание струи, пиковая скорость Vmax.'
+        en:
+        - 'CW pulmonary stenosis in PSAX: jet alignment, peak velocity Vmax.'
       gradations:
       - name: Mild
         range_male: {high: 3.0}
@@ -1639,8 +2365,13 @@ topics:
       unit: mm
       norm_male: {high: 29}
       norm_female: {high: 27}
-      source: 2022, ESC/ERS, 2022 ESC/ERS Guidelines for the Diagnosis and Treatment
-        of Pulmonary Hypertension
+      source: 2025, ASE, Right Heart & PH; 2020, BSE, Right Heart; 2020, BSE, Tricuspid
+        & Pulmonary Valves; 2022, ESC/ERS, Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'PSAX, I–I, конец диастоли: диаметр лёгочного ствола.'
+        en:
+        - 'PSAX, I–I, end-diastole: pulmonary trunk diameter.'
       gradations:
       - name: Normal
         range_male: {high: 29}
@@ -1650,8 +2381,13 @@ topics:
       unit: mm
       norm_male: {high: 30}
       norm_female: {high: 28}
-      source: 2022, ESC/ERS, 2022 ESC/ERS Guidelines for the Diagnosis and Treatment
-        of Pulmonary Hypertension
+      source: 2025, ASE, Right Heart & PH; 2020, BSE, Right Heart; 2020, BSE, Tricuspid
+        & Pulmonary Valves; 2022, ESC/ERS, Pulmonary Hypertension
+      how_to:
+        ru:
+        - 'PSAX (RVOT1) и PLAX (RVOT2), I–I, конец диастоли: диаметр ПЖОТ.'
+        en:
+        - 'PSAX (RVOT1) and PLAX (RVOT2), I–I, end-diastole: RVOT diameter.'
       gradations:
       - name: Normal
         range_male: {high: 30}
@@ -1665,13 +2401,23 @@ topics:
     - 01-AO.png
     parameters:
     - id: asc_aorta
-      name: Sinuses
-      full_name: Ascending Aorta (Annular Level)
+      name: Sinuses of Valsalva (aortic root)
+      full_name: Aortic root at the sinuses of Valsalva (SoV)
       unit: mm
       norm_male: {high: 40}
       norm_female: {high: 36}
-      source: 2022, ACC/AHA, 2022 ACC/AHA Guideline for the Diagnosis and Management
-        of Aortic Disease
+      source: 2015, ASE/EACVI, Chamber Quantification; 2015, ASE, Thoracic Aorta; 2020,
+        BSE, Minimum Dataset; 2022, ACC/AHA, 2022 ACC/AHA Guideline for the Diagnosis and
+        Management of Aortic Disease
+      how_to:
+        ru:
+        - 'PLAX, zoom, конец диастоли: корень аорты на уровне синусов Вальсальвы (SoV).'
+        - ASE — L–L (leading-to-leading), индекс к BSA; BSE — I–I (inner-to-inner), индекс
+          к росту.
+        en:
+        - 'PLAX zoom, end-diastole: aortic root at the sinuses of Valsalva (SoV).'
+        - ASE — L–L (leading-to-leading), indexed to BSA; BSE — I–I (inner-to-inner), indexed
+          to height.
       gradations:
       - name: Normal
         range_male: {high: 40}
@@ -1692,6 +2438,13 @@ topics:
       norm_female: {high: 33}
       source: 2022, ACC/AHA, 2022 ACC/AHA Guideline for the Diagnosis and Management
         of Aortic Disease
+      how_to:
+        ru:
+        - 'PLAX, zoom, конец диастоли: синотубулярное соединение (STJ).'
+        - ASE — L–L, индекс к BSA; BSE — I–I, индекс к росту.
+        en:
+        - 'PLAX zoom, end-diastole: sinotubular junction (STJ).'
+        - ASE — L–L, indexed to BSA; BSE — I–I, indexed to height.
       gradations:
       - name: Normal
         range_male: {high: 35}
@@ -1707,12 +2460,20 @@ topics:
         range_female: {low: 42}
     - id: ascending_aorta
       name: Ascending Aorta
-      full_name: Ascending Aorta (Pulmonary Artery Level)
+      full_name: Ascending aorta (tubular portion)
       unit: mm
       norm_male: {high: 40}
       norm_female: {high: 36}
-      source: 2022, ACC/AHA, 2022 ACC/AHA Guideline for the Diagnosis and Management
-        of Aortic Disease
+      source: 2015, ASE/EACVI, Chamber Quantification; 2015, ASE, Thoracic Aorta; 2020,
+        BSE, Minimum Dataset; 2022, ACC/AHA, 2022 ACC/AHA Guideline for the Diagnosis and
+        Management of Aortic Disease
+      how_to:
+        ru:
+        - 'PLAX, zoom, конец диастоли: тубулярная часть восходящей аорты (уровень ЛА).'
+        - ASE — L–L, индекс к BSA; BSE — I–I, индекс к росту.
+        en:
+        - 'PLAX zoom, end-diastole: tubular ascending aorta (PA level).'
+        - ASE — L–L, indexed to BSA; BSE — I–I, indexed to height.
       gradations:
       - name: Normal
         range_male: {high: 40}
@@ -1733,6 +2494,11 @@ topics:
       norm_female: {high: 28}
       source: 2022, ACC/AHA, 2022 ACC/AHA Guideline for the Diagnosis and Management
         of Aortic Disease
+      how_to:
+        ru:
+        - 'Супрастернально, продольная ось дуги, I–I, конец диастоли: диаметр дуги аорты.'
+        en:
+        - 'Suprasternal long-axis arch view, I–I, end-diastole: aortic arch diameter.'
       gradations:
       - name: Normal
         range_male: {high: 30}
@@ -1752,8 +2518,14 @@ topics:
       unit: mm
       norm_male: {high: 30}
       norm_female: {high: 28}
-      source: 2022, ACC/AHA, 2022 ACC/AHA Guideline for the Diagnosis and Management
-        of Aortic Disease
+      source: 2015, ASE, Thoracic Aorta (TTE windows); 2022, ACC/AHA, 2022 ACC/AHA Guideline
+        for the Diagnosis and Management of Aortic Disease
+      how_to:
+        ru:
+        - 'Супрастернально/субкостально, I–I, конец диастоли: диаметр грудной нисходящей
+          аорты.'
+        en:
+        - 'Suprasternal/subcostal, I–I, end-diastole: thoracic descending aortic diameter.'
       gradations:
       - name: Normal
         range_male: {high: 30}
@@ -1772,8 +2544,13 @@ topics:
       unit: mm
       norm_male: {high: 30}
       norm_female: {high: 28}
-      source: 2022, ACC/AHA, 2022 ACC/AHA Guideline for the Diagnosis and Management
-        of Aortic Disease
+      source: 2015, ASE, Thoracic Aorta (TTE windows); 2022, ACC/AHA, 2022 ACC/AHA Guideline
+        for the Diagnosis and Management of Aortic Disease
+      how_to:
+        ru:
+        - 'Субкостально, I–I, конец диастоли: диаметр брюшной аорты.'
+        en:
+        - 'Subcostal, I–I, end-diastole: abdominal aortic diameter.'
       gradations:
       - name: Normal
         range_male: {high: 30}
@@ -1802,8 +2579,13 @@ topics:
     - id: mv_prosth_gradient_mean
       name: Mean Gradient
       unit: mmHg
-      source: 2023, ASE, Guidelines for the Evaluation of Prosthetic Valve Function
-        with Cardiovascular Imaging
+      source: 2024, ASE, Prosthetic Valve Function (Zoghbi et al., JASE 2024;37:2–63; online
+        2023); 2019, BSE, Replacement Valves
+      how_to:
+        ru:
+        - 'CW протеза МК: трассировка огибающей, средний градиент; усреднение за 3–5 циклов.'
+        en:
+        - 'CW prosthetic MV: envelope tracing, mean gradient; average 3–5 beats.'
       gradations:
       - name: Normal
         range_male: {high: 5}
@@ -1817,8 +2599,13 @@ topics:
     - id: mv_prosth_pht
       name: PHT Half-time
       unit: ms
-      source: 2023, ASE, Guidelines for the Evaluation of Prosthetic Valve Function
-        with Cardiovascular Imaging
+      source: 2024, ASE, Prosthetic Valve Function (Zoghbi et al., JASE 2024;37:2–63; online
+        2023); 2019, BSE, Replacement Valves
+      how_to:
+        ru:
+        - 'CW протеза МК: PHT по наклону огибающей (с учётом комплаенса ЛП/ЛЖ).'
+        en:
+        - 'CW prosthetic MV: PHT from envelope slope (with LA/LV compliance in mind).'
       gradations:
       - name: Normal
         range_male: {high: 130}
@@ -1831,8 +2618,16 @@ topics:
         range_female: {low: 220}
     - id: mv_prosth_regurg
       name: Paravalvular Regurgitation
-      source: 2023, ASE, Guidelines for the Evaluation of Prosthetic Valve Function
-        with Cardiovascular Imaging
+      unit: grade
+      source: 2024, ASE, Prosthetic Valve Function (Zoghbi et al., JASE 2024;37:2–63; online
+        2023); 2019, BSE, Replacement Valves
+      how_to:
+        ru:
+        - 'Мультпараметрически: цветной допплер (струя, vena contracta) + CW; степень парапротезной
+          регургитации.'
+        en:
+        - 'Multiparametric: color Doppler (jet, vena contracta) + CW; paravalvular regurgitation
+          grade.'
       gradations:
       - name: Mild
         range_male: {high: 3}
@@ -1851,8 +2646,15 @@ topics:
     - id: av_prosth_gradient_mean
       name: Mean Gradient
       unit: mmHg
-      source: 2023, ASE, Guidelines for the Evaluation of Prosthetic Valve Function
-        with Cardiovascular Imaging
+      source: 2024, ASE, Prosthetic Valve Function (Zoghbi et al., JASE 2024;37:2–63; online
+        2023); 2019, BSE, Replacement Valves
+      how_to:
+        ru:
+        - 'CW протеза АК в нескольких окнах: трассировка огибающей, средний градиент; усреднение
+          за 3–5 циклов.'
+        en:
+        - 'CW prosthetic AV in multiple windows: envelope tracing, mean gradient; average
+          3–5 beats.'
       gradations:
       - name: Normal
         range_male: {high: 20}
@@ -1865,9 +2667,19 @@ topics:
         range_female: {low: 35}
     - id: av_prosth_dvi
       name: Doppler Velocity Index (DVI)
+      unit: ''
       norm_male: {low: 0.35}
-      source: 2023, ASE, Guidelines for the Evaluation of Prosthetic Valve Function
-        with Cardiovascular Imaging
+      source: 2024, ASE, Prosthetic Valve Function (Zoghbi et al., JASE 2024;37:2–63; online
+        2023); 2019, BSE, Replacement Valves
+      how_to:
+        ru:
+        - 'Безразмерный: DVI = VTI ВТЛЖ / VTI протеза АК (PW ВТЛЖ + CW протеза).'
+        - 'PW-окно ВТЛЖ: ASE — кольцо/3–10 мм субвальвулярно; BSE — hinge points (zoomed
+          PLAX, I–I).'
+        en:
+        - 'Dimensionless: DVI = LVOT VTI / prosthetic AV VTI (PW LVOT + CW prosthesis).'
+        - 'LVOT PW window: ASE — annulus/3–10 mm subvalvular; BSE — hinge points (zoomed
+          PLAX, I–I).'
       gradations:
       - name: Normal
         range_male: {low: 0.35}
@@ -1880,8 +2692,16 @@ topics:
         range_female: {high: 0.25}
     - id: av_prosth_regurg
       name: Paravalvular Regurgitation
-      source: 2023, ASE, Guidelines for the Evaluation of Prosthetic Valve Function
-        with Cardiovascular Imaging
+      unit: grade
+      source: 2024, ASE, Prosthetic Valve Function (Zoghbi et al., JASE 2024;37:2–63; online
+        2023); 2019, BSE, Replacement Valves
+      how_to:
+        ru:
+        - 'Мультпараметрически: цветной допплер (струя, vena contracta) + CW; степень парапротезной
+          регургитации.'
+        en:
+        - 'Multiparametric: color Doppler (jet, vena contracta) + CW; paravalvular regurgitation
+          grade.'
       gradations:
       - name: Mild
         range_male: {high: 3}
@@ -1900,8 +2720,14 @@ topics:
       unit: bpm
       norm_male: {low: 60, high: 100}
       norm_female: {low: 60, high: 100}
-      source: 2015, ASE/EACVI, Recommendations for Cardiac Chamber Quantification
-        by Echocardiography in Adults
+      source: ECG; 2025, ASE, Adult Echo Reporting (heart rate from ECG, not an echo measurement)
+      how_to:
+        ru:
+        - ЧСС — по ЭКГ (не эхо-измерение); эхо-параметры усредняются за 3–5 циклов (при
+          ФП — больше).
+        en:
+        - Heart rate — from ECG (not an echo measurement); echo parameters are averaged
+          over 3–5 beats (more in AF).
   - name: Measurement Technique
     slug: measurement_technique
   - name: Left Ventricular Non-Compaction
@@ -1911,10 +2737,18 @@ topics:
     parameters:
     - id: nc_c_ratio
       name: NC/C ratio
+      unit: ''
       norm_male: {high: 2.0}
       norm_female: {high: 2.0}
       source: 2001, Jenni et al., Echocardiographic and Pathoanatomical Characteristics
         of Isolated Left Ventricular Non-Compaction
+      how_to:
+        ru:
+        - 'PSAX, конец диастоли: NC/C = некомпактный / компактный слой (исключая папиллярные
+          мышцы); >2 — по Jenni.'
+        en:
+        - 'PSAX, end-diastole: NC/C = non-compacted / compacted layer (excluding papillary
+          muscles); >2 by Jenni.'
       gradations:
       - name: Normal
         range_male: {high: 2.0}
@@ -1924,8 +2758,14 @@ topics:
         range_female: {low: 2.0}
     - id: nc_trabeculations
       name: Number of Trabeculations
+      unit: count
       source: 2001, Jenni et al., Echocardiographic and Pathoanatomical Characteristics
         of Isolated Left Ventricular Non-Compaction
+      how_to:
+        ru:
+        - Число трабекул в одной плоскости (PSAX/A4C); >3 — патология (Stöllberger).
+        en:
+        - Trabeculation count in one plane (PSAX/A4C); >3 is pathological (Stöllberger).
       gradations:
       - name: Normal
         range_male: {high: 3}
@@ -1943,8 +2783,15 @@ topics:
     - id: qp_qs
       name: Qp:Qs
       full_name: Pulmonary-to-systemic flow ratio
-      source: 2018, AHA/ACC, Guideline for the Management of Adults With Congenital
-        Heart Disease
+      unit: ''
+      source: 2015, ASE, ASD & PFO (Doppler Qp:Qs); 2018, AHA/ACC, ACHD; 2022, BSE, ACHD
+      how_to:
+        ru:
+        - 'Допплер: Qp:Qs = (площадь ПЖОТ × VTI ПЖОТ) / (площадь ВТЛЖ × VTI ВТЛЖ) (PW ПЖОТ
+          + PW ВТЛЖ, диаметры I–I).'
+        en:
+        - 'Doppler: Qp:Qs = (RVOT area × RVOT VTI) / (LVOT area × LVOT VTI) (PW RVOT + PW
+          LVOT, I–I diameters).'
       gradations:
       - name: Hemodynamically significant shunt
         range_male: {low: 1.5}

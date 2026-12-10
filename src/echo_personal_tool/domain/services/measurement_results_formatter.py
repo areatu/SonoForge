@@ -451,7 +451,7 @@ def _build_chamber_rows(rows: list[OverlayRow], snapshot: MeasurementSnapshot) -
             )
 
     if snapshot.rv_fac_percent is not None:
-        _push(rows, _label("result.fac"), "rv.fac", snapshot.rv_fac_percent, "%", param_id="fac")
+        _push(rows, _label("result.fac"), "rv.fac", snapshot.rv_fac_percent, "%", param_id="fac_rv")
 
     if snapshot.diastology_grade:
         rows.append(
