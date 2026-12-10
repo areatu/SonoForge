@@ -27,9 +27,7 @@ def save_study_comment(study_uid: str, comment: str, *, path: Path | None = None
     target = Path(path) if path is not None else _db_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(target, timeout=3.0) as db:
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS study_comments (study_uid TEXT PRIMARY KEY, comment TEXT NOT NULL)"
-        )
+        db.execute("CREATE TABLE IF NOT EXISTS study_comments (study_uid TEXT PRIMARY KEY, comment TEXT NOT NULL)")
         if value:
             db.execute(
                 "INSERT INTO study_comments(study_uid, comment) VALUES (?, ?) "
@@ -49,9 +47,7 @@ def load_study_comment(study_uid: str, *, path: Path | None = None) -> str:
     if not target.is_file():
         return ""
     with sqlite3.connect(target, timeout=3.0) as db:
-        exists = db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='study_comments'"
-        ).fetchone()
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='study_comments'").fetchone()
         if exists is None:
             return ""
         row = db.execute("SELECT comment FROM study_comments WHERE study_uid = ?", (uid,)).fetchone()

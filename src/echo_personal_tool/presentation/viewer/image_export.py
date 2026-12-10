@@ -190,11 +190,15 @@ class ExportController:
             geo = v._graphics.geometry()
             cropped = full.copy(geo.x(), geo.y(), geo.width(), geo.height())
             if cropped.isNull():
-                QMessageBox.warning(v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path))
+                QMessageBox.warning(
+                    v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path)
+                )
                 return
             v.composite_frame_export(cropped, geo)
             if not cropped.save(path):
-                QMessageBox.warning(v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path))
+                QMessageBox.warning(
+                    v, tr("viewer.save_frame_failed.title"), tr("viewer.save_frame_failed.body", path=path)
+                )
 
     def composite_frame_export(self, capture: QPixmap, geo: QRect) -> None:
         """Paint the pyqtgraph scene and the Qt overlay labels into *capture*.

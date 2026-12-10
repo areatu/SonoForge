@@ -580,8 +580,7 @@ class MeasurementPersistence(QObject):
                     sources = describe_study(study)
                     record = self.repository.load(uid)
                     if record and any(
-                        key in record["sources"] and record["sources"][key] != value
-                        for key, value in sources.items()
+                        key in record["sources"] and record["sources"][key] != value for key, value in sources.items()
                     ):
                         raise MeasurementStorageError("source")
                     self._contexts[uid] = (record, sources)
