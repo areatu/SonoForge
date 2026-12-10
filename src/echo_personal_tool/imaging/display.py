@@ -100,6 +100,9 @@ def to_grayscale_array(frame: np.ndarray) -> np.ndarray:
         return arr.astype(np.float32)
 
     if arr.ndim == 3 and arr.shape[2] >= 3:
+        if arr.dtype == np.float64:
+            # cvtColor rejects CV_64F; luma is exact enough in float32.
+            return arr[..., :3].astype(np.float32) @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
         arr = np.ascontiguousarray(arr)  # Safety for cv2
         gray_u8 = cv2.cvtColor(arr[..., :3], cv2.COLOR_RGB2GRAY)
         return gray_u8.astype(np.float32)

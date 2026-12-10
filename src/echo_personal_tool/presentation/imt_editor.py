@@ -25,6 +25,7 @@ from echo_personal_tool.domain.models.imt import ImtPolicy, ImtRefusal, ImtSourc
 from echo_personal_tool.domain.models.imt_region import Polygon
 from echo_personal_tool.domain.models.viewer_state import ViewerState
 from echo_personal_tool.domain.services.imt_validation import imt_key
+from echo_personal_tool.imaging.display import to_grayscale_array
 from echo_personal_tool.presentation.dark_theme import get_theme_tokens
 from echo_personal_tool.presentation.imt_panel import build_imt_panel
 
@@ -385,7 +386,9 @@ class ImtEditor(QWidget):
         image = self.host._controller.frame_access.frame(state.instance.path, state.current_frame_index)
         if image is None:
             raise ImtRefusal("frame_not_resident")
-        return cast(np.ndarray, image)
+        # Packed B-mode screens carry an RGB ECG/cursor overlay, so the stored
+        # frame is often 3-D. Detect on the same luminance the viewer shows.
+        return to_grayscale_array(cast(np.ndarray, image))
 
     def store(self) -> Any:
         services = services_of(self.host._controller)
