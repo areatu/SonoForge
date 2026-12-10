@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QStackedWidget,
@@ -164,6 +165,7 @@ from echo_personal_tool.presentation.orthanc_dialog.patient_history import (
     request_patient_history,
 )
 from echo_personal_tool.presentation.orthanc_dialog.studies_loaded import on_studies_loaded
+from echo_personal_tool.presentation.orthanc_dialog.study_comment_controller import StudyCommentController
 from echo_personal_tool.presentation.orthanc_preview_loader import OrthancPreviewLoader
 from echo_personal_tool.presentation.orthanc_study_delegate import (
     ROLE_CHECKED,
@@ -507,6 +509,8 @@ def _known_series_uids(series_cache: dict[str, list[SeriesInfo]], study_uid: str
 
 
 class OrthancStudyDialog(QDialog):
+    _comment_edit: QPlainTextEdit
+    _comment_save_btn: QPushButton
     """Browse studies with a master–detail layout and download the selection."""
 
     # Batch state lives in exactly one owner (application/download_batch.py).
@@ -675,13 +679,6 @@ class OrthancStudyDialog(QDialog):
         self._prefetching: set[str] = set()
         self._pending_action: str | None = None
         self._current_study_uid = ""
-        self._comment_study_uid = ""
-        self._loading_study_comment = False
-        self._comment_dirty = False
-        self._comment_timer = QTimer(self)
-        self._comment_timer.setSingleShot(True)
-        self._comment_timer.setInterval(500)
-        self._comment_timer.timeout.connect(self._save_study_comment)
         self._sort_mode = "date_desc"
 
         self._search_timer = QTimer(self)
@@ -697,7 +694,13 @@ class OrthancStudyDialog(QDialog):
         self.setMinimumSize(760, 480)
 
         self._build_ui()
-        self.finished.connect(lambda _result: self._save_study_comment())
+        self._study_comment_controller = StudyCommentController(
+            self,
+            self._comment_edit,
+            self._comment_save_btn,
+            self._set_status,
+        )
+        self.finished.connect(lambda _result: self._study_comment_controller.save())
         self._restore_ui_preferences()
         self._init_timer.start(0)
 
@@ -1364,9 +1367,9 @@ class OrthancStudyDialog(QDialog):
         study_uid = current.data(0, ROLE_UID)
         if not study_uid:
             return
-        self._save_study_comment()
+        self._study_comment_controller.save()
         self._current_study_uid = str(study_uid)
-        self._load_study_comment(self._current_study_uid)
+        self._study_comment_controller.load(self._current_study_uid)
         self._show_study_details(self._current_study_uid)
         self._populate_series(self._current_study_uid)
 
@@ -1378,46 +1381,6 @@ class OrthancStudyDialog(QDialog):
         self._on_clear_selection()
         self._set_study_selected(str(study_uid), True)
         self._on_load()
-
-    def _on_study_comment_changed(self) -> None:
-        if self._loading_study_comment or not self._comment_study_uid:
-            return
-        self._comment_dirty = True
-        self._comment_save_btn.setEnabled(True)
-        self._comment_timer.start()
-
-    def _load_study_comment(self, study_uid: str) -> None:
-        from echo_personal_tool.infrastructure.study_comment_store import load_study_comment
-
-        self._comment_timer.stop()
-        self._comment_study_uid = study_uid
-        self._comment_dirty = False
-        self._loading_study_comment = True
-        try:
-            self._comment_edit.setPlainText(load_study_comment(study_uid))
-        except Exception as exc:  # noqa: BLE001 - comments are a local convenience
-            log.warning("Could not load local study comment (%s)", type(exc).__name__)
-            self._comment_edit.clear()
-        finally:
-            self._loading_study_comment = False
-        self._comment_save_btn.setEnabled(False)
-        self._comment_edit.setEnabled(True)
-        self._comment_save_btn.setEnabled(False)
-
-    def _save_study_comment(self) -> None:
-        self._comment_timer.stop()
-        if not self._comment_dirty or not self._comment_study_uid:
-            return
-        from echo_personal_tool.infrastructure.study_comment_store import save_study_comment
-
-        try:
-            save_study_comment(self._comment_study_uid, self._comment_edit.toPlainText())
-        except Exception as exc:  # noqa: BLE001 - do not block PACS browsing
-            log.warning("Could not save local study comment (%s)", type(exc).__name__)
-            self._set_status(tr("orthanc.study_comment_save_failed"))
-            return
-        self._comment_dirty = False
-        self._comment_save_btn.setEnabled(False)
 
     def _show_study_details(self, study_uid: str) -> None:
         study = self._study_by_uid(study_uid)
