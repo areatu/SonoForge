@@ -233,13 +233,9 @@ def restart_command() -> tuple[str, list[str]]:
 
 def _saved_ui_scale_percent() -> int:
     """The multiplier the next run reads from the saved preferences."""
-    try:
-        from echo_personal_tool.infrastructure.user_preferences import load_user_preferences
+    from echo_personal_tool.infrastructure.user_preferences import load_user_preferences
 
-        return normalize_ui_scale(getattr(load_user_preferences(), "ui_scale_percent", UI_SCALE_AUTO))
-    except Exception as exc:  # noqa: BLE001 - a restart must not fail on a probe
-        log_boundary_failure(logger, "ui_scale.restart", exc, code="unavailable", level=logging.DEBUG)
-        return UI_SCALE_AUTO
+    return normalize_ui_scale(getattr(load_user_preferences(), "ui_scale_percent", UI_SCALE_AUTO))
 
 
 def _start_detached(program: str, args: list[str], environment: dict[str, str]) -> bool:
