@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+from echo_personal_tool.infrastructure import ui_scale as ui_scale_module
 from echo_personal_tool.infrastructure.ui_scale import (
     HINT_MIN_PHYSICAL_WIDTH,
     HINT_SUGGESTED_PERCENT,
@@ -29,11 +30,15 @@ from echo_personal_tool.infrastructure.ui_scale import (
     UI_SCALE_AUTO,
     UI_SCALE_CHOICES,
     UI_SCALE_ENV_VAR,
+    UI_SCALE_OWN_ENV_VAR,
     apply_ui_scale_environment,
     format_scale_factor,
     normalize_ui_scale,
+    owns_scale_variable,
     physical_screen_width,
+    restart_application,
     restart_command,
+    restart_environment,
     scale_factor_value,
     should_suggest_scale,
 )
@@ -82,6 +87,107 @@ def test_environment_keeps_an_externally_set_multiplier_on_auto() -> None:
     env = {UI_SCALE_ENV_VAR: "1.25"}
     apply_ui_scale_environment(UI_SCALE_AUTO, environ=env)
     assert env[UI_SCALE_ENV_VAR] == "1.25"
+    assert UI_SCALE_OWN_ENV_VAR not in env
+
+
+# ── D-01: the variable we wrote must not survive a switch back to Auto ──
+
+
+def test_a_written_multiplier_is_marked_as_ours() -> None:
+    env: dict[str, str] = {}
+    apply_ui_scale_environment(150, environ=env)
+    assert env == {UI_SCALE_ENV_VAR: "1.5", UI_SCALE_OWN_ENV_VAR: "1"}
+    assert owns_scale_variable(env) is True
+
+
+def test_auto_removes_the_multiplier_we_wrote() -> None:
+    """150 % → Auto in the same process tree: the variable must go, not linger."""
+    env: dict[str, str] = {}
+    apply_ui_scale_environment(150, environ=env)
+    apply_ui_scale_environment(UI_SCALE_AUTO, environ=env)
+    assert UI_SCALE_ENV_VAR not in env
+    assert UI_SCALE_OWN_ENV_VAR not in env
+
+    # 100 % means "do not scale" just like Auto: it clears ours as well.
+    apply_ui_scale_environment(175, environ=env)
+    apply_ui_scale_environment(100, environ=env)
+    assert UI_SCALE_ENV_VAR not in env
+
+
+def test_auto_keeps_a_multiplier_without_our_marker() -> None:
+    """A QT_SCALE_FACTOR the user set by hand stays theirs (no marker)."""
+    env = {UI_SCALE_ENV_VAR: "1.25"}
+    assert owns_scale_variable(env) is False
+    apply_ui_scale_environment(UI_SCALE_AUTO, environ=env)
+    assert env[UI_SCALE_ENV_VAR] == "1.25"
+
+    # A stale marker without a value, or with an unusable one, proves nothing.
+    assert owns_scale_variable({UI_SCALE_OWN_ENV_VAR: "1"}) is False
+    assert owns_scale_variable({UI_SCALE_ENV_VAR: "1.5"}) is False
+    assert owns_scale_variable({UI_SCALE_ENV_VAR: "abc", UI_SCALE_OWN_ENV_VAR: "1"}) is False
+    assert owns_scale_variable({UI_SCALE_ENV_VAR: "0", UI_SCALE_OWN_ENV_VAR: "1"}) is False
+
+
+def test_restart_environment_carries_the_saved_value_not_the_inherited_one() -> None:
+    """The child of a restart starts from the setting, never from the last run."""
+    current = {UI_SCALE_ENV_VAR: "1.5", UI_SCALE_OWN_ENV_VAR: "1", "PATH": "/usr/bin"}
+    child = restart_environment(UI_SCALE_AUTO, environ=current)
+    assert UI_SCALE_ENV_VAR not in child
+    assert UI_SCALE_OWN_ENV_VAR not in child
+    assert child["PATH"] == "/usr/bin"
+
+    child = restart_environment(125, environ=current)
+    assert child[UI_SCALE_ENV_VAR] == "1.25"
+    assert child[UI_SCALE_OWN_ENV_VAR] == "1"
+
+    # The parent is untouched: the running copy keeps its own multiplier.
+    assert current[UI_SCALE_ENV_VAR] == "1.5"
+
+
+def test_restart_environment_keeps_a_foreign_multiplier() -> None:
+    current = {UI_SCALE_ENV_VAR: "2", "PATH": "/usr/bin"}
+    child = restart_environment(UI_SCALE_AUTO, environ=current)
+    assert child[UI_SCALE_ENV_VAR] == "2"
+    assert UI_SCALE_OWN_ENV_VAR not in child
+
+    # An explicit choice still wins over the inherited foreign value.
+    child = restart_environment(125, environ=current)
+    assert child[UI_SCALE_ENV_VAR] == "1.25"
+    assert child[UI_SCALE_OWN_ENV_VAR] == "1"
+
+
+def test_restart_never_marks_a_foreign_value_as_ours() -> None:
+    current = {UI_SCALE_ENV_VAR: "2"}
+    child = restart_environment(UI_SCALE_AUTO, environ=current)
+    assert owns_scale_variable(child) is False
+
+
+def test_restart_application_starts_the_child_with_the_saved_multiplier(monkeypatch) -> None:
+    """End to end through the seam: what the child process would see."""
+    monkeypatch.setattr(ui_scale_module, "_saved_ui_scale_percent", lambda: UI_SCALE_AUTO)
+    monkeypatch.setattr(sys, "argv", ["sonoforge"])
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    for key in (UI_SCALE_ENV_VAR, UI_SCALE_OWN_ENV_VAR, "SONOFORGE_TEST_KEEP"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(UI_SCALE_ENV_VAR, "1.5")
+    monkeypatch.setenv(UI_SCALE_OWN_ENV_VAR, "1")
+    monkeypatch.setenv("SONOFORGE_TEST_KEEP", "1")
+    started: dict[str, object] = {}
+
+    def fake_start(program: str, args: list[str], environment: dict[str, str]) -> bool:
+        started.update(program=program, args=args, environment=environment)
+        return True
+
+    monkeypatch.setattr(ui_scale_module, "_start_detached", fake_start)
+
+    assert restart_application() is True
+    assert started["program"] == sys.executable
+    assert started["args"] == ["-m", "echo_personal_tool"]
+    environment = started["environment"]
+    assert isinstance(environment, dict)
+    assert UI_SCALE_ENV_VAR not in environment
+    assert UI_SCALE_OWN_ENV_VAR not in environment
+    assert environment["SONOFORGE_TEST_KEEP"] == "1"
 
 
 def test_preferences_round_trip_the_multiplier(tmp_path, monkeypatch) -> None:
