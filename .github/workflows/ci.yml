@@ -417,11 +417,20 @@ jobs:
           fi
           exit 0
 
+      # The inventory is written by a plugin inside the pytest run: a cancelled
+      # or killed run leaves a truncated file behind, and `if: always()` used to
+      # publish it as evidence. A re-run of that job could not replace it
+      # (`overwrite` defaults to false) and `download-artifact` resolves the
+      # name to the newest file, so the verifier in `logic_evidence` consumed
+      # the poisoned archive from the first attempt. Diagnostics are therefore
+      # uploaded only after the run and the count gate succeeded, and a same-run
+      # retry replaces the archive instead of failing on the existing name.
       - name: Upload logic test timings and inventory
-        if: always() && runner.os == 'Linux'
+        if: success() && runner.os == 'Linux'
         uses: actions/upload-artifact@v7
         with:
           name: pytest-logic-diagnostics-ubuntu-latest-py3.11-shard-${{ matrix.shard }}
+          overwrite: true
           path: |
             /tmp/pytest.log
             /tmp/pytest-metrics.json
@@ -575,10 +584,11 @@ jobs:
         run: |
           uv run --no-sync pytest tests/compat/test_windows_paths.py -vv --tb=short --no-header
       - name: Upload platform logic diagnostics
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v7
         with:
           name: pytest-logic-diagnostics-${{ matrix.os }}-py${{ matrix.python-version }}-shard-${{ matrix.shard }}
+          overwrite: true
           path: |
             pytest.log
             pytest-metrics.json
@@ -606,11 +616,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Fail closed on stray or missing evidence. `download-artifact`
+          # resolves each artifact name to a single (newest) archive, so a
+          # re-run used to leave the truncated inventory of the cancelled
+          # attempt as the winner of that name and the merge below consumed it
+          # (run 48644271248: "shard 1 failed or never finished"). The counts
+          # below turn that into a named cause and never accept a silently
+          # disappeared shard either.
+          expected=0
           for cell in ubuntu-latest-py3.11 ubuntu-latest-py3.12 ubuntu-latest-py3.13 windows-latest-py3.11 macos-latest-py3.11; do
+            shards=(logic-input/pytest-logic-diagnostics-$cell-shard-*/pytest-metrics.json)
+            if [ "${#shards[@]}" -ne 3 ]; then
+              echo "::error title=logic diagnostics::expected 3 shard inventories for $cell, found ${#shards[@]}"
+              exit 1
+            fi
+            expected=$((expected + 3))
             python .github/scripts/merge_logic_shards.py \
-              --inputs logic-input/pytest-logic-diagnostics-$cell-shard-*/pytest-metrics.json \
+              --inputs "${shards[@]}" \
               --shards 3 --output logic-merged/$cell.json --github-summary
           done
+          total="$(find logic-input -name 'pytest-metrics.json' | wc -l)"
+          if [ "$total" -ne "$expected" ]; then
+            echo "::error title=logic diagnostics::$total inventories for $expected expected shards; an unexpected artifact matched the pattern"
+            find logic-input -name 'pytest-metrics.json' | sort
+            exit 1
+          fi
           python .github/scripts/check_required_tests.py \
             --metrics logic-merged/ubuntu-latest-py3.11.json \
             --required .github/required-tests/formulas.txt
@@ -1008,11 +1038,16 @@ jobs:
           print(f"::error title=GUI shard worker context::{safe[:60000]}")
           PY
 
+      # Same rule as the logic jobs: never publish (or re-publish) a
+      # diagnostics archive for a run that did not finish, because
+      # `download-artifact` resolves the name to the newest file and the
+      # coverage job would then verify a poisoned inventory.
       - name: Upload GUI test timings and inventory
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v7
         with:
           name: pytest-gui-diagnostics-shard-${{ matrix.shard }}
+          overwrite: true
           path: |
             /tmp/pytest.log
             /tmp/pytest-metrics.json
