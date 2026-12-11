@@ -37,6 +37,7 @@ class ImtPanelPort(Protocol):
     edit_boundaries: QCheckBox
     accept_button: QPushButton
     propose_button: QPushButton
+    guide_button: QPushButton
     details: QScrollArea
 
     @property
@@ -44,6 +45,7 @@ class ImtPanelPort(Protocol):
     def run(self, callback: Callable[[], None]) -> None: ...
     def start_selection(self) -> None: ...
     def set_boundary_editing(self, enabled: bool) -> None: ...
+    def draw_guides(self) -> None: ...
     def accept_result(self) -> None: ...
     def reject(self) -> None: ...
     def restore_dicom_scale(self) -> None: ...
@@ -62,18 +64,7 @@ def build_imt_panel(editor: ImtPanelPort) -> None:
     heading = QHBoxLayout()
     heading.addWidget(QLabel(tr("imt.open")))
     heading.addStretch()
-    heading.addWidget(QLabel(tr("imt.side")))
-    editor.side = QComboBox()
-    editor.side.addItems(["R", "L"])
-    heading.addWidget(editor.side)
-    editor.more = QCheckBox(tr("imt.more"))
-    heading.addWidget(editor.more)
-    layout.addLayout(heading)
-    select = QPushButton(tr("imt.select"))
-    select.clicked.connect(lambda: editor.run(editor.start_selection))
-    selection_row = QHBoxLayout()
-    selection_row.addWidget(select, 1)
-    selection_row.addWidget(QLabel(tr("imt.angle")))
+    heading.addWidget(QLabel(tr("imt.angle")))
     editor.angle = QDoubleSpinBox()
     editor.angle.setRange(-45, 45)
     editor.angle.setDecimals(1)
@@ -82,15 +73,30 @@ def build_imt_panel(editor: ImtPanelPort) -> None:
     editor.angle.setToolTip(tr("imt.rotate_hint"))
     editor.angle.setEnabled(False)
     editor.angle.valueChanged.connect(lambda angle: editor.run(lambda: editor.rotate_selection(angle)))
-    selection_row.addWidget(editor.angle)
+    heading.addWidget(editor.angle)
     reset = QPushButton("0°")
     reset.setToolTip(tr("imt.angle_reset"))
     reset.clicked.connect(lambda: editor.angle.setValue(0))
-    selection_row.addWidget(reset)
+    heading.addWidget(reset)
+    heading.addWidget(QLabel(tr("imt.side")))
+    editor.side = QComboBox()
+    editor.side.addItems(["R", "L"])
+    heading.addWidget(editor.side)
+    editor.more = QCheckBox(tr("imt.more"))
+    heading.addWidget(editor.more)
+    layout.addLayout(heading)
+    selection_row = QHBoxLayout()
+    select = QPushButton(tr("imt.select"))
+    select.clicked.connect(lambda: editor.run(editor.start_selection))
+    selection_row.addWidget(select, 1)
+    editor.guide_button = QPushButton(tr("imt.draw_guides"))
+    editor.guide_button.setToolTip(tr("imt.draw_guides_hint"))
+    editor.guide_button.clicked.connect(lambda: editor.run(editor.draw_guides))
+    selection_row.addWidget(editor.guide_button, 1)
     editor.propose_button = QPushButton(tr("imt.run_auto"))
     editor.propose_button.setEnabled(False)
     editor.propose_button.clicked.connect(lambda: editor.run(editor.propose))
-    selection_row.addWidget(editor.propose_button)
+    selection_row.addWidget(editor.propose_button, 1)
     layout.addLayout(selection_row)
     metrics = QHBoxLayout()
     editor.metrics = {}

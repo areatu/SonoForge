@@ -47,8 +47,11 @@ def _positive_edges(crop: np.ndarray) -> np.ndarray:
     if high - low <= np.finfo(float).eps * max(1.0, abs(float(high))):
         raise ImtRefusal("flat_roi")
     normalised = np.clip((crop - low) / (high - low), 0.0, 1.0)
-    # Technical denoising parameter, not a clinical wall/IMT cutoff.
-    return np.asarray(np.maximum(np.gradient(gaussian_filter(normalised, sigma=0.8), axis=0), 0.0))
+    # Technical denoising parameter, not a clinical wall/IMT cutoff. The crop is
+    # meant to be wall-aligned, so most noise is smoothed *along* the wall
+    # (axis=1); a small blur across it keeps each edge at its own depth.
+    smoothed = gaussian_filter(normalised, sigma=(0.8, 2.4))
+    return np.asarray(np.maximum(np.gradient(smoothed, axis=0), 0.0))
 
 
 def _trace(edge: np.ndarray, lower: np.ndarray, upper: np.ndarray, policy: ImtPolicy) -> np.ndarray:
@@ -118,6 +121,18 @@ def detect_boundaries(
     )
 
 
+def _profile_match(profile: np.ndarray, first: int, second: int) -> float:
+    """Score an edge pair against the bright-dark-bright far-wall profile.
+
+    Both interfaces give a positive rise; the media between them is dark, so a
+    quiet gap is expected. Two strong rises separated by a noisy band therefore
+    score lower than the same rises over a quiet media layer.
+    """
+    gap_start, gap_end = first + 2, second - 1
+    gap = float(np.mean(profile[gap_start:gap_end])) if gap_end > gap_start else 0.0
+    return float(profile[first] + profile[second]) - gap
+
+
 def automatic_hints(evidence: np.ndarray, source: ImtSource, policy: ImtPolicy) -> tuple[float, float]:
     """Seed the two strongest compatible positive edges inside a selected wall ROI.
 
@@ -128,7 +143,7 @@ def automatic_hints(evidence: np.ndarray, source: ImtSource, policy: ImtPolicy) 
     peaks, _ = find_peaks(profile, height=policy.min_edge_contrast)
     row_mm = source.calibration.spacing[0]
     candidates = [
-        (float(profile[a] + profile[b]), int(a), int(b))
+        (_profile_match(profile, int(a), int(b)), int(a), int(b))
         for a in peaks
         for b in peaks
         if a < b
