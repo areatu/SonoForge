@@ -349,9 +349,7 @@ class ImtEditor(QWidget):
         x0, x1 = values[0], values[2]
         # The upper stroke is the lumen edge whatever order it was drawn in.
         ordered = sorted(self.guide_lines, key=lambda line: line[0].y() + line[1].y())
-        self.fields["guides"].setText(
-            ",".join(f"{guide_y(line, x):.1f}" for line in ordered for x in (x0, x1))
-        )
+        self.fields["guides"].setText(",".join(f"{guide_y(line, x):.1f}" for line in ordered for x in (x0, x1)))
         self.clear_guides()
         self.propose()
 
