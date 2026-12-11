@@ -257,6 +257,34 @@ class RealPytestTests(unittest.TestCase):
 
 
 class WorkflowWiringTests(unittest.TestCase):
+    def test_diagnostics_are_never_published_by_an_unfinished_run(self):
+        """Run 48644271248: a cancelled attempt left a 490 KB inventory that a
+        re-run could not replace, so the verifier merged the poisoned evidence.
+
+        Every diagnostics upload must therefore depend on `success()` (the run
+        and its count gate) and must be allowed to replace a same-run archive;
+        the verifier must reject two directories for one cell before merging.
+        """
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        steps = workflow.split("\n      - ")
+        uploads = [
+            step
+            for step in steps
+            if step.startswith("name: Upload")
+            and "uses: actions/upload" in step
+            and ("name: pytest-logic-diagnostics" in step or "name: pytest-gui-diagnostics" in step)
+        ]
+        self.assertEqual(len(uploads), 3, "logic (Linux), platform compat and GUI diagnostics")
+        for block in uploads:
+            with self.subTest(block=block.splitlines()[0]):
+                self.assertIn("if: success()", block)
+                self.assertIn("overwrite: true", block)
+                self.assertNotIn("if: always()", block)
+        evidence = workflow.split("  logic_evidence:\n", 1)[1].split("  test_regression:\n", 1)[0]
+        self.assertIn('if [ "${#shards[@]}" -ne 3 ]', evidence)
+        self.assertIn('--inputs "${shards[@]}"', evidence)
+        self.assertIn("inventories for $expected expected shards", evidence)
+
     def test_documentation_contracts_run_in_fast_lint_without_qt(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         lint = workflow.split("  lint:\n", 1)[1].split("  typecheck:\n", 1)[0]
