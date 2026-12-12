@@ -191,13 +191,6 @@ class FakeViewer:
     def is_vessel_available(self) -> bool:
         return self._vessel_available
 
-    def _show_vessel_sensitivity_overlay(self) -> None:
-        self._vessel_sensitivity.show()
-        VesselToolsController(self).position_sensitivity_overlay()
-
-    def _update_vessel_cycle_selection_label(self) -> None:
-        VesselToolsController(self).update_cycle_selection_label()
-
     def _effective_pixel_spacing(self) -> tuple[Any, bool]:
         return (0.1, 0.1), self._spacing_calibrated
 

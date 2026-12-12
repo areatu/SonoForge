@@ -26,7 +26,7 @@ from echo_personal_tool.infrastructure.measurements_encryption import (
     is_encrypted_envelope,
 )
 
-_UTC = timezone.utc  # noqa: UP017 - datetime.UTC migration deferred (ruff target py310)
+_UTC = timezone.utc  # datetime.UTC migration deferred (ruff target py310)
 
 
 class MeasurementRepository:

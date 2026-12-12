@@ -271,7 +271,7 @@ class AutoEfResultDialog(QDialog):
         self._apply_validation_summary()
         self._refresh_all()
 
-    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt naming
+    def showEvent(self, event: QShowEvent) -> None:  # Qt naming
         """Refresh the external-validation line on every show (live recompute).
 
         The summary is recomputed from the recorded operator inputs (see

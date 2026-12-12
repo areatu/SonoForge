@@ -427,11 +427,11 @@ class ReportValueCard(QFrame):
 
     # ── events ───────────────────────────────────────────────────────
 
-    def enterEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def enterEvent(self, event) -> None:  # Qt API
         self.hover_entered.emit()
         super().enterEvent(event)
 
-    def leaveEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def leaveEvent(self, event) -> None:  # Qt API
         self.hover_left.emit()
         super().leaveEvent(event)
 

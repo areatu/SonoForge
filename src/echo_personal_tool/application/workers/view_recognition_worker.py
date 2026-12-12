@@ -45,7 +45,7 @@ class ViewRecognitionWorker(QRunnable):
         self.signals = ViewRecognitionSignals()
         self.setAutoDelete(True)
 
-    def run(self) -> None:  # noqa: D102 - QRunnable entry point
+    def run(self) -> None:  # QRunnable entry point
         try:
             suggestion = self._workflow.suggest(
                 self._frames,

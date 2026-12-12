@@ -52,7 +52,7 @@ def _reduce_motion() -> bool:
         from echo_personal_tool.presentation.ui_animations import _reduce_motion_enabled
 
         return _reduce_motion_enabled()
-    except Exception as exc:  # noqa: BLE001 - a missing preference must not break a click
+    except Exception as exc:  # a missing preference must not break a click
         log_boundary_failure(logger, "theme.reduce_motion_probe", exc, code="invalid", level=logging.DEBUG)
         return False
 
@@ -122,8 +122,8 @@ class _FeedbackOverlay(QWidget):
         self.hide()
         self.setGraphicsEffect(None)
 
-    hoverLevel = Property(float, hover_level, set_hover_level)  # noqa: N815 - Qt property
-    pressLevel = Property(float, press_level, set_press_level)  # noqa: N815 - Qt property
+    hoverLevel = Property(float, hover_level, set_hover_level)  # Qt property
+    pressLevel = Property(float, press_level, set_press_level)  # Qt property
 
 
 class ButtonFeedback(QObject):
@@ -204,7 +204,7 @@ class ButtonFeedback(QObject):
     # ── button events ──────────────────────────────────────────────
 
     # Qt's C++ virtuals are camelCase; renaming them drops the override.
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if self._detached:
             return False
         kind = event.type()

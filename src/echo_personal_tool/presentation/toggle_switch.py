@@ -36,10 +36,10 @@ class ToggleSwitch(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setAccessibleName(self.tr("Switch"))
 
-    def sizeHint(self):  # noqa: ANN201 - Qt signature
+    def sizeHint(self):  # Qt signature
         return self.minimumSizeHint()
 
-    def minimumSizeHint(self):  # noqa: ANN201 - Qt signature
+    def minimumSizeHint(self):  # Qt signature
         from PySide6.QtCore import QSize
 
         return QSize(TOGGLE_WIDTH, TOGGLE_HEIGHT)
@@ -61,7 +61,7 @@ class ToggleSwitch(QWidget):
         """Panel-friendly alias of :meth:`setChecked` (no signal)."""
         self.setChecked(checked, emit=False)
 
-    def setAccessibleState(self, checked: bool) -> None:  # noqa: N802 - Qt name
+    def setAccessibleState(self, checked: bool) -> None:  # Qt name
         base = self.accessibleName() or self.tr("Switch")
         state = self.tr("on") if checked else self.tr("off")
         self.setAccessibleDescription(f"{base}: {state}")
@@ -71,14 +71,14 @@ class ToggleSwitch(QWidget):
 
     # ── Interaction ────────────────────────────────────────────
 
-    def mousePressEvent(self, event) -> None:  # noqa: ANN001, N802 - Qt
+    def mousePressEvent(self, event) -> None:  # Qt
         if event.button() == Qt.MouseButton.LeftButton:
             self.toggle()
             event.accept()
             return
         super().mousePressEvent(event)
 
-    def keyPressEvent(self, event) -> None:  # noqa: ANN001, N802 - Qt
+    def keyPressEvent(self, event) -> None:  # Qt
         if event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Enter, Qt.Key.Key_Return):
             self.toggle()
             event.accept()
@@ -87,7 +87,7 @@ class ToggleSwitch(QWidget):
 
     # ── Painting ───────────────────────────────────────────────
 
-    def paintEvent(self, event) -> None:  # noqa: ANN001, N802 - Qt
+    def paintEvent(self, event) -> None:  # Qt
         tokens = get_theme_tokens()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)

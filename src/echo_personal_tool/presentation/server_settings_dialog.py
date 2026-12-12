@@ -698,7 +698,7 @@ def notify_listener_settings_changed() -> None:
     for callback in list(_listener_settings_callbacks):
         try:
             callback()
-        except Exception:  # noqa: BLE001 - a broken listener callback must not block saving
+        except Exception:  # a broken listener callback must not block saving
             logging.getLogger(__name__).warning("listener settings callback failed")
 
 
@@ -769,7 +769,7 @@ class _DimseEchoSignals(QObject):
 class _DimseEchoTask(QRunnable):
     """Run C-ECHO on a worker thread."""
 
-    def __init__(self, client, signals: _DimseEchoSignals) -> None:  # noqa: ANN001
+    def __init__(self, client, signals: _DimseEchoSignals) -> None:
         super().__init__()
         self._client = client
         self._signals = signals
@@ -782,5 +782,5 @@ class _DimseEchoTask(QRunnable):
                 self._signals.result.emit(True, "")
             else:
                 self._signals.result.emit(False, "no response")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self._signals.result.emit(False, str(exc))

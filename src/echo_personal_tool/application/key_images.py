@@ -26,7 +26,7 @@ from echo_personal_tool.domain.models.metadata import InstanceMetadata
 from echo_personal_tool.domain.models.viewer_state import ViewerState
 from echo_personal_tool.infrastructure.key_image_repository import KeyImageRepository
 
-_UTC = timezone.utc  # noqa: UP017 - datetime.UTC migration deferred (ruff target py310)
+_UTC = timezone.utc  # datetime.UTC migration deferred (ruff target py310)
 
 
 def new_key_image(

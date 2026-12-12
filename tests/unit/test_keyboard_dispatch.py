@@ -11,6 +11,7 @@ the consumption contract stay pinned.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -138,6 +139,10 @@ class FakeViewer:
         self._graphics: Any = None
         self.visible = True
         self.text_input_focus = False
+        self._vessel_tools_controller = SimpleNamespace(
+            restore_average_label=lambda: self.calls.append(("vessel_label_restore",)),
+            update_cycle_selection_label=lambda: self.calls.append(("vessel_cycle_label",)),
+        )
 
     # -- test helpers over dispatcher-owned hooks ----------------------------
     def begin_caliper_drag(self) -> None:
@@ -167,14 +172,8 @@ class FakeViewer:
     def accept_vessel_measurement(self) -> None:
         self.calls.append(("vessel_accept",))
 
-    def _restore_vessel_average_label(self) -> None:
-        self.calls.append(("vessel_label_restore",))
-
     def clear_vessel_measurement(self) -> None:
         self.calls.append(("vessel_clear",))
-
-    def _update_vessel_cycle_selection_label(self) -> None:
-        self.calls.append(("vessel_cycle_label",))
 
     def _finish_active_freehand_contour(self) -> bool:
         return False

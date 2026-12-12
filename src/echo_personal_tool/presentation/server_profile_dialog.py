@@ -96,7 +96,7 @@ class ServerProfileDialog(QDialog):
                 item.setToolTip(status_text)
             self._list.addItem(item)
 
-    def _on_selection_changed(self, current: QListWidgetItem | None, _prev) -> None:  # noqa: ANN001
+    def _on_selection_changed(self, current: QListWidgetItem | None, _prev) -> None:
         has = current is not None
         self._btn_load.setEnabled(has)
         self._btn_delete.setEnabled(has)

@@ -87,7 +87,7 @@ class ComparisonWindow(Protocol):
 
     def _forward_pane_badges(self, left: str, right: str) -> None: ...
 
-    def statusBar(self) -> QStatusBar: ...  # noqa: N802 - Qt naming
+    def statusBar(self) -> QStatusBar: ...  # Qt naming
 
 
 class ComparisonCoordinator:
@@ -746,7 +746,7 @@ class ComparisonCoordinator:
                     return study.study_uid
         try:
             return self._window._controller.resolve_study_uid(instance)
-        except Exception as exc:  # noqa: BLE001 - unknown study must not break loading
+        except Exception as exc:  # unknown study must not break loading
             log_boundary_failure(logger, "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)
             return None
 

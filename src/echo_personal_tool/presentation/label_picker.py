@@ -758,7 +758,7 @@ class LabelPicker(QFrame):
 
     # ── Клавиатура и фокус ─────────────────────────────────────────
 
-    def focusNextPrevChild(self, next_child: bool) -> bool:  # noqa: N802
+    def focusNextPrevChild(self, next_child: bool) -> bool:
         """Перехватывать Tab/Shift+Tab внутри карточки для пролистывания подписей."""
         if next_child:
             self.cycle_next(emit_tab=True)
@@ -829,7 +829,7 @@ class LabelPicker(QFrame):
 
         return False
 
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is self._search:
             if event.type() == QEvent.Type.ShortcutOverride and isinstance(event, QKeyEvent):
                 if self._should_override_shortcut(event):

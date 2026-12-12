@@ -47,7 +47,7 @@ from echo_personal_tool.infrastructure.user_crypto import (
 from echo_personal_tool.infrastructure.user_repository import LocalUserRepository, UserStoreState
 
 logger = logging.getLogger(__name__)
-_UTC = timezone.utc  # noqa: UP017 - aligned with ruff target py310
+_UTC = timezone.utc  # aligned with ruff target py310
 
 SessionListener = Callable[[UserSession], None]
 RecordScope = Literal["all", "mine"]

@@ -715,7 +715,7 @@ class SystemBar(CaptionDragMixin, QWidget):
                 self._separators_enabled and any(button.isVisibleTo(self._actions_widget) for button in group),
             )
 
-    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+    def minimumSizeHint(self) -> QSize:  # Qt override
         # Actions drop their captions on a narrow row; the expanded labels must
         # not prevent the window from shrinking before resizeEvent can run.
         return QSize(0, super().minimumSizeHint().height())

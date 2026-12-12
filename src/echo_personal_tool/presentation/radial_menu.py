@@ -245,11 +245,11 @@ class RadialMenu(QWidget):
             self.dismissed.emit()
         self.close()
 
-    def showEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def showEvent(self, event) -> None:  # Qt override
         super().showEvent(event)
         QTimer.singleShot(0, self._start_following)
 
-    def hideEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def hideEvent(self, event) -> None:  # Qt override
         self._cursor_timer.stop()
         super().hideEvent(event)
 
@@ -284,16 +284,16 @@ class RadialMenu(QWidget):
             self.dismissed.emit()
         self.close()
 
-    def closeEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def closeEvent(self, event) -> None:  # Qt override
         if not self._resolved:
             self._resolved = True
             self.dismissed.emit()
         super().closeEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
         self.set_pointer(event.position())
 
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         self.release_at(event.position(), button=event.button())
 
     def release_at(self, local_pos: QPointF, *, button: Qt.MouseButton | None = None) -> None:
@@ -315,7 +315,7 @@ class RadialMenu(QWidget):
             return -1
         return sector_at(delta.x(), delta.y())
 
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+    def paintEvent(self, event: QPaintEvent) -> None:
         del event
         from echo_personal_tool.presentation.dark_theme import get_theme_tokens
 

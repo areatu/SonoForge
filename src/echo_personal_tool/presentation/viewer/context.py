@@ -244,11 +244,11 @@ def sync_viewer_context(viewer: Any, *, bump_generation: bool = False) -> Viewer
         if hasattr(controller, "set_context"):
             try:
                 controller.set_context(ctx)
-            except Exception as exc:  # noqa: BLE001, S110
+            except Exception as exc:
                 log_boundary_failure(logger, "viewer.context_propagate", exc, code="ui", level=logging.DEBUG)
         else:
             try:
                 controller.context = ctx
-            except Exception as exc:  # noqa: BLE001, S110
+            except Exception as exc:
                 log_boundary_failure(logger, "viewer.context_propagate", exc, code="ui", level=logging.DEBUG)
     return ctx

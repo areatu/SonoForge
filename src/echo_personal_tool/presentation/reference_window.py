@@ -168,7 +168,7 @@ class _ReferenceCaption(QWidget):
         self.setFixedHeight(title_bar_height(self, padding=16, minimum=34))
 
     # -- drag: the window manager moves the window (UD-13) -------------------
-    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt
+    def mousePressEvent(self, event) -> None:  # Qt
         if event.button() == Qt.MouseButton.LeftButton:
             global_pos = event.globalPosition().toPoint()
             self._drag_offset = global_pos - self._window.pos()
@@ -176,7 +176,7 @@ class _ReferenceCaption(QWidget):
             return
         super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt
+    def mouseMoveEvent(self, event) -> None:  # Qt
         drag_offset = getattr(self, "_drag_offset", None)
         if drag_offset is None or not event.buttons() & Qt.MouseButton.LeftButton:
             super().mouseMoveEvent(event)
@@ -192,12 +192,12 @@ class _ReferenceCaption(QWidget):
         if not self._system_move_active:
             self._drag_offset = global_pos - self._window.pos()
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt
+    def mouseReleaseEvent(self, event) -> None:  # Qt
         self._drag_offset = None
         self._system_move_active = False
         super().mouseReleaseEvent(event)
 
-    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt
+    def mouseDoubleClickEvent(self, event) -> None:  # Qt
         if event.button() == Qt.MouseButton.LeftButton:
             self._window.toggle_maximized()
             return
@@ -687,7 +687,7 @@ class ReferenceWindow(QDialog):
         """The values bound to the window (handbook ids → number)."""
         return dict(self._values)
 
-    def isMaximizedNow(self) -> bool:  # noqa: N802 - kept close to Qt spelling
+    def isMaximizedNow(self) -> bool:  # kept close to Qt spelling
         return self.isMaximized()
 
     # ── topics and chips ─────────────────────────────────────────────────
@@ -1007,11 +1007,11 @@ class ReferenceWindow(QDialog):
             )
         )
 
-    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt
+    def resizeEvent(self, event) -> None:  # Qt
         super().resizeEvent(event)
         self._rescale_image()
 
-    def eventFilter(self, watched, event) -> bool:  # noqa: ANN001 - Qt
+    def eventFilter(self, watched, event) -> bool:  # Qt
         if watched is self._image_label and event.type() == QEvent.Type.Resize:
             self._rescale_image()
         return super().eventFilter(watched, event)
@@ -1060,7 +1060,7 @@ class ReferenceWindow(QDialog):
             self.showMaximized()
         self._caption.apply_tokens()
 
-    def showEvent(self, event) -> None:  # noqa: N802 - Qt
+    def showEvent(self, event) -> None:  # Qt
         super().showEvent(event)
         if not self._selection_restored:
             self._selection_restored = True
@@ -1072,11 +1072,11 @@ class ReferenceWindow(QDialog):
         else:
             self._caption.search.setFocus(Qt.FocusReason.OtherFocusReason)
 
-    def closeEvent(self, event) -> None:  # noqa: N802 - Qt
+    def closeEvent(self, event) -> None:  # Qt
         self._settings.write(_GEOMETRY_KEY, self.saveGeometry())
         super().closeEvent(event)
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt
+    def keyPressEvent(self, event) -> None:  # Qt
         if event_matches_shortcut(event, "reference_window_close"):
             self.close()
             return

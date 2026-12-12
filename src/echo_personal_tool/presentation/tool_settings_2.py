@@ -82,7 +82,7 @@ class _KeyCapture(QLineEdit):
         self.setReadOnly(True)
         self.setPlaceholderText(tr("settings.record_key_hint"))
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def keyPressEvent(self, event) -> None:  # Qt override
         key = event.key()
         if key in (
             Qt.Key.Key_Control,
@@ -121,11 +121,11 @@ class _CompactActionButton(QPushButton):
             self.fontMetrics().elidedText(self._caption, Qt.TextElideMode.ElideRight, max(12, self.width() - 16))
         )
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._fit_caption()
 
-    def changeEvent(self, event) -> None:  # noqa: N802
+    def changeEvent(self, event) -> None:
         super().changeEvent(event)
         if hasattr(self, "_caption") and event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
             self._fit_caption()
@@ -268,7 +268,7 @@ class ToolSettings2Widget(QWidget):
         self._fit_editor_controls()
         self._refresh_all()
 
-    def showEvent(self, event) -> None:  # noqa: N802
+    def showEvent(self, event) -> None:
         super().showEvent(event)
         if not self._splitter_initialized:
             # QSplitter otherwise weights the initial 48/96/161 px size hints,

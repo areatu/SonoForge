@@ -88,7 +88,7 @@ class CaptionDragMixin:
 
     # ----- mouse -----------------------------------------------------------
 
-    def mousePressEvent(self, event) -> None:  # noqa: ANN001 - QMouseEvent
+    def mousePressEvent(self, event) -> None:  # QMouseEvent
         if event.button() != Qt.MouseButton.LeftButton or self._native_frame_active():
             super().mousePressEvent(event)  # type: ignore[misc]  # mypy does not check this file (outside tool.mypy.files)
             return
@@ -113,7 +113,7 @@ class CaptionDragMixin:
         self._caption_drag_offset = global_pos - window.pos()
         self._caption_system_move_active = False
 
-    def mouseMoveEvent(self, event) -> None:  # noqa: ANN001 - QMouseEvent
+    def mouseMoveEvent(self, event) -> None:  # QMouseEvent
         drag_offset = getattr(self, "_caption_drag_offset", None)
         if drag_offset is None or not event.buttons() & Qt.MouseButton.LeftButton:
             super().mouseMoveEvent(event)  # type: ignore[misc]  # mypy does not check this file (outside tool.mypy.files)
@@ -133,13 +133,13 @@ class CaptionDragMixin:
         if not self._caption_system_move_active:
             self._caption_drag_offset = global_pos - window.pos()
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: ANN001 - QMouseEvent
+    def mouseReleaseEvent(self, event) -> None:  # QMouseEvent
         self._caption_drag_origin = None
         self._caption_drag_offset = None
         self._caption_system_move_active = False
         super().mouseReleaseEvent(event)  # type: ignore[misc]  # mypy does not check this file (outside tool.mypy.files)
 
-    def mouseDoubleClickEvent(self, event) -> None:  # noqa: ANN001 - QMouseEvent
+    def mouseDoubleClickEvent(self, event) -> None:  # QMouseEvent
         if event.button() != Qt.MouseButton.LeftButton or self._native_frame_active() or not self.CAPTION_MOVE_ENABLED:
             super().mouseDoubleClickEvent(event)  # type: ignore[misc]  # mypy does not check this file (outside tool.mypy.files)
             return

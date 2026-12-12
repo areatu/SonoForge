@@ -135,6 +135,6 @@ def load_calibration() -> SamsungTickCalibration | None:
             image_height_ref=data["image_height_ref"],
             measured_points=measurements,
         )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.warning("Failed to load calibration: %s", type(e).__name__)
         return None

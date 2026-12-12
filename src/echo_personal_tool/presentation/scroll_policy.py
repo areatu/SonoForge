@@ -25,7 +25,7 @@ class ScrollSafeStyle(QProxyStyle):
         option: QStyleOption | None = None,
         widget: QWidget | None = None,
         return_data: Any = None,
-    ) -> int:  # noqa: N802
+    ) -> int:
         if hint == QStyle.StyleHint.SH_ComboBox_AllowWheelScrolling:
             return 0
         return int(super().styleHint(hint, option, widget, return_data))
@@ -44,7 +44,7 @@ class SpinBoxWheelGuard(QObject):
         self._field = field
         field.installEventFilter(self)
 
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if obj is self._field and event.type() == QEvent.Type.Wheel and not self._field.hasFocus():
             assert isinstance(event, QWheelEvent)
             event.ignore()

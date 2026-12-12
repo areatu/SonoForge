@@ -788,7 +788,7 @@ def _has_stored_portable_secrets() -> bool:
     """Whether the portable secrets file already holds encrypted tokens."""
     try:
         return any(str(key).strip() for key in _secrets_store().allKeys())
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         # QSettings implementations differ; an unreadable store must not be
         # mistaken for an empty one, because a new key would orphan tokens.
         raise PortableSecretStoreError("secrets_store_unreadable") from exc
@@ -934,7 +934,7 @@ def _decrypt_secret(token: str) -> str:
         return ""
     try:
         return cast(str, fernet.decrypt(token.encode("ascii")).decode("utf-8"))
-    except Exception:  # noqa: BLE001
+    except Exception:
         _keyring_logger.warning("portable password cannot be decrypted — re-enter the password")
         return ""
 
@@ -989,7 +989,7 @@ def _save_password_keyring(username: str, password: str) -> PasswordSaveStatus:
         except PortableSecretStoreError as exc:
             _keyring_logger.warning("portable secret store failed — password NOT saved (%s)", exc.code)
             return PasswordSaveStatus(False, exc.code)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             _keyring_logger.warning("portable secret store failed — password NOT saved (%s)", type(exc).__name__)
             return PasswordSaveStatus(False, "store_write_failed")
         return PasswordSaveStatus(True)
@@ -1005,7 +1005,7 @@ def _save_password_keyring(username: str, password: str) -> PasswordSaveStatus:
                 pass
         # Clean up any stale password that may have leaked into QSettings
         _purge_password_from_qsettings()
-    except Exception:  # noqa: BLE001
+    except Exception:
         _keyring_logger.warning("keyring unavailable — password NOT saved (OS keychain required)")
         return PasswordSaveStatus(False, "keychain_unavailable")
     return PasswordSaveStatus(True)
@@ -1021,7 +1021,7 @@ def _load_password_keyring(username: str) -> str:
         pwd = keyring.get_password(_SERVICE_NAME, username)
         if pwd:
             return cast(str, pwd)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.debug("OS keyring password lookup failed (%s)", type(exc).__name__)
     return ""
 

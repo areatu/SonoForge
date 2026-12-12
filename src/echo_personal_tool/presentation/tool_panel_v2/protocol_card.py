@@ -458,7 +458,7 @@ class ProtocolCard(TokenRestyleMixin, QFrame):
                 dot.setStyleSheet(f"background: {colors[1]}; border-radius: 4px;")
                 dot.show()
 
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt API
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # Qt API
         # Keep each norm dot vertically centred on the left edge of its tile.
         if event.type() == QEvent.Type.Resize and isinstance(obj, QWidget) and obj in self._dot_tiles.values():
             dot = next((d for d, tile in self._dot_tiles.items() if tile is obj), None)

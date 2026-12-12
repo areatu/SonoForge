@@ -210,7 +210,7 @@ class CinePanel(QWidget):
         es_frame = frame if kind == "es" else cycle.es_frame
         self.set_phase_timeline(timeline.with_manual_ed_es(cycle_index, ed_frame, es_frame))
 
-    def _on_phase_marker_reset(self, cycle_index: int, kind: str) -> None:  # noqa: ARG002
+    def _on_phase_marker_reset(self, cycle_index: int, kind: str) -> None:
         base = self._phase_bar.base_timeline()
         if base is not None:
             self.set_phase_timeline(base)
@@ -278,7 +278,7 @@ class CinePanel(QWidget):
                 metrics.horizontalAdvance(tr("strain.pause")),
             )
             self._play_btn.setMinimumWidth(int(width) + 28)
-        except Exception as exc:  # noqa: BLE001 - geometry must never break panel
+        except Exception as exc:  # geometry must never break panel
             log_boundary_failure(logging.getLogger(__name__), "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)
 
     def _on_play_tick(self) -> None:

@@ -74,7 +74,7 @@ class DicomQueryService:
                 return self._web.query_series(study_uid)
             except TransportPolicyError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log_boundary_failure(logger, "dicom.query", exc, code="io", level=logging.DEBUG)
                 errors.append(exc)
 
@@ -83,7 +83,7 @@ class DicomQueryService:
                 return self._dimse.c_find_series(study_uid)
             except TransportPolicyError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log_boundary_failure(logger, "dicom.query", exc, code="io", level=logging.DEBUG)
                 errors.append(exc)
 
@@ -102,7 +102,7 @@ class DicomQueryService:
                 return self._web.query_instances(study_uid, series_uid)
             except TransportPolicyError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log_boundary_failure(logger, "dicom.query", exc, code="io", level=logging.DEBUG)
                 errors.append(exc)
 
@@ -111,7 +111,7 @@ class DicomQueryService:
                 return self._dimse.c_find_instances(study_uid, series_uid)
             except TransportPolicyError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log_boundary_failure(logger, "dicom.query", exc, code="io", level=logging.DEBUG)
                 errors.append(exc)
 
@@ -134,7 +134,7 @@ class DicomQueryService:
             return self._web.query_study_enrichments(on_batch=on_batch)
         except TransportPolicyError:
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "dicom.query", exc, code="io", level=logging.WARNING)
             return {}
 
@@ -164,7 +164,7 @@ class DicomQueryService:
                 web_answered_empty = True
             except TransportPolicyError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log_boundary_failure(logger, "dicom.query", exc, code="io", level=logging.DEBUG)
                 errors.append(exc)
 
@@ -174,7 +174,7 @@ class DicomQueryService:
                 return self._dimse.c_find_studies(**kwargs)
             except TransportPolicyError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log_boundary_failure(logger, "dicom.query", exc, code="io", level=logging.DEBUG)
                 errors.append(exc)
 

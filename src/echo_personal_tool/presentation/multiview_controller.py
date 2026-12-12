@@ -447,7 +447,7 @@ class MultiViewController(QObject):
         if self.any_playback_active():
             try:
                 self._controller.set_playing(False)
-            except Exception:  # noqa: BLE001 - tolerate small test doubles
+            except Exception:  # tolerate small test doubles
                 if self._left_native_playing():
                     self._controller.toggle_playback()
             right = self.session.pane(PaneId.RIGHT)
@@ -461,7 +461,7 @@ class MultiViewController(QObject):
         if left.has_clip:
             try:
                 self._controller.set_playing(True)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 self._controller.toggle_playback()
         right = self.session.pane(PaneId.RIGHT)
         if right.has_clip:
@@ -563,7 +563,7 @@ class MultiViewController(QObject):
         """Mirror AppController's playback state; conservative for doubles."""
         try:
             value = self._controller.state_manager.snapshot.is_playing
-        except Exception as exc:  # noqa: BLE001 - controller may be a test double
+        except Exception as exc:  # controller may be a test double
             log_boundary_failure(logger, "multiview.playing_probe", exc, code="invalid", level=logging.DEBUG)
             return False
         return value if isinstance(value, bool) else False
@@ -888,7 +888,7 @@ class MultiViewController(QObject):
             return
         try:
             self._controller.set_playing(False)
-        except Exception as exc:  # noqa: BLE001 - controller may be a test double
+        except Exception as exc:  # controller may be a test double
             from echo_personal_tool.application.diagnostics import log_boundary_failure
 
             log_boundary_failure(logger, "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)

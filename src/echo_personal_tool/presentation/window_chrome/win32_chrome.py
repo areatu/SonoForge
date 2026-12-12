@@ -363,7 +363,7 @@ def _default_win32_api() -> Win32Api | None:
         return None
     try:
         return _CtypesWin32Api()
-    except Exception as exc:  # noqa: BLE001 - no Win32 API means default chrome
+    except Exception as exc:  # no Win32 API means default chrome
         log_boundary_failure(logger, "win32_chrome.api_probe", exc, code="unavailable", level=logging.DEBUG)
         return None
 
@@ -394,7 +394,7 @@ class Win32Chrome:
         window: QWidget,
         *,
         geometry_provider: Callable[[], tuple[QRect, Mapping[Zone, QRect], list[QRect]]],
-        button_Lookup: Callable[[], Mapping[Zone, QAbstractButton | None]] | None = None,  # noqa: N803 - public name
+        button_Lookup: Callable[[], Mapping[Zone, QAbstractButton | None]] | None = None,  # public name
         api: Win32Api | None = None,
         border_px: int = DEFAULT_RESIZE_BORDER_PX,
     ) -> None:

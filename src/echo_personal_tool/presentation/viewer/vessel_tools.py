@@ -165,7 +165,7 @@ class VesselToolsController:
         v._vessel_direction = direction
         v._vessel_current_preset = used_preset
         v._vessel_sensitivity.set_preset(used_preset)
-        v._show_vessel_sensitivity_overlay()
+        self.show_sensitivity_overlay()
         return True
 
     # ── sensitivity overlay ──────────────────────────────────────────
@@ -246,7 +246,7 @@ class VesselToolsController:
         v._measurement_label.setText(tr_plural("viewer.vessel_average_done", count, psv=psv, edv=edv))
         v._measurement_label.show()
         if v.doppler.overlay.vessel_cycle_selection_active():
-            v._update_vessel_cycle_selection_label()
+            self.update_cycle_selection_label()
         return True
 
     def update_cycle_selection_label(self) -> None:

@@ -295,7 +295,7 @@ class DicomRetrieveService:
         self._is_cancelled = is_cancelled
         for adapter in self._adapters.values():
             if isinstance(adapter, (CGetRetrieveAdapter, CMoveRetrieveAdapter)):
-                adapter._is_cancelled = is_cancelled  # noqa: SLF001
+                adapter._is_cancelled = is_cancelled
 
     def set_cancel_web_hook(self, hook: Callable[[], None] | None) -> None:
         """Register a hook that aborts in-flight HTTP operations (socket close)."""
@@ -306,7 +306,7 @@ class DicomRetrieveService:
         if self._cancel_web_hook is not None:
             try:
                 self._cancel_web_hook()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log_boundary_failure(logger, "dicom.retrieve", exc, code="cleanup", level=logging.DEBUG)
 
     def prefetch_series(self, study_uid: str, series_uid: str) -> None:
@@ -342,7 +342,7 @@ class DicomRetrieveService:
                 return adapter.retrieve_instance(study_uid, series_uid, instance_uid)
             except TransportPolicyError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 if _looks_cancelled(exc):
                     raise RetrieveError("Download cancelled", code="cancelled") from exc
                 last_error = exc

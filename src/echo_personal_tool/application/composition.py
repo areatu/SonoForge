@@ -546,7 +546,7 @@ def compute_frame_cache_budget(
         try:
             available = int(psutil.virtual_memory().available)
             ram_cap_bytes = int(available * 0.08)
-        except Exception:  # noqa: BLE001 - fallback when /proc or OS memory query is unavailable
+        except Exception:  # fallback when /proc or OS memory query is unavailable
             ram_cap_bytes = FALLBACK_RAM_CAP_BYTES
 
     configured_mb = int(getattr(preferences, "playback_max_cache_mb", DEFAULT_PLAYBACK_CACHE_MB))

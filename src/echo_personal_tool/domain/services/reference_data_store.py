@@ -409,14 +409,14 @@ class ReferenceDataStore:
                         sort_keys=False,
                     )
                 os.replace(tmp_name, self._yaml_path)
-            except BaseException:  # noqa: BLE001 - reviewed boundary
+            except BaseException:  # reviewed boundary
                 try:
                     os.unlink(tmp_name)
                 except OSError:
                     pass
                 raise
             log.info("Saved reference data")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("Failed to save reference data (%s)", type(exc).__name__)
             return
         _invalidate_reference_caches()

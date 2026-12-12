@@ -21,7 +21,7 @@ from types import MappingProxyType
 
 from echo_personal_tool.domain.exceptions import UserAuthError
 
-_UTC = timezone.utc  # noqa: UP017 - aligned with ruff target py310
+_UTC = timezone.utc  # aligned with ruff target py310
 
 #: Strict opaque user identifier: 32 lowercase hex chars (UUID4 hex).
 USER_ID_RE = re.compile(r"^[0-9a-f]{32}$")

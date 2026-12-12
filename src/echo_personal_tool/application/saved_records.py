@@ -233,7 +233,7 @@ def summarize_record(key: str, payload: bytes, *, size_bytes: int | None = None)
         status = STATUS_UNSUPPORTED if future else STATUS_CORRUPT
         code = safe_failure_code(exc.code, fallback="io")
         return SavedRecordSummary(key=key, status=status, size_bytes=size, error=code)
-    except Exception:  # noqa: BLE001 - an unexpected codec failure is still not silent
+    except Exception:  # an unexpected codec failure is still not silent
         return SavedRecordSummary(key=key, status=STATUS_CORRUPT, size_bytes=size, error="invalid")
     data = record["data"]
     measurements, doppler, kinds = _contents(data)

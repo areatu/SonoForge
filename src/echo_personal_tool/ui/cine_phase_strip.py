@@ -212,7 +212,7 @@ class CinePhaseStrip(QWidget):
         return best
 
     # ── painting ───────────────────────────────────────────────────
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+    def paintEvent(self, event: QPaintEvent) -> None:
         del event
         tokens = self._resolve_tokens()
         painter = QPainter(self)
@@ -330,7 +330,7 @@ class CinePhaseStrip(QWidget):
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, letter)
 
     # ── interaction ────────────────────────────────────────────────
-    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton:
             super().mousePressEvent(event)
             return
@@ -348,7 +348,7 @@ class CinePhaseStrip(QWidget):
             return
         super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
         pos = event.position()
         if self._drag is not None and self._total > 0:
             self._drag_frame = max(0, min(self._total - 1, self._frame_at_x(pos.x())))
@@ -362,7 +362,7 @@ class CinePhaseStrip(QWidget):
             self.setToolTip(self._marker_tooltip(hit[0]))
         super().mouseMoveEvent(event)
 
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if self._drag is None:
             super().mouseReleaseEvent(event)
             return
@@ -379,7 +379,7 @@ class CinePhaseStrip(QWidget):
         self.update()
         event.accept()
 
-    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         pos = event.position()
         hit = self._marker_at(pos.x(), pos.y())
         if hit is not None:

@@ -76,7 +76,7 @@ class KeyboardDispatcher:
         if event_matches_shortcut(event, "cancel_tool", exact_modifiers=False):
             if v.doppler.overlay.vessel_cycle_selection_active():
                 v.doppler.overlay.cancel_vessel_cycle_selection()
-                v._restore_vessel_average_label()
+                v._vessel_tools_controller.restore_average_label()
                 event.accept()
                 return True
             if v.doppler.overlay.vessel_status() != "none":
@@ -113,7 +113,7 @@ class KeyboardDispatcher:
             )
             and v.doppler.overlay.move_vessel_cycle(-1)
         ):
-            v._update_vessel_cycle_selection_label()
+            v._vessel_tools_controller.update_cycle_selection_label()
             event.accept()
             return True
         if (
@@ -121,7 +121,7 @@ class KeyboardDispatcher:
             and event_matches_shortcut(event, "vessel_next_cycle", exact_modifiers=False, forbidden_modifiers=("Ctrl",))
             and v.doppler.overlay.move_vessel_cycle(1)
         ):
-            v._update_vessel_cycle_selection_label()
+            v._vessel_tools_controller.update_cycle_selection_label()
             event.accept()
             return True
         return False

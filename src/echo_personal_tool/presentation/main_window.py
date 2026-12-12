@@ -393,7 +393,7 @@ class MainWindow(
         )
 
     # Qt's C++ virtuals are camelCase; renaming them drops the override.
-    def nativeEvent(self, eventType: QByteArray | bytes, message: int):  # type: ignore[override]  # noqa: N803
+    def nativeEvent(self, eventType: QByteArray | bytes, message: int):  # type: ignore[override]
         if not self.is_native_window_frame() and not self.isFullScreen():
             handled = self._win32_chrome.handle_native_event(eventType, int(message))
             if handled is not None:
@@ -474,7 +474,7 @@ class MainWindow(
         """
         try:
             return self._tabs.active
-        except Exception as exc:  # noqa: BLE001 - a missing tab means "no state to keep"
+        except Exception as exc:  # a missing tab means "no state to keep"
             log_boundary_failure(logger, "tabs.active_probe", exc, code="invalid", level=logging.DEBUG)
             return None
 
@@ -681,7 +681,7 @@ class MainWindow(
         # visible after the strain window closes (issue #1).
         try:
             self._viewer._ste_sensitivity.hide()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
 
     def eventFilter(self, watched: object, event: QEvent) -> bool:

@@ -152,7 +152,7 @@ class WindowTabsMixin:
     def _process_pending_cache_purges(self: Any) -> None:
         self._download_coordinator.process_pending_purges()
 
-    def _tab_caption(self: Any, tab: Any) -> str:  # noqa: ANN001 - TabSession
+    def _tab_caption(self: Any, tab: Any) -> str:  # TabSession
         return cast(str, self._tab_coordinator.caption(tab))
 
     def _update_main_stack(self: Any) -> None:

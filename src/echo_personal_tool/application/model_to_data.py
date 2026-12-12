@@ -236,7 +236,7 @@ def _run_summary(
     return {
         "format": RUN_SUMMARY_FORMAT,
         "version": FORMAT_VERSION,
-        "generated_at": datetime.now(timezone.utc).isoformat(),  # noqa: UP017 - datetime.UTC migration deferred (ruff target py310)
+        "generated_at": datetime.now(timezone.utc).isoformat(),  # datetime.UTC migration deferred (ruff target py310)
         "sonoforge_version": __version__,
         "research_only": True,
         "studies": len(outcome.measured),
@@ -330,7 +330,7 @@ def build_view_report(
     return {
         "format": VIEW_MANIFEST_FORMAT,
         "version": FORMAT_VERSION,
-        "generated_at": datetime.now(timezone.utc).isoformat(),  # noqa: UP017 - datetime.UTC migration deferred (ruff target py310)
+        "generated_at": datetime.now(timezone.utc).isoformat(),  # datetime.UTC migration deferred (ruff target py310)
         "tool": "auto-view",
         "source": source_label,
         "research_only": True,

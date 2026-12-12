@@ -103,7 +103,7 @@ class CinePhaseWorker(QRunnable):
                 exclude_mask=self._downscaled_strip_mask(frames),
             )
             self.signals.finished.emit(timeline, self._instance_uid, self._generation)
-        except Exception as exc:  # noqa: BLE001 - one stable code reaches the UI
+        except Exception as exc:  # one stable code reaches the UI
             log_boundary_failure(logger, "cine_phase.detect", exc, code="unexpected")
             self.signals.failed.emit(FAILURE_UNEXPECTED, self._instance_uid, self._generation)
 
@@ -167,7 +167,7 @@ class CinePhaseWorker(QRunnable):
             from echo_personal_tool.domain.services.cine_phase_timeline import burned_ecg_signal
 
             return burned_ecg_signal(raw, float(frame_time), len(raw))
-        except Exception as exc:  # noqa: BLE001 - ECG is optional evidence
+        except Exception as exc:  # ECG is optional evidence
             log_boundary_failure(logger, "cine_phase.ecg", exc, code="source", level=logging.DEBUG)
             return None
 
@@ -247,7 +247,7 @@ class CinePhaseWorker(QRunnable):
 
         try:
             waveform = read_ecg_waveform(self._source_path)
-        except Exception as exc:  # noqa: BLE001 - ECG is optional evidence
+        except Exception as exc:  # ECG is optional evidence
             log_boundary_failure(logger, "cine_phase.ecg", exc, code="source", level=logging.DEBUG)
             return None, 0.0
         if waveform is None:

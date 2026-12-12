@@ -41,5 +41,5 @@ class ScanWorker(QRunnable):
             scanner = LocalMediaDirectoryScanner(error_log_path=self._error_log_path)
             studies: list[StudyMetadata] = scanner.scan(self._root)
             self.signals.finished.emit(studies)
-        except Exception:  # noqa: BLE001 - details stay in the scanner error log, never in the UI signal
+        except Exception:  # details stay in the scanner error log, never in the UI signal
             self.signals.failed.emit(SCAN_FAILURE_MESSAGE)

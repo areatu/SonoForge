@@ -94,7 +94,7 @@ class _ContinueButton(QPushButton):
         layout.setContentsMargins(10, 8, 10, 8)
         layout.addWidget(self._caption)
 
-    def setText(self, text: str) -> None:  # noqa: N802
+    def setText(self, text: str) -> None:
         self._caption.setText(text)
         self.setAccessibleName(text)
         self._fit_caption()
@@ -107,11 +107,11 @@ class _ContinueButton(QPushButton):
         self.setMinimumHeight(max(44, height + 16))
         self.updateGeometry()
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._fit_caption()
 
-    def changeEvent(self, event) -> None:  # noqa: N802
+    def changeEvent(self, event) -> None:
         super().changeEvent(event)
         if hasattr(self, "_caption") and event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
             self._fit_caption()
@@ -120,7 +120,7 @@ class _ContinueButton(QPushButton):
 class _StudiesTable(QTableWidget):
     """Prioritise readable names/dates; the detail pane repeats the compact view's source."""
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         width = self.viewport().width()
         show_source = width >= 760
@@ -259,7 +259,7 @@ class StartPage(QWidget):
         self.set_continue_target("", "")
         self.set_measurement_persistence_enabled(self._measurement_persistence_enabled)
 
-    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+    def minimumSizeHint(self) -> QSize:  # Qt override
         """Keep the browser from pinning the main window's minimum width.
 
         The page shares the centre slot with the gallery and the tool
@@ -905,7 +905,7 @@ class StartPage(QWidget):
     # ── drag and drop (spec §4.10: «перетаскивание папки») ────────────
 
     @staticmethod
-    def _dropped_folder(mime) -> str:  # noqa: ANN001 - QMimeData, kept loose for tests
+    def _dropped_folder(mime) -> str:  # QMimeData, kept loose for tests
         """First local folder in a drop; a dropped file opens its parent."""
         if mime is None or not mime.hasUrls():
             return ""
@@ -922,19 +922,19 @@ class StartPage(QWidget):
                 continue
         return ""
 
-    def dragEnterEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def dragEnterEvent(self, event) -> None:  # Qt override
         if self._dropped_folder(event.mimeData()):
             event.acceptProposedAction()
         else:
             super().dragEnterEvent(event)
 
-    def dragMoveEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def dragMoveEvent(self, event) -> None:  # Qt override
         if self._dropped_folder(event.mimeData()):
             event.acceptProposedAction()
         else:
             super().dragMoveEvent(event)
 
-    def dropEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def dropEvent(self, event) -> None:  # Qt override
         folder = self._dropped_folder(event.mimeData())
         if folder:
             event.acceptProposedAction()

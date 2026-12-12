@@ -144,7 +144,7 @@ def _cleanup_winmm() -> None:
             import ctypes
 
             ctypes.windll.winmm.timeEndPeriod(1)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(_LOG, "runtime.startup", exc, code="cleanup", level=logging.DEBUG)
 
 
@@ -198,7 +198,7 @@ def _check_late_dependencies() -> None:
         QCoreApplication.exit(1)
 
 
-def _schedule_last_session(window: MainWindow, preferences) -> str:  # noqa: ANN001
+def _schedule_last_session(window: MainWindow, preferences) -> str:
     """Reopen the last session for ``startup_mode="last_folder"`` (Q-05/D-27).
 
     Returns what was scheduled ("server", "folder", "missing_folder", "none") —
@@ -271,7 +271,7 @@ def _maybe_show_measurement_persistence_notice(window: MainWindow) -> None:
         box.exec()
         if box.clickedButton() is settings_button:
             window._show_user_preferences()
-    except Exception as exc:  # noqa: BLE001 - a notice must never break startup
+    except Exception as exc:  # a notice must never break startup
         log_boundary_failure(_LOG, "runtime.startup", exc, code="unexpected", level=logging.DEBUG)
 
 
@@ -300,7 +300,7 @@ def _maybe_show_ui_scale_hint(window: MainWindow) -> None:
         box.exec()
         if box.clickedButton() is open_button:
             window._show_user_preferences()
-    except Exception as exc:  # noqa: BLE001 - a hint must never break startup
+    except Exception as exc:  # a hint must never break startup
         log_boundary_failure(_LOG, "runtime.startup", exc, code="unexpected", level=logging.DEBUG)
 
 
@@ -377,7 +377,7 @@ def _run_application(app: QApplication, services: AppServices) -> int:
 
         use_opengl, _reason = detect_opengl_capability()
         pg.setConfigOptions(useOpenGL=use_opengl)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log_boundary_failure(_LOG, "runtime.opengl", exc, code="unexpected", level=logging.WARNING)
 
     # Set application icon (window icon + taskbar)
@@ -406,7 +406,7 @@ def _run_application(app: QApplication, services: AppServices) -> int:
 
             if not check_models():
                 show_setup_dialog()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(_LOG, "runtime.setup", exc, code="unexpected", level=logging.WARNING)
     ensure_bundled_fonts_loaded()
     from echo_personal_tool.infrastructure.i18n import set_language
@@ -435,11 +435,11 @@ def _run_application(app: QApplication, services: AppServices) -> int:
     controller = AppController(services)
     view_coordinator = ViewRecognitionCoordinator(
         services.view_workflow,
-        controller._thread_pool,  # noqa: SLF001 - composition-owned wiring
-        controller._resolve_study_uid,  # noqa: SLF001
-        lambda: controller._current_instance,  # noqa: SLF001
+        controller._thread_pool,  # composition-owned wiring
+        controller._resolve_study_uid,
+        lambda: controller._current_instance,
         services.frame_cache,
-        lambda: controller._current_frame_pixels,  # noqa: SLF001
+        lambda: controller._current_frame_pixels,
     )
     controller.frame_loaded.connect(view_coordinator.on_frame_loaded)
     from echo_personal_tool.application.training_archive_runtime import bind_view_confirmer

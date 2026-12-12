@@ -25,14 +25,14 @@ def toggle_mmode(self: Any) -> None:
         self._activate_mmode()
         try:
             self._viewer.mmode.start_line()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)
         self._sync_tool_panel_context()
         self._show_status(tr("status.mmode_activated"))
     else:
         try:
             self._viewer.mmode.cancel_line()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
         self._deactivate_mmode()
         self._sync_tool_panel_context()

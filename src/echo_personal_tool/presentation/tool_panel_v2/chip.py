@@ -102,11 +102,11 @@ class PanelChipButton(QPushButton):
         width = self.width() if available_width is None else max(0, int(available_width))
         self._fit(width)
 
-    def sizeHint(self) -> QSize:  # noqa: N802
+    def sizeHint(self) -> QSize:
         hint = super().sizeHint()
         return QSize(hint.width(), self._chip_height())
 
-    def minimumSizeHint(self) -> QSize:  # noqa: N802
+    def minimumSizeHint(self) -> QSize:
         return QSize(0, self._chip_height())
 
     # ── geometry ───────────────────────────────────────────────────
@@ -172,13 +172,13 @@ class PanelChipButton(QPushButton):
     # ── events ─────────────────────────────────────────────────────
 
     # Qt's C++ virtuals are camelCase; renaming them drops the override.
-    def setText(self, text: str) -> None:  # noqa: N802
+    def setText(self, text: str) -> None:
         """A plain setText from a caller re-fits the chip, never wraps it."""
         self._label = text
         self._fit()
 
     # Qt's C++ virtuals are camelCase; renaming them drops the override.
-    def resizeEvent(self, event) -> None:  # noqa: N802
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._fit()
 

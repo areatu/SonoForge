@@ -178,7 +178,7 @@ def build_validation_report(
     report: dict[str, Any] = {
         "format": MANIFEST_FORMAT,
         "version": MANIFEST_VERSION,
-        "generated_at": datetime.now(timezone.utc).isoformat(),  # noqa: UP017 - datetime.UTC migration deferred (ruff target py310)
+        "generated_at": datetime.now(timezone.utc).isoformat(),  # datetime.UTC migration deferred (ruff target py310)
         "tool": "auto-ef",
         "source": source_label,
         "n": len(ref_series),

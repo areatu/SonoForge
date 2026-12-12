@@ -33,7 +33,7 @@ from echo_personal_tool.domain.models.audit import (
     verify_audit_chain,
 )
 
-_UTC = timezone.utc  # noqa: UP017 - aligned with ruff target py310
+_UTC = timezone.utc  # aligned with ruff target py310
 AUDIT_FILENAME = "audit.jsonl"
 MAX_AUDIT_LINE_BYTES = 16 * 1024
 

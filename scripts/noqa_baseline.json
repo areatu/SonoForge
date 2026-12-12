@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "files": {
+    "echo_personal_tool/application/app_controller.py": {
+      "line:F401": 1
+    },
+    "echo_personal_tool/application/ef_validation.py": {
+      "line:T201": 3
+    },
+    "echo_personal_tool/application/model_to_data.py": {
+      "line:T201": 7
+    },
+    "echo_personal_tool/infrastructure/paths.py": {
+      "line:T201": 4
+    },
+    "echo_personal_tool/infrastructure/runtime_setup.py": {
+      "line:T201": 1
+    },
+    "echo_personal_tool/infrastructure/user_preferences.py": {
+      "line:F401": 2
+    },
+    "echo_personal_tool/main.py": {
+      "line:T201": 3
+    },
+    "echo_personal_tool/presentation/cine_phase_strip.py": {
+      "line:F401": 1
+    },
+    "echo_personal_tool/presentation/main_window.py": {
+      "line:F401": 1
+    },
+    "echo_personal_tool/presentation/tool_buttons/base.py": {
+      "line:F401": 1
+    },
+    "echo_personal_tool/presentation/viewer_widget.py": {
+      "line:F401": 3
+    },
+    "echo_personal_tool/scripts/train_samsung_calibration.py": {
+      "file:T201": 1
+    },
+    "echo_personal_tool/ui/strain_window.py": {
+      "line:F401": 1
+    }
+  }
+}

@@ -136,7 +136,7 @@ def load_dicom_preview_frame(path: Path) -> np.ndarray | None:
         session = get_dicom_session(path)
         session.open(path)
         return np.array(session.decode_first_frame(), copy=True)
-    except Exception as exc:  # noqa: BLE001 - a preview must never break the export
+    except Exception as exc:  # a preview must never break the export
         log_boundary_failure(logger, "preview.decode", exc, code="invalid", level=logging.DEBUG)
         return None
 

@@ -247,7 +247,7 @@ class _SettingsRowCaption(QWidget):
         # with its old rectangle even though the form allocated the taller row.
         layout.setGeometry(self.rect())
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._fit_height()
 
@@ -1534,7 +1534,7 @@ class UserPreferencesDialog(QDialog):
 
         try:
             preserve = set(self._protected_cache_sessions() if self._protected_cache_sessions else ())
-        except Exception:  # noqa: BLE001
+        except Exception:
             QMessageBox.warning(
                 self,
                 tr("preferences.cache_clear_title"),
@@ -1626,7 +1626,7 @@ class UserPreferencesDialog(QDialog):
             return
         try:
             saved_path = create_diagnostic_bundle(Path(destination), app=QApplication.instance())
-        except Exception as exc:  # noqa: BLE001 - report a failed support export to the user
+        except Exception as exc:  # report a failed support export to the user
             log_boundary_failure(logger, "diagnostics.bundle", exc, code="io", level=logging.WARNING)
             QMessageBox.warning(
                 self,
@@ -1840,7 +1840,7 @@ class UserPreferencesDialog(QDialog):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         self._drag_pos = None
 
-    def showEvent(self, event) -> None:  # noqa: ANN001
+    def showEvent(self, event) -> None:
         super().showEvent(event)
 
     def _recolor_buttonbox_icons(self, box: QDialogButtonBox) -> None:

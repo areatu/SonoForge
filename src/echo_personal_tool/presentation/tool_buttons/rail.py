@@ -42,7 +42,7 @@ class RailButton(ToolButton):
     neither of them changes the cell's geometry to make room for the letter.
     """
 
-    def __init__(self, spec, parent: QWidget | None = None) -> None:  # noqa: ANN001
+    def __init__(self, spec, parent: QWidget | None = None) -> None:
         super().__init__(spec, parent)
         self.setProperty("view", "rail")
 
@@ -96,7 +96,7 @@ class ToolButtonRail(ToolButtonsBase):
         self._layout.addStretch(1)
         self._layout.addWidget(self._panels)
 
-    def make_button(self, spec) -> RailButton:  # noqa: ANN001
+    def make_button(self, spec) -> RailButton:
         control = RailButton(spec, self)
         control.setStyleSheet(f"QToolButton {{ padding: 2px {RAIL_BUTTON_HORIZONTAL_PADDING}px; }}")
         control.clicked.connect(lambda _checked=False, button_id=spec.id: self.action_requested.emit(button_id))

@@ -139,7 +139,7 @@ class OrthancRowDelegate(QStyledItemDelegate):
         self.thumb_size = STUDY_THUMB if kind == "study" else SERIES_THUMB
 
     # ── geometry ────────────────────────────────────────────────────
-    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:  # noqa: N802 (Qt API)
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
         return QSize(option.rect.width(), self.row_height)
 
     # ── painting ────────────────────────────────────────────────────

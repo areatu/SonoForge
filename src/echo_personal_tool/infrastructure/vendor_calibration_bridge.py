@@ -144,7 +144,7 @@ def _compute_baseline_with_profile(
                 result.source,
             )
             return result.baseline_y, result.velocity_sign
-    except Exception as e:  # noqa: BLE001 - reviewed boundary
+    except Exception as e:  # reviewed boundary
         logger.debug("Vendor baseline computation failed: %s", type(e).__name__)
 
     # 2. Fallback: center of ROI, standard convention
@@ -354,7 +354,7 @@ def _evidence_baseline(arr: np.ndarray, roi: DopplerSpectrogramRoi) -> float | N
     """
     try:
         estimate = detect_baseline_robust(arr, roi)
-    except Exception as exc:  # noqa: BLE001 - a failed estimate yields no calibration
+    except Exception as exc:  # a failed estimate yields no calibration
         log_boundary_failure(logger, "vendor_calibration.baseline", exc, code="invalid", level=logging.DEBUG)
         return None
     if estimate is None or estimate.confidence < 0.5:
@@ -644,7 +644,7 @@ def _samsung_dark_band_roi(arr: np.ndarray) -> DopplerSpectrogramRoi | None:
     """Last-resort dark-band ROI detection with geometry validation."""
     try:
         detected = detect_spectrogram_roi(arr)
-    except Exception as exc:  # noqa: BLE001 - reviewed best-effort probe
+    except Exception as exc:  # reviewed best-effort probe
         log_boundary_failure(logger, "vendor_calibration.dark_band_roi", exc, code="invalid", level=logging.DEBUG)
         return None
     if detected is None:
@@ -787,7 +787,7 @@ def _samsung_baseline(arr: np.ndarray, roi: DopplerSpectrogramRoi) -> float:
         if plateau_y is not None:
             return plateau_y
         detected_baseline = detect_baseline_y(arr, roi)
-    except Exception as exc:  # noqa: BLE001 - reviewed boundary
+    except Exception as exc:  # reviewed boundary
         log_boundary_failure(logger, "vendor_calibration.samsung_baseline", exc, code="invalid", level=logging.DEBUG)
         return baseline_y
     return float(detected_baseline) if detected_baseline is not None else baseline_y
