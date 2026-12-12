@@ -46,9 +46,9 @@ from echo_personal_tool.domain.services.myocardial_work import (
 from echo_personal_tool.domain.services.segment_map import normalise_view
 from echo_personal_tool.domain.services.stress_workflow import suggest_scoring_from_strain
 from echo_personal_tool.ui.arc_strain_window import ArcStrainWindow
-from echo_personal_tool.ui.bullseye_widget import BullseyeWidget  # noqa: F401 — re-exported
-from echo_personal_tool.ui.cine_panel import CinePanel  # noqa: F401 — re-exported
-from echo_personal_tool.ui.control_panel import ControlPanel  # noqa: F401 — re-exported
+from echo_personal_tool.ui.bullseye_widget import BullseyeWidget  # re-exported
+from echo_personal_tool.ui.cine_panel import CinePanel  # re-exported
+from echo_personal_tool.ui.control_panel import ControlPanel  # re-exported
 from echo_personal_tool.ui.segment_labels import full_segment_label
 from echo_personal_tool.ui.ste import OverviewScreen, ViewSnapshot
 from echo_personal_tool.ui.ste.gold_contour import contour_from_result, default_path_for, load_for
@@ -65,7 +65,7 @@ from echo_personal_tool.ui.strain_helpers import (  # noqa: F401 — re-exported
     _smooth_contour,
     segment_name,
 )
-from echo_personal_tool.ui.summary_table import SummaryTable  # noqa: F401 — re-exported
+from echo_personal_tool.ui.summary_table import SummaryTable  # re-exported
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +136,7 @@ class StrainWindow(QMainWindow):
             geo = settings_store_for("SonoForge", "StrainWindow").read("geometry")
             if isinstance(geo, QByteArray):
                 self.restoreGeometry(geo)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "strain.window", exc, code="unexpected", level=logging.DEBUG)
 
         # Central widget. The window floats over the dark main viewer and used
@@ -395,7 +395,7 @@ class StrainWindow(QMainWindow):
                 ps = getattr(result, "pixel_spacing_mm", None)
                 if ps is not None and len(ps) == 2:
                     self._pixel_spacing_mm = (float(ps[0]), float(ps[1]))
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log_boundary_failure(logger, "strain.window", exc, code="invalid", level=logging.DEBUG)
 
         # Record this view in the study; the newest run of a view wins.
@@ -608,7 +608,7 @@ class StrainWindow(QMainWindow):
             self._arc_window.close()
             self._arc_window = None
 
-    def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802 - Qt naming
+    def hideEvent(self, event: QHideEvent) -> None:  # Qt naming
         # The combined window hiding (a view change, a new clip) closes the
         # arc window too — its numbers belong to the analysis just hidden.
         self._close_arc_window()
@@ -1432,7 +1432,7 @@ class StrainWindow(QMainWindow):
 
             settings = settings_store_for("SonoForge", "StrainWindow")
             settings.write("geometry", self.saveGeometry())
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "strain.window", exc, code="cleanup", level=logging.DEBUG)
         self.closed.emit()
         super().closeEvent(event)

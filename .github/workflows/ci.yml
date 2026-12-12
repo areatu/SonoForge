@@ -22,6 +22,36 @@ env:
   UV_PYTHON_DOWNLOADS: never
 
 jobs:
+  complexity-report:
+    name: Complexity report (advisory)
+    runs-on: ubuntu-latest
+    # Observability only: neither this job nor its tools block the CI gate.
+    # Deliberately absent from the final gate's needs list.
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install locked Radon (no application dependencies)
+        run: |
+          pip install \
+            "radon==$(python .github/scripts/locked_version.py radon)" \
+            "mando==$(python .github/scripts/locked_version.py mando)" \
+            "colorama==$(python .github/scripts/locked_version.py colorama)" \
+            "six==$(python .github/scripts/locked_version.py six)"
+      - name: Collect complexity and maintainability evidence
+        run: python scripts/report_complexity.py --output "${{ runner.temp }}/complexity-report"
+      - name: Upload complexity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: complexity-report
+          path: ${{ runner.temp }}/complexity-report/
+          if-no-files-found: warn
+          retention-days: 14
+
   test-pure-core:
     name: Domain/imaging without Qt
     runs-on: ubuntu-latest
@@ -114,6 +144,14 @@ jobs:
       # count may only shrink — see scripts/check_type_ignores.py.
       - name: Type-ignore ratchet (no bare ignores, count only goes down)
         run: python scripts/check_type_ignores.py
+      - name: Noqa ratchet (per file, code and scope)
+        run: |
+          python scripts/check_noqa.py
+          ruff check src/ --extend-select RUF100
+      - name: Noqa ratchet regression tests (no Qt fixtures)
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: python -m pytest --noconftest -p pytest_timeout -o addopts= tests/unit/test_noqa_ratchet.py -q
       # #327: a test that never asserts passes whatever the code does. A new
       # test needs a verifying signal (or an explained `smoke` exception) and
       # the legacy debt may only shrink — see scripts/check_test_signal.py.

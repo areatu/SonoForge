@@ -104,7 +104,7 @@ class MarkerStrip(QWidget):
 
     # ── painting ────────────────────────────────────────────────────
 
-    def paintEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+    def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         tokens = dark_theme.get_theme_tokens()
@@ -160,7 +160,7 @@ class MarkerStrip(QWidget):
                 return ordinal, marker
         return None
 
-    def mousePressEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+    def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             hit = self._hit(event.position())
             if hit is not None:
@@ -169,7 +169,7 @@ class MarkerStrip(QWidget):
                 return
         super().mousePressEvent(event)
 
-    def contextMenuEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+    def contextMenuEvent(self, event) -> None:
         hit = self._hit(event.pos())
         if hit is None:
             super().contextMenuEvent(event)

@@ -667,7 +667,7 @@ def _norm_for_param(param_id: str, sex_male: bool = True) -> NormRange | None:
             for p in _patho.parameters:
                 if p.id == param_id:
                     return p.norm_male if sex_male else (p.norm_female or p.norm_male)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.debug("norm lookup failed (%s)", type(exc).__name__)
     return None
 

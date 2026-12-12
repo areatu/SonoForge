@@ -83,7 +83,7 @@ def _growth_norm_ids() -> frozenset[str]:
 
     try:
         return frozenset(cached_norms().measurement_ids())
-    except Exception:  # noqa: BLE001 - a broken norms table must not kill the sheet
+    except Exception:  # a broken norms table must not kill the sheet
         return frozenset()
 
 
@@ -391,7 +391,7 @@ class ReportPreview(QWidget):
             return False
         try:
             document = self._provider()
-        except Exception as exc:  # noqa: BLE001 - a broken snapshot must not kill the mode
+        except Exception as exc:  # a broken snapshot must not kill the mode
             log_boundary_failure(logger, "report.render", exc, code="unexpected", level=logging.WARNING)
             self._show_status("report_mode.render_failed")
             return False
@@ -575,7 +575,7 @@ class ReportPreview(QWidget):
             self._view.viewport().setMouseTracking(True)
             self._view.viewport().installEventFilter(self)
 
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
+    def eventFilter(self, watched, event) -> bool:  # Qt API
         if self._view is not None and watched is self._view.viewport():
             if event.type() == QEvent.Type.MouseMove:
                 self._on_hover(event.position().toPoint())

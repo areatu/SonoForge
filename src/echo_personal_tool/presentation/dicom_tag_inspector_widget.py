@@ -35,7 +35,7 @@ class DicomTagInspectorWidget(QWidget):
             return
         try:
             rows = read_all_dicom_tag_rows(path)
-        except Exception as exc:  # noqa: BLE001 — show empty table on parse errors
+        except Exception as exc:  # show empty table on parse errors
             log_boundary_failure(logger, "tag_inspector.read", exc, code="invalid", level=logging.DEBUG)
             return
         self._populate(rows)

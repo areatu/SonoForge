@@ -917,7 +917,7 @@ class DopplerController(QObject):
                     baseline_y=y,
                     kind=self._cal_kind,
                 )
-            except Exception as exc:  # noqa: BLE001 - optional detector, manual wizard continues
+            except Exception as exc:  # optional detector, manual wizard continues
                 log_boundary_failure(logger, "calibration.auto", exc, code="blocked", level=logging.DEBUG)
             self._pending_auto_velocity_span = auto.velocity_span_cm_s if auto is not None else None
             prior_state = self._calibration_state
@@ -953,7 +953,7 @@ class DopplerController(QObject):
                 )
                 scale_ticks = detect_velocity_scale_ticks(frame, roi=roi)
                 combined = sorted({round(g, 1) for g in grid_lines} | {round(t, 1) for t in scale_ticks})
-            except Exception as exc:  # noqa: BLE001 - optional snap hints, manual span still works
+            except Exception as exc:  # optional snap hints, manual span still works
                 log_boundary_failure(logger, "calibration.grid", exc, code="blocked", level=logging.DEBUG)
                 combined = []
             self._grid_line_positions = combined
@@ -977,7 +977,7 @@ class DopplerController(QObject):
             return None
         try:
             scales = detect_samsung_doppler_scales(frame)
-        except Exception as exc:  # noqa: BLE001 - detector failure must not block calibration
+        except Exception as exc:  # detector failure must not block calibration
             log_boundary_failure(logger, "doppler.tick_time", exc, code="blocked", level=logging.DEBUG)
             return None
         if scales.time_scale.confidence < 0.3 or scales.time_scale.spacing_px <= 0.0:
@@ -1194,7 +1194,7 @@ class DopplerController(QObject):
 
         try:
             ecg = self._port.read_ecg(path)
-        except Exception as exc:  # noqa: BLE001 - missing/unreadable waveform degrades without ECG
+        except Exception as exc:  # missing/unreadable waveform degrades without ECG
             log_boundary_failure(logger, "dicom.waveform", exc, code="invalid", level=logging.DEBUG)
             ecg = None
 

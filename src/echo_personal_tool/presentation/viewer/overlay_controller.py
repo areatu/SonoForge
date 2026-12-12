@@ -338,7 +338,7 @@ class TagsOverlayController(QObject):
             return
         try:
             rows = read_interesting_dicom_tag_rows(path, self._tags)
-        except Exception as exc:  # noqa: BLE001 - optional, unreadable DICOM header
+        except Exception as exc:  # optional, unreadable DICOM header
             log_boundary_failure(logger, "dicom.annotations", exc, code="invalid", level=logging.DEBUG)
             self._label.hide()
             return

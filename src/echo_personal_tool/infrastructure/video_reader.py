@@ -62,7 +62,7 @@ def _cleanup_all_readers() -> None:
     for reader in readers:
         try:
             reader.release()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "media.video_reader", exc, code="cleanup", level=logging.DEBUG)
 
 
@@ -89,7 +89,7 @@ def _drop_pruned(pruned: list[VideoReader]) -> None:
                     del _reader_registry[key]
         try:
             old.release()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "media.video_reader", exc, code="cleanup", level=logging.DEBUG)
 
 

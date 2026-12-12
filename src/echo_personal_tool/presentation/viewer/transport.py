@@ -31,7 +31,7 @@ class _FpsLabel(QLabel):
 
     double_clicked = Signal()
 
-    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.double_clicked.emit()
         super().mouseDoubleClickEvent(event)
@@ -139,7 +139,7 @@ class ViewerTransport(QObject):
 
     # ── A→B loop context menu (2026-11-16 list, item 3) ─────────────────
 
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt naming
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # Qt naming
         if obj is self.bar and event.type() == QEvent.Type.Resize:
             self._fit_loop_buttons()
         return super().eventFilter(obj, event)
@@ -443,7 +443,7 @@ class ViewerTransport(QObject):
         self._pending_scroll_index = None
         self.scroll_frame_selected.emit(index)
 
-    def update_timeline_indicator(self, viewer_state: object | None = None) -> None:  # noqa: ARG002
+    def update_timeline_indicator(self, viewer_state: object | None = None) -> None:
         self.timeline_slider.setToolTip("")
         self.timeline_slider.setStyleSheet("")
 

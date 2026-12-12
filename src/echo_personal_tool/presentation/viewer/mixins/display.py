@@ -319,7 +319,7 @@ class ViewerDisplayMixin:
         if timeline is not None:
             self.set_phase_timeline(timeline)
 
-    def _on_phase_marker_reset(self: Any, cycle_index: int, kind: str) -> None:  # noqa: ARG002
+    def _on_phase_marker_reset(self: Any, cycle_index: int, kind: str) -> None:
         base = self._phase_annotation.on_marker_reset()
         if base is not None:
             self.set_phase_timeline(base)

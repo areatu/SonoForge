@@ -259,7 +259,7 @@ class ReportCoordinator(QObject):
         if instance is not None and instance.path is not None and instance.media_format == "dicom":
             try:
                 demographics = read_patient_demographics(instance.path)
-            except Exception as exc:  # noqa: BLE001 - an unreadable header is not fatal
+            except Exception as exc:  # an unreadable header is not fatal
                 log_boundary_failure(logger, "patient.demographics", exc, code="io", level=logging.WARNING)
 
         indexed = measurement_snapshot.indexed if measurement_snapshot is not None else None
@@ -1031,7 +1031,7 @@ class ReportCoordinator(QObject):
             return
         try:
             render(document, Path(path))
-        except Exception as exc:  # noqa: BLE001 - show the error, keep the app alive
+        except Exception as exc:  # show the error, keep the app alive
             page.set_status(tr("report.export_failed"))
             self._port.warn(tr(title_key), str(safe_error_category(exc)))
             return

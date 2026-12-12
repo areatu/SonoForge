@@ -72,6 +72,7 @@ dev = [
     "pytest-xdist>=3.6",
     "coveralls>=4.0",
     "ruff>=0.4",
+    "radon==6.0.1",  # Advisory complexity reports; not a release/runtime dependency.
     "mypy>=1.11",
     "types-PyYAML>=6.0",
     "bandit>=1.7",

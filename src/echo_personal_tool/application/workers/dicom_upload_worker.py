@@ -84,6 +84,6 @@ class DicomUploadWorker(QRunnable):
                 self.signals.progress.emit(i + 1, total)
 
             self.signals.finished.emit(StowResult(success_count=success, failed_uids=failed_uids))
-        except Exception as exc:  # noqa: BLE001 - safe event only, never to the UI
+        except Exception as exc:  # safe event only, never to the UI
             log_boundary_failure(logger, "dicom.upload", exc, code="unexpected")
             self.signals.failed.emit(DICOM_UPLOAD_FAILURE_MESSAGE)

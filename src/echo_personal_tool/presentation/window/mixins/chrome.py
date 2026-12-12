@@ -97,12 +97,12 @@ class WindowChromeMixin:
             self.unsetCursor()
             self._resize_cursor_active = False
 
-    def _on_screen_changed(self: Any, screen: Any) -> None:  # noqa: ANN001 - QScreen | None
+    def _on_screen_changed(self: Any, screen: Any) -> None:  # QScreen | None
         """Win32 ``WM_DPICHANGED`` analogue: re-apply the maximize geometry."""
         self._reapply_maximized_geometry(screen)
         self._sync_gallery_mode()
 
-    def _reapply_maximized_geometry(self: Any, screen: Any | None = None) -> None:  # noqa: ANN001
+    def _reapply_maximized_geometry(self: Any, screen: Any | None = None) -> None:
         if not self._user_maximized:
             return
         screen = screen or self.screen() or QApplication.primaryScreen()

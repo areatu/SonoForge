@@ -277,14 +277,14 @@ class LocalMediaDirectoryScanner:
         try:
             validate_dicom_header(path)
             dataset = pydicom.dcmread(path, stop_before_pixels=True, force=True)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self._log_scan_error(path, exc)
             self._header_info[path] = None
             return None, None
         study_datetime: datetime | None
         try:
             study_datetime = parse_study_datetime(dataset)
-        except Exception:  # noqa: BLE001 - a malformed date must not drop the file
+        except Exception:  # a malformed date must not drop the file
             study_datetime = None
         info = _HeaderInfo(
             study_uid=str(dataset.get("StudyInstanceUID", "") or ""),
@@ -326,7 +326,7 @@ class LocalMediaDirectoryScanner:
             # one-off full read so the frame count can be inferred from pixels.
             try:
                 full = pydicom.dcmread(path, force=True)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 full = None
             if full is not None and hasattr(full, "PixelData"):
                 pixel_data = bytes(full.PixelData)
@@ -356,7 +356,7 @@ class LocalMediaDirectoryScanner:
                 study_uid=study_uid,
                 series_uid=synthetic_series_uid(study_folder, "mp4"),
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self._log_scan_error(path, exc)
             return None
 
@@ -375,7 +375,7 @@ class LocalMediaDirectoryScanner:
                 series_uid=synthetic_series_uid(study_folder, "jpeg"),
                 media_format=media_format,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self._log_scan_error(path, exc)
             return None
 

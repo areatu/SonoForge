@@ -45,7 +45,7 @@ from echo_personal_tool.infrastructure.measurement_sources import describe_study
 from echo_personal_tool.infrastructure.measurements_encryption import MeasurementsCipher
 from echo_personal_tool.infrastructure.safe_diagnostics import log_boundary_failure, safe_failure_code
 
-_UTC = timezone.utc  # noqa: UP017 - datetime.UTC migration deferred (ruff target py310)
+_UTC = timezone.utc  # datetime.UTC migration deferred (ruff target py310)
 
 logger = logging.getLogger(__name__)
 
@@ -513,7 +513,7 @@ class MeasurementPersistence(QObject):
                 code = safe_failure_code(exc.code, fallback="io")
                 log_boundary_failure(logger, context, exc, code=code)
                 value, error = None, code
-            except Exception as exc:  # noqa: BLE001 - reviewed boundary
+            except Exception as exc:  # reviewed boundary
                 # This is the asynchronous operation boundary: unknown worker
                 # failures must complete the callback as a safe refusal rather
                 # than strand the UI. Diagnostics project only allowlisted data.

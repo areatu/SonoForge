@@ -98,7 +98,7 @@ def reference_patient_binding(self: Any) -> tuple[str, int | None, dict[str, flo
         snapshot = self._controller.compute_study_snapshot()
         # One aggregate for both answers: the report header and the values.
         patient = self.report_coordinator.patient_info(snapshot)
-    except Exception as exc:  # noqa: BLE001 — an unreadable header must not block the handbook
+    except Exception as exc:  # an unreadable header must not block the handbook
         log_boundary_failure(logger, "patient.demographics", exc, code="io", level=logging.WARNING)
     sex = ""
     age: int | None = None

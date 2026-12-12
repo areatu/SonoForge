@@ -42,7 +42,7 @@ DEFAULT_HL7_VERSION = "2.5.1"
 #: cp1251 is the legacy Cyrillic fallback some RIS still require).
 SUPPORTED_ENCODINGS: tuple[str, ...] = ("utf-8", "cp1251")
 
-_UTC = timezone.utc  # noqa: UP017 - aligned with ruff target py310
+_UTC = timezone.utc  # aligned with ruff target py310
 
 
 class Hl7BuildError(ValueError):

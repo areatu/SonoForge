@@ -255,7 +255,7 @@ class PynetdimseClient:
                 ae_title=self._called_ae,
                 tls_args=effective_tls,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self._raise_association_error(effective_tls, exc)
         if not assoc.is_established:
             self._raise_association_error(effective_tls)
@@ -276,7 +276,7 @@ class PynetdimseClient:
             raise
         except DimseAssociationError:
             return False
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "dicom.dimse", exc, code="io", level=logging.DEBUG)
             return False
 
@@ -340,7 +340,7 @@ class PynetdimseClient:
             raise
         except DimseTlsError:
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "dicom.dimse", exc, code="io", level=logging.WARNING)
             raise DimseAssociationError(f"C-FIND association failed: {exc}") from exc
         try:
@@ -355,7 +355,7 @@ class PynetdimseClient:
                     break
         except DimseAssociationError:
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "dicom.dimse", exc, code="io", level=logging.WARNING)
             raise DimseAssociationError(f"C-FIND failed: {exc}") from exc
         finally:
@@ -377,7 +377,7 @@ class PynetdimseClient:
             raise
         except DimseAssociationError:
             return False
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "dicom.dimse", exc, code="io", level=logging.WARNING)
             return False
 
@@ -433,7 +433,7 @@ class PynetdimseClient:
                 evt_handlers=[(evt.EVT_C_STORE, _handle_store)],
                 tls_args=effective_tls,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self._raise_association_error(effective_tls, exc)
         if not assoc.is_established:
             self._raise_association_error(effective_tls)
@@ -493,7 +493,7 @@ class PynetdimseClient:
                 ae_title=self._called_ae,
                 tls_args=effective_tls,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self._raise_association_error(effective_tls, exc)
         if not assoc.is_established:
             self._raise_association_error(effective_tls)
@@ -574,7 +574,7 @@ class PynetdimseClient:
                 ae_title=self._called_ae,
                 tls_args=effective_tls,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self._raise_association_error(effective_tls, exc)
         if not assoc.is_established:
             self._raise_association_error(effective_tls)

@@ -30,7 +30,7 @@ from typing import Any
 from echo_personal_tool.domain.exceptions import ReportSignatureError
 from echo_personal_tool.domain.models.user import KEY_ID_RE, is_valid_user_id
 
-_UTC = timezone.utc  # noqa: UP017 - aligned with ruff target py310
+_UTC = timezone.utc  # aligned with ruff target py310
 
 #: Detached receipt format identifier written to ``.sig.json`` files.
 SIGNATURE_FORMAT = "sonoforge.report-signature"

@@ -328,7 +328,7 @@ class WindowSessionMixin:
         try:
             with self._batch_study_surface_updates():
                 on_loaded_studies(self, studies)
-        except Exception:  # noqa: BLE001 - reviewed boundary
+        except Exception:  # reviewed boundary
             self._abort_tab_load()
             raise
 

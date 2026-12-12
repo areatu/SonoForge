@@ -1053,7 +1053,7 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
         self._search.blockSignals(False)
         self._stack.setCurrentIndex(0)
 
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if obj in (self._quick_box, self._favorites_box) and self._edit_mode:
             if isinstance(event, (QDragEnterEvent, QDragMoveEvent)) and event.mimeData().hasFormat(TOOL_MIME):
                 event.acceptProposedAction()
@@ -1083,7 +1083,7 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
 
     # ── Keyboard (A-03: 1–9; A-13: arrow traversal) ────────────────
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+    def keyPressEvent(self, event: QKeyEvent) -> None:
         if not self._search.hasFocus():
             key = event.key()
             favorite_index = favorite_shortcut_index(event)
@@ -1402,13 +1402,13 @@ class ToolPanelV2(TokenRestyleMixin, QWidget):
         self._search.setFocus(Qt.FocusReason.ShortcutFocusReason)
         self._search.selectAll()
 
-    def sizeHint(self):  # noqa: N802
+    def sizeHint(self):
 
         preferred, _minimum, _maximum = panel_widths(self.font().pixelSize())
         hint = super().sizeHint()
         return hint.expandedTo(self.minimumSizeHint()).expandedTo(QSize(preferred, 640))
 
-    def minimumSizeHint(self):  # noqa: N802
+    def minimumSizeHint(self):
 
         _preferred, minimum, _maximum = panel_widths(self.font().pixelSize())
         return super().minimumSizeHint().expandedTo(QSize(minimum, 320))

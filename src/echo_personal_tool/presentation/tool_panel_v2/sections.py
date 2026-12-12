@@ -342,7 +342,7 @@ class ToolRow(TokenRestyleMixin, QFrame):
         self.setMinimumHeight(max(LIST_ROW_HEIGHT, control_height(self, padding=10, minimum=26)))
 
     # Qt's C++ virtuals are camelCase; renaming them drops the override.
-    def resizeEvent(self, event) -> None:  # noqa: N802
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._fit_title()
 
@@ -515,14 +515,14 @@ class ToolRow(TokenRestyleMixin, QFrame):
         self.setToolTip(wrapped_tooltip(self._tooltip_text))
         self.hide()
 
-    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
+    def wheelEvent(self, event: QWheelEvent) -> None:
         # The gesture belongs to the surrounding page.  Do not open a norm card
         # for each row that happens to pass under a stationary pointer.
         self._hover_timer.stop()
         self.reference_hide_requested.emit(self.tool.id)
         event.ignore()
 
-    def hideEvent(self, event) -> None:  # noqa: N802
+    def hideEvent(self, event) -> None:
         self._hover_timer.stop()
         super().hideEvent(event)
 
@@ -532,14 +532,14 @@ class ToolRow(TokenRestyleMixin, QFrame):
         if self._available and not self._edit_mode:
             self.activated.emit(self.tool.id)
 
-    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         if self._edit_mode and event.button() == Qt.MouseButton.LeftButton:
             self._drag_origin = event.position().toPoint()
             event.accept()
             return
         super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if (
             self._edit_mode
             and self._drag_origin is not None
@@ -556,7 +556,7 @@ class ToolRow(TokenRestyleMixin, QFrame):
             return
         super().mouseMoveEvent(event)
 
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if self._edit_mode:
             self._drag_origin = None
             event.accept()
@@ -574,17 +574,17 @@ class ToolRow(TokenRestyleMixin, QFrame):
         """The row in global coordinates — the placement anchor of the card."""
         return QRect(self.mapToGlobal(QPoint(0, 0)), self.size())
 
-    def enterEvent(self, event) -> None:  # noqa: N802
+    def enterEvent(self, event) -> None:
         self.pointer_entered.emit(self.tool.id)
         self._hover_timer.start()
         super().enterEvent(event)
 
-    def leaveEvent(self, event) -> None:  # noqa: N802
+    def leaveEvent(self, event) -> None:
         self._hover_timer.stop()
         self.reference_hide_requested.emit(self.tool.id)
         super().leaveEvent(event)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+    def keyPressEvent(self, event: QKeyEvent) -> None:
         if event_matches_shortcut(event, "reference_card"):
             self._emit_reference_request()
             event.accept()
@@ -789,7 +789,7 @@ class ToolSection(TokenRestyleMixin, QWidget):
     def edit_mode(self) -> bool:
         return self._edit_mode
 
-    def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if self._edit_mode and event.mimeData().hasFormat(TOOL_MIME):
             event.acceptProposedAction()
             if not self._expanded:
@@ -797,13 +797,13 @@ class ToolSection(TokenRestyleMixin, QWidget):
             return
         super().dragEnterEvent(event)
 
-    def dragMoveEvent(self, event: QDragMoveEvent) -> None:  # noqa: N802
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
         if self._edit_mode and event.mimeData().hasFormat(TOOL_MIME):
             event.acceptProposedAction()
             return
         super().dragMoveEvent(event)
 
-    def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
+    def dropEvent(self, event: QDropEvent) -> None:
         if not self._edit_mode or not event.mimeData().hasFormat(TOOL_MIME):
             super().dropEvent(event)
             return

@@ -142,5 +142,5 @@ class ThumbnailLoaderWorker(QRunnable):
                 self.signals.failed.emit(self._sop_instance_uid, "cancelled")
             else:
                 self.signals.finished.emit(self._sop_instance_uid, image)
-        except Exception:  # noqa: BLE001 - surface to UI
+        except Exception:  # surface to UI
             self.signals.failed.emit(self._sop_instance_uid, THUMBNAIL_FAILURE_MESSAGE)

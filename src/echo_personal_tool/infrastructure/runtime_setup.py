@@ -517,7 +517,7 @@ def download_models(progress_callback: Callable[[str, int], None] | None = None)
         else:
             logger.error("model assets not found after extraction")
             return False
-    except Exception as exc:  # noqa: BLE001 - reviewed boundary
+    except Exception as exc:  # reviewed boundary
         log_boundary_failure(logger, "runtime.setup", exc, code="io", level=logging.ERROR)
         return False
 
@@ -578,7 +578,7 @@ def _report(
     if callback is not None:
         try:
             callback(message, progress)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "runtime.setup", exc, code="unexpected", level=logging.DEBUG)
 
 

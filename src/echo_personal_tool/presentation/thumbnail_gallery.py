@@ -326,7 +326,7 @@ class ThumbnailGalleryDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-def QColor_from(hex_color: str) -> QColor:  # noqa: N802
+def QColor_from(hex_color: str) -> QColor:
     return QColor(hex_color)
 
 

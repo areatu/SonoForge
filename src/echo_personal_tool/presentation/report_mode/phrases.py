@@ -103,14 +103,14 @@ class _PhraseLabel(QLabel):
         self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         self.setAccessibleName(text)
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def mouseReleaseEvent(self, event) -> None:  # Qt API
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
             self.activated.emit()
             event.accept()
             return
         super().mouseReleaseEvent(event)
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def keyPressEvent(self, event) -> None:  # Qt API
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             self.activated.emit()
             event.accept()
@@ -411,7 +411,7 @@ class ReportPhrasesPanel(QFrame):
             return
         try:
             result = self._conclusion_autofill_provider()
-        except Exception as exc:  # noqa: BLE001 - a failed draft must not edit the text
+        except Exception as exc:  # a failed draft must not edit the text
             log_boundary_failure(logger, "report.conclusion", exc, code="unexpected", level=logging.WARNING)
             self._set_autofill_status(tr("report.conclusion.status.failed"))
             return

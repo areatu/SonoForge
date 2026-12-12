@@ -262,7 +262,7 @@ class _ViewCard(QFrame):
     # Public API
     # ------------------------------------------------------------------
 
-    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: D401, N802 - Qt override
+    def resizeEvent(self, event: QResizeEvent) -> None:  # Qt override
         super().resizeEvent(event)
         if self._thumb_pixmap is not None and not self._thumb_pixmap.isNull():
             self._thumb.setPixmap(

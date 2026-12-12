@@ -23,7 +23,7 @@ from echo_personal_tool.domain.services.interop_dicom_pdf import (
     EncapsulatedPdfSpec,
 )
 
-_UTC = timezone.utc  # noqa: UP017 - aligned with ruff target py310
+_UTC = timezone.utc  # aligned with ruff target py310
 
 
 def _dicom_date(iso_date: str) -> str:

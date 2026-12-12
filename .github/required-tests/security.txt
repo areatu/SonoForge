@@ -63,3 +63,6 @@ tests/security/test_orthanc_cache_write_safety.py
 # release SBOM is generated from the locked runtime graph and checked against
 # it, and an exception register cannot age past its review date unnoticed.
 tests/security/test_dependency_audit_evidence.py
+
+# P2 audit: demographic mapping and PHI-bearing read/decode failure logs.
+tests/security/test_no_phi_in_logs.py

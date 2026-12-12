@@ -125,7 +125,7 @@ def detect_ed_es_for_cine(
     if simpson_fallback is not None:
         try:
             simpson_phases = simpson_fallback()
-        except Exception:  # noqa: BLE001
+        except Exception:
             simpson_phases = None
         if simpson_phases is not None:
             ed, es = simpson_phases
@@ -143,7 +143,7 @@ def detect_ed_es_for_cine(
     if image_fallback is not None:
         try:
             ed, es = image_fallback()
-        except Exception:  # noqa: BLE001
+        except Exception:
             ed, es = 0, max(1, n_frames // 3)
         ed = int(np.clip(ed, 0, n_frames - 1))
         es = int(np.clip(es, 0, n_frames - 1))

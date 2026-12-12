@@ -148,7 +148,7 @@ class _SectionHeading(QToolButton):
         self._count = ""
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
 
-    def text(self) -> str:  # noqa: D401 - Qt-compatible reader
+    def text(self) -> str:  # Qt-compatible reader
         """The full heading, count included."""
         return self._full_text
 
@@ -161,7 +161,7 @@ class _SectionHeading(QToolButton):
     def minimumSizeHint(self) -> QSize:
         return QSize(0, super().minimumSizeHint().height())
 
-    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def resizeEvent(self, event) -> None:  # Qt override
         super().resizeEvent(event)
         self._apply()
 
@@ -197,11 +197,11 @@ class _CardBox(QGroupBox):
         super().__init__(parent)
         self._full_title = ""
 
-    def title(self) -> str:  # noqa: D401 - Qt override
+    def title(self) -> str:  # Qt override
         """The full registry title (the painted one may be elided)."""
         return self._full_title
 
-    def setTitle(self, text: str) -> None:  # noqa: N802 - Qt override
+    def setTitle(self, text: str) -> None:  # Qt override
         self._full_title = text
         self._apply_title()
 
@@ -212,7 +212,7 @@ class _CardBox(QGroupBox):
         width = layout.minimumSize().width() if layout is not None else 0
         return QSize(width or hint.width(), hint.height())
 
-    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def resizeEvent(self, event) -> None:  # Qt override
         super().resizeEvent(event)
         self._apply_title()
 
@@ -467,7 +467,7 @@ class CalculatorsPanel(QWidget):
     def is_built(self) -> bool:
         return self._built
 
-    def showEvent(self, event) -> None:  # noqa: N802
+    def showEvent(self, event) -> None:
         self._ensure_built()
         super().showEvent(event)
 
@@ -477,7 +477,7 @@ class CalculatorsPanel(QWidget):
         self._built = True
         self._build()
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._place_surface()
         if self._built:

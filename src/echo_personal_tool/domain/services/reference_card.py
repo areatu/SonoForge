@@ -227,7 +227,7 @@ def _store(language: str) -> ReferenceDataStore | None:
     """The parsed handbook of one language (never raises)."""
     try:
         return ReferenceDataStore(language="ru" if language == "ru" else "en").load()
-    except Exception as exc:  # noqa: BLE001 — a broken handbook must not break the card
+    except Exception as exc:  # a broken handbook must not break the card
         # Cached per language, so this is logged once — and a missing norm is explained (#474).
         _log.warning("reference handbook (%s) could not be loaded: %s", language, type(exc).__name__)
         return None

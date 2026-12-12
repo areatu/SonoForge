@@ -155,21 +155,12 @@ class ViewerToolsMixin:
         """Run the auto-trace envelope over the current Doppler frame."""
         return cast(bool, self._vessel_tools_controller.start_auto_trace(preset, direction))
 
-    def _show_vessel_sensitivity_overlay(self: Any) -> None:
-        self._vessel_tools_controller.show_sensitivity_overlay()
-
     def _position_vessel_sensitivity_overlay(self: Any) -> None:
         self._vessel_tools_controller.position_sensitivity_overlay()
 
     def average_vessel_cycles(self: Any) -> bool:
         """Average PSV/EDV over up to 3 ECG cycles."""
         return cast(bool, self._vessel_tools_controller.average_cycles())
-
-    def _update_vessel_cycle_selection_label(self: Any) -> None:
-        self._vessel_tools_controller.update_cycle_selection_label()
-
-    def _restore_vessel_average_label(self: Any) -> None:
-        self._vessel_tools_controller.restore_average_label()
 
     def accept_vessel_measurement(self: Any) -> bool:
         return cast(bool, self._vessel_tools_controller.accept_measurement())

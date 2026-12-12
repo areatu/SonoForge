@@ -63,7 +63,7 @@ def apply_user_preferences(v: Any, preferences: UserPreferences) -> None:
                 linear_persistent=preferences.magnifier_linear_persistent,
                 reduce_motion=preferences.reduce_motion,
             )
-        except Exception as exc:  # noqa: BLE001, S110
+        except Exception as exc:
             log_boundary_failure(logger, "magnifier.configure", exc, code="ui", level=logging.DEBUG)
     # Overlay style via controller (pure formatting stays in domain)
     if hasattr(v, "_results_overlay_controller"):
@@ -71,7 +71,7 @@ def apply_user_preferences(v: Any, preferences: UserPreferences) -> None:
             v._results_overlay_controller.apply_style(
                 preferences.results_overlay_font_size, preferences.results_overlay_opacity
             )
-        except Exception as exc:  # noqa: BLE001, S110
+        except Exception as exc:
             log_boundary_failure(logger, "results_overlay.apply_style", exc, code="ui", level=logging.DEBUG)
     v.tags_overlay.configure(
         preferences.interesting_dicom_tags,

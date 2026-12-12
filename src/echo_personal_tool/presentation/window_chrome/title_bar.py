@@ -241,7 +241,7 @@ class WindowTitleBar(CaptionDragMixin, QWidget):
     def _emit_command(self) -> None:
         self.command_submitted.emit(self._command_edit.text().strip())
 
-    def eventFilter(self, watched, event) -> bool:  # noqa: ANN001 - QEvent
+    def eventFilter(self, watched, event) -> bool:  # QEvent
         """Escape in the command field returns the keyboard to the viewer."""
         if watched is self._command_edit and event.type() == QEvent.Type.KeyPress:
             if event.key() == Qt.Key.Key_Escape:

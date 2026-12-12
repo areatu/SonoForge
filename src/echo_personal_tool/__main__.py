@@ -17,7 +17,7 @@ if "--package-smoke" in sys.argv:
     _args = sys.argv[sys.argv.index("--package-smoke") + 1 :]
     raise SystemExit(package_smoke_main(_args))
 
-from echo_personal_tool.main import main  # noqa: E402
+from echo_personal_tool.main import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

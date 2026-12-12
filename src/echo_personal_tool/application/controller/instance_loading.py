@@ -84,7 +84,7 @@ def load_instance(
             # A user-set FPS («FPS» label double-click) beats the measured one.
             if instance.sop_instance_uid not in self._frame_time_overrides:
                 frame_time_ms = 1000.0 / fps if fps > 0 else 33.3
-        except Exception as exc:  # noqa: BLE001 - stable code/message, no raw text
+        except Exception as exc:  # stable code/message, no raw text
             log_boundary_failure(logger, "video.metadata", exc, code="source")
             self.frame_load_failed.emit(VIDEO_METADATA_FAILURE_MESSAGE)
             return
@@ -137,7 +137,7 @@ def load_instance(
             if dicom_contours:
                 session_contours = tuple(dicom_contours)
                 logger.info("Loaded %d contours from DICOM Graphic Annotation", len(dicom_contours))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(logger, "dicom.annotations", exc, code="invalid", level=logging.DEBUG)
     if instance.media_format != "dicom":
         session_contours = tuple(

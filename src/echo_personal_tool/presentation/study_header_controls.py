@@ -55,7 +55,7 @@ class PatientSexController(QObject):
             try:
                 patient = window.report_coordinator.patient_info(window._controller.compute_study_snapshot())
                 sex = normalized_sex(patient.sex)
-            except Exception as exc:  # noqa: BLE001 — corrupt demographics must not block image controls
+            except Exception as exc:  # corrupt demographics must not block image controls
                 log_boundary_failure(logger, "patient.demographics", exc, code="io", level=logging.WARNING)
         window._system_bar.set_patient_sex(sex or "M", enabled=tab is not None and not tab.report_finished)
 

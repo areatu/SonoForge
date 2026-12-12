@@ -227,7 +227,7 @@ class _SliceCanvas(QWidget):
         del ink
 
     @staticmethod
-    def _badge(x: int, y: int, label: str, painter: QPainter) -> QRect:  # noqa: ANN401
+    def _badge(x: int, y: int, label: str, painter: QPainter) -> QRect:
         font = painter.font()
         width = max(24, QFontMetrics(font).horizontalAdvance(label) + 10)
         height = max(20, QFontMetrics(font).height() + 4)
@@ -586,7 +586,7 @@ class CtMrStackViewer(QWidget):
         if service is not None and hasattr(service, "close"):
             try:
                 service.close()
-            except Exception as exc:  # noqa: BLE001 - closing is best-effort
+            except Exception as exc:  # closing is best-effort
                 logger.debug("ctmr slice service close failed: %s", type(exc).__name__)
         self._poll.stop()
 

@@ -74,7 +74,7 @@ def wrapped_tooltip(text: str) -> str:
 class TooltipWrapFilter(QObject):
     """Widget-local filter that shows a folded tooltip instead of a wide strip."""
 
-    def eventFilter(self, watched: Any, event: Any) -> bool:  # noqa: ANN401 - Qt event
+    def eventFilter(self, watched: Any, event: Any) -> bool:  # Qt event
         if event is None or event.type() != QEvent.Type.ToolTip:
             return False
         widget = watched if isinstance(watched, QWidget) else None

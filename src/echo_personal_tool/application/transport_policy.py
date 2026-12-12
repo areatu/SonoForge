@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from enum import Enum
 from urllib.parse import SplitResult, urljoin, urlsplit
 
-from echo_personal_tool.domain.services.listener_policy import (  # noqa: F401 - re-exported
+from echo_personal_tool.domain.services.listener_policy import (  # re-exported
     Decision,
     Finding,
     HostKind,

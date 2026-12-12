@@ -72,7 +72,7 @@ class _PaddedSpinBox(QSpinBox):
         super().__init__(parent)
         self._digits = digits
 
-    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 - Qt override
+    def wheelEvent(self, event: QWheelEvent) -> None:  # Qt override
         """Ignore the wheel: the study list under the row keeps the gesture.
 
         A spin box under the cursor would otherwise change the date while the
@@ -80,10 +80,10 @@ class _PaddedSpinBox(QSpinBox):
         """
         event.ignore()
 
-    def textFromValue(self, value: int) -> str:  # noqa: N802 - Qt override
+    def textFromValue(self, value: int) -> str:  # Qt override
         return str(int(value)).zfill(self._digits)
 
-    def valueFromText(self, text: str) -> int:  # noqa: N802 - Qt override
+    def valueFromText(self, text: str) -> int:  # Qt override
         digits = "".join(char for char in text if char.isdigit())
         return int(digits) if digits else self.minimum()
 
@@ -237,7 +237,7 @@ class OrthancDatePicker(QWidget):
         self._preview.setText(format_picker_date(self.selected_date()))
 
     # ── keyboard ────────────────────────────────────────────────────
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt override
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # Qt override
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.activated.emit(self.selected_date())
             event.accept()

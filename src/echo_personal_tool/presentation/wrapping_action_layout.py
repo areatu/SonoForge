@@ -13,22 +13,22 @@ class WrappingActionLayout(QLayout):
         super().__init__(parent)
         self._items = []
 
-    def addItem(self, item) -> None:  # noqa: N802
+    def addItem(self, item) -> None:
         self._items.append(item)
 
     def count(self) -> int:
         return len(self._items)
 
-    def itemAt(self, index):  # noqa: N802
+    def itemAt(self, index):
         return self._items[index] if 0 <= index < len(self._items) else None
 
-    def takeAt(self, index):  # noqa: N802
+    def takeAt(self, index):
         return self._items.pop(index) if 0 <= index < len(self._items) else None
 
-    def expandingDirections(self):  # noqa: N802
+    def expandingDirections(self):
         return Qt.Orientation.Horizontal
 
-    def hasHeightForWidth(self) -> bool:  # noqa: N802
+    def hasHeightForWidth(self) -> bool:
         return True
 
     def _rows(self, width):
@@ -47,7 +47,7 @@ class WrappingActionLayout(QLayout):
             rows[-1].append((item, size))
         return [row for row in rows if row]
 
-    def heightForWidth(self, width) -> int:  # noqa: N802
+    def heightForWidth(self, width) -> int:
         _left, top, _right, bottom = self.getContentsMargins()
         rows = self._rows(width)
         return (
@@ -57,17 +57,17 @@ class WrappingActionLayout(QLayout):
             + max(0, len(rows) - 1) * self.spacing()
         )
 
-    def minimumSize(self) -> QSize:  # noqa: N802
+    def minimumSize(self) -> QSize:
         size = QSize()
         for item in self._items:
             size = size.expandedTo(item.minimumSize())
         left, top, right, bottom = self.getContentsMargins()
         return size + QSize(left + right, top + bottom)
 
-    def sizeHint(self) -> QSize:  # noqa: N802
+    def sizeHint(self) -> QSize:
         return self.minimumSize()
 
-    def setGeometry(self, rect) -> None:  # noqa: N802
+    def setGeometry(self, rect) -> None:
         super().setGeometry(rect)
         left, top, right, _bottom = self.getContentsMargins()
         y = rect.y() + top

@@ -359,7 +359,7 @@ def run(stage: str, workdir: Path, expect_profile: str | None = None, expect_man
         raise SmokeFailure("the synthetic cine of the first launch is missing")
     try:
         dataset = pydicom.dcmread(str(cine_path), force=False)
-    except Exception:  # noqa: BLE001 - a corrupt cine is a smoke failure, not a traceback
+    except Exception:  # a corrupt cine is a smoke failure, not a traceback
         raise SmokeFailure("the synthetic cine is not readable") from None
     frames = int(getattr(dataset, "NumberOfFrames", 0) or 1)
     spacing = tuple(float(value) for value in (dataset.PixelSpacing or ()))

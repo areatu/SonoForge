@@ -50,7 +50,7 @@ def _windows_apps_use_light_theme() -> bool | None:
         finally:
             winreg.CloseKey(key)
         return bool(value)
-    except Exception as exc:  # noqa: BLE001 - a missing registry value means "unknown"
+    except Exception as exc:  # a missing registry value means "unknown"
         log_boundary_failure(logger, "theme.windows_theme", exc, code="unavailable", level=logging.DEBUG)
         return None
 
@@ -66,7 +66,7 @@ def _macos_is_dark() -> bool | None:
             text=True,
             timeout=2,
         )
-    except Exception as exc:  # noqa: BLE001 - a failed probe means "unknown"
+    except Exception as exc:  # a failed probe means "unknown"
         log_boundary_failure(logger, "theme.macos_theme", exc, code="unavailable", level=logging.DEBUG)
         return None
     return "Dark" in result.stdout

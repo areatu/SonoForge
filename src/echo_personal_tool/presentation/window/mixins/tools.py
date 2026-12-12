@@ -78,7 +78,7 @@ class WindowToolsMixin:
         handlers.setdefault("cine_phase_markers", self._toggle_phase_markers)
         return handlers
 
-    def _active_tool_viewer(self: Any) -> Any:  # noqa: ANN201 - ViewerWidget, imported lazily
+    def _active_tool_viewer(self: Any) -> Any:  # ViewerWidget, imported lazily
         """The viewer the tools act on (the active Multiview pane, else the main one)."""
         return self._active_viewer or self._viewer
 

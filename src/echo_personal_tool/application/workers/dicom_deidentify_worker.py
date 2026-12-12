@@ -134,7 +134,7 @@ class DicomDeidentifyWorker(QRunnable):
                 break
             try:
                 result = deidentify_file(source, destination, self._options)
-            except Exception as exc:  # noqa: BLE001 - report per file, keep going
+            except Exception as exc:  # report per file, keep going
                 log_boundary_failure(logger, "dicom.deidentify", exc, code="unexpected")
                 failed += 1
                 failures.append(f"{source.name}: {type(exc).__name__}")

@@ -69,7 +69,7 @@ def _store(language: str) -> ReferenceDataStore | None:
 
     try:
         return ReferenceDataStore(language=language).load()
-    except Exception as exc:  # noqa: BLE001 - a broken reference must not break the calculators
+    except Exception as exc:  # a broken reference must not break the calculators
         logger.warning("reference data unavailable; calculator gradations hidden (%s)", type(exc).__name__)
         return None
 

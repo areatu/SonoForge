@@ -81,7 +81,7 @@ class MetadataEditor(BaseEditor):
         self._age_spin.setSpecialValueText("—")
         self._age_spin.setFixedWidth(60)
         self._age_spin.setStyleSheet(
-            f"QSpinBox {{ color: {p['text']}; background: {p['bg_panel']}; border: 1px solid {p['border']}; padding: 2px; }}"  # noqa: E501
+            f"QSpinBox {{ color: {p['text']}; background: {p['bg_panel']}; border: 1px solid {p['border']}; padding: 2px; }}"
         )
         self._age_spin.valueChanged.connect(self._on_changed)
         row1.addWidget(self._age_spin)
@@ -96,7 +96,7 @@ class MetadataEditor(BaseEditor):
         self._source_edit = QLineEdit()
         self._source_edit.setPlaceholderText(tr("constructor.meta.source_placeholder"))
         self._source_edit.setStyleSheet(
-            f"QLineEdit {{ color: {p['text']}; background: {p['bg_panel']}; border: 1px solid {p['border']}; padding: 2px 6px; }}"  # noqa: E501
+            f"QLineEdit {{ color: {p['text']}; background: {p['bg_panel']}; border: 1px solid {p['border']}; padding: 2px 6px; }}"
         )
         self._source_edit.textChanged.connect(self._on_changed)
         row1.addWidget(self._source_edit, 1)
@@ -114,7 +114,7 @@ class MetadataEditor(BaseEditor):
         self._desc_edit = QLineEdit()
         self._desc_edit.setPlaceholderText(tr("constructor.meta.desc_placeholder"))
         self._desc_edit.setStyleSheet(
-            f"QLineEdit {{ color: {p['text']}; background: {p['bg_panel']}; border: 1px solid {p['border']}; padding: 2px 6px; }}"  # noqa: E501
+            f"QLineEdit {{ color: {p['text']}; background: {p['bg_panel']}; border: 1px solid {p['border']}; padding: 2px 6px; }}"
         )
         self._desc_edit.textChanged.connect(self._on_changed)
         row2.addWidget(self._desc_edit, 1)
@@ -131,7 +131,7 @@ class MetadataEditor(BaseEditor):
         self._note_edit.setObjectName("constructorNoteEdit")
         self._note_edit.setPlaceholderText(tr("constructor.meta.note_placeholder"))
         self._note_edit.setStyleSheet(
-            f"QLineEdit {{ color: {p['text']}; background: {p['bg_panel']}; border: 1px solid {p['border']}; padding: 2px 6px; }}"  # noqa: E501
+            f"QLineEdit {{ color: {p['text']}; background: {p['bg_panel']}; border: 1px solid {p['border']}; padding: 2px 6px; }}"
         )
         self._note_edit.textChanged.connect(self._on_changed)
         row3.addWidget(self._note_edit, 1)

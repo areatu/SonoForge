@@ -55,7 +55,7 @@ class TokenRestyleMixin:
             def _apply_style(self) -> None: ...
     """
 
-    def changeEvent(self, event: Any) -> None:  # noqa: ANN401 - Qt event
+    def changeEvent(self, event: Any) -> None:  # Qt event
         super().changeEvent(event)  # type: ignore[misc]  # mypy does not check this file (outside tool.mypy.files)
         if event is not None and event.type() in THEME_EVENTS:
             self.restyle_tokens()

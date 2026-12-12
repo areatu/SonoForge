@@ -40,10 +40,10 @@ class _ElidingFileLabel(QLabel):
         self._full_text = text
         self._apply_elision()
 
-    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt naming)
+    def minimumSizeHint(self) -> QSize:
         return QSize(0, super().minimumSizeHint().height())
 
-    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt naming)
+    def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         self._apply_elision()
 
@@ -418,12 +418,12 @@ class MultiViewPaneWidget(QWidget):
     def _marker_row_layout(self):
         return self._marker_strip.parentWidget().layout() if self._marker_strip.parentWidget() else None
 
-    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._sync_marker_alignment()
         self._reposition_placeholder()
 
-    def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+    def showEvent(self, event) -> None:
         super().showEvent(event)
         self._sync_marker_alignment()
         self._reposition_placeholder()
@@ -442,7 +442,7 @@ class MultiViewPaneWidget(QWidget):
         if self._placeholder.isVisible() and self._in_same_window(self._viewer):
             self._placeholder.raise_()
 
-    def eventFilter(self, watched: object, event: QEvent) -> bool:  # noqa: N802 (Qt naming)
+    def eventFilter(self, watched: object, event: QEvent) -> bool:
         if event.type() == QEvent.Type.Resize and watched is self._viewer:
             self._sync_marker_alignment()
             self._reposition_placeholder()

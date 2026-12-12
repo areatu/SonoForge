@@ -150,6 +150,6 @@ class ArcStrainWindow(QWidget):
 
     # ── Window lifecycle ────────────────────────────────────────────────
 
-    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt naming
+    def closeEvent(self, event: QCloseEvent) -> None:  # Qt naming
         self.closed.emit()
         super().closeEvent(event)

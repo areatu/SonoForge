@@ -29,7 +29,7 @@ from echo_personal_tool.domain.terminology import (
 )
 from echo_personal_tool.domain.terminology.units import ConversionError, to_canonical_ucum
 
-_UTC = timezone.utc  # noqa: UP017 - aligned with ruff target py310
+_UTC = timezone.utc  # aligned with ruff target py310
 
 FHIR_VERSION = "4.0.1"
 

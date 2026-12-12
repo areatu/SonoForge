@@ -72,7 +72,7 @@ def _shutdown_pool() -> None:
     try:
         pool.terminate()
         pool.join()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log_boundary_failure(_log, "onnx.cleanup", exc, code="cleanup", level=logging.DEBUG)
 
 
@@ -167,7 +167,7 @@ class OnnxWorker(QRunnable):
                     self._manifest_section,
                 ),
             )
-        except Exception as exc:  # noqa: BLE001 - surface to UI
+        except Exception as exc:  # surface to UI
             log_boundary_failure(_log, "onnx.submit", exc, code="inference")
             self.signals.failed.emit(ONNX_FAILURE_CODE)
             return
@@ -188,7 +188,7 @@ class OnnxWorker(QRunnable):
         try:
             mask_bytes = async_result.get(timeout=0)
             mask = np.frombuffer(mask_bytes, dtype=np.uint8).reshape(mask_shape)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(_log, "onnx.result", exc, code="inference")
             self.signals.failed.emit(ONNX_FAILURE_CODE)
             return

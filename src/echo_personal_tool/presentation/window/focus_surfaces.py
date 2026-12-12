@@ -62,7 +62,7 @@ def focus_demographics(self: Any, instance: InstanceMetadata) -> PatientDemograp
             )
 
             demographics = read_patient_demographics(instance.path)
-        except Exception as exc:  # noqa: BLE001 - a broken header is not fatal
+        except Exception as exc:  # a broken header is not fatal
             log_boundary_failure(logger, "patient.demographics", exc, code="io", level=logging.WARNING)
             demographics = None
     if len(self._focus_demographics_cache) > 64:

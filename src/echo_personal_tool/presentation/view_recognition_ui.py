@@ -83,7 +83,7 @@ class ViewRecognitionUi(QObject):
             )
         )
 
-    def _open_override(self, suggestion: object = None) -> None:  # noqa: ANN001
+    def _open_override(self, suggestion: object = None) -> None:
         """Open the override dialog for the current suggestion."""
         if not isinstance(suggestion, ViewSuggestion):
             suggestion = ViewSuggestion(

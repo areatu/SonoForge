@@ -51,7 +51,7 @@ from echo_personal_tool.infrastructure.user_crypto import (
     verify_secret,
 )
 
-_UTC = timezone.utc  # noqa: UP017 - aligned with ruff target py310
+_UTC = timezone.utc  # aligned with ruff target py310
 FORMAT = "sonoforge.local-users"
 SCHEMA_VERSION = 1
 USERS_FILENAME = "users.json"

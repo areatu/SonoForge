@@ -152,7 +152,7 @@ class WebReferenceBridge(QObject):
         try:
             self._store.load()
             return json.dumps({"ok": True})
-        except Exception as exc:  # noqa: BLE001 - reviewed boundary
+        except Exception as exc:  # reviewed boundary
             return json.dumps({"error": str(exc)})
 
     @Slot(result=str)
@@ -386,7 +386,7 @@ class WebReferenceBridge(QObject):
                 self._store.update_param(param_id, field, value.strip())
             else:
                 return json.dumps({"error": f"Unknown field '{field}'"})
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(log, "reference.bridge", exc, code="invalid", level=logging.WARNING)
             return json.dumps({"error": safe_error_category(exc)})
         return json.dumps({"ok": True})
@@ -415,7 +415,7 @@ class WebReferenceBridge(QObject):
             # `{}` (empty dict) signals "clear this side"; the store converts it
             # to an empty NormRange which is omitted on save.
             self._store.update_gradation(param_id, grad_name, male, female)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log_boundary_failure(log, "reference.bridge", exc, code="invalid", level=logging.WARNING)
             return json.dumps({"error": safe_error_category(exc)})
         return json.dumps({"ok": True})

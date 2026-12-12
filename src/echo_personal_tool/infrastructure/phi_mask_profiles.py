@@ -151,7 +151,7 @@ def _read_context(path: Path) -> PhiMaskContext:
 
     try:
         dataset = pydicom.dcmread(str(path), stop_before_pixels=True, force=True)
-    except Exception as exc:  # noqa: BLE001 - a broken header must not break rendering
+    except Exception as exc:  # a broken header must not break rendering
         log_boundary_failure(logger, "dicom.deidentify", exc, code="io", level=logging.DEBUG)
         return PhiMaskContext()
 
@@ -161,7 +161,7 @@ def _read_context(path: Path) -> PhiMaskContext:
 
     try:
         vendor = detect_vendor(dataset)
-    except Exception:  # noqa: BLE001
+    except Exception:
         vendor = Vendor.UNKNOWN
 
     has_regions = False
@@ -172,14 +172,14 @@ def _read_context(path: Path) -> PhiMaskContext:
             tops = [int(panel.bounds.y0) for panel in layout.panels]
             if tops:
                 panel_top = max(min(tops), 0)
-    except Exception:  # noqa: BLE001
+    except Exception:
         panel_top = None
 
     try:
         raw = dataset.get("BurnedInAnnotation")
         if raw is not None:
             burned_in = str(raw).strip().upper() or None
-    except Exception:  # noqa: BLE001
+    except Exception:
         burned_in = None
 
     return PhiMaskContext(vendor=vendor, panel_top=panel_top, burned_in=burned_in, has_regions=has_regions)

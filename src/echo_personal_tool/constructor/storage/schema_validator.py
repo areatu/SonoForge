@@ -81,7 +81,7 @@ class SchemaValidator:
                             errors.append(
                                 ValidationError(
                                     path=f"{loc}(id={pid})",
-                                    message=f"Duplicate param id '{pid}' in gradation '{grad.get('name', '')}' (first at {seen_grad[pid]})",  # noqa: E501
+                                    message=f"Duplicate param id '{pid}' in gradation '{grad.get('name', '')}' (first at {seen_grad[pid]})",
                                 )
                             )
                         else:

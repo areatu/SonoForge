@@ -88,7 +88,7 @@ class CommandPalette(QDialog):
         self._query.returnPressed.connect(self._activate_current)
         self._populate("")
 
-    def showEvent(self, event) -> None:  # noqa: N802
+    def showEvent(self, event) -> None:
         super().showEvent(event)
         self._query.setFocus(Qt.FocusReason.PopupFocusReason)
 
@@ -97,7 +97,7 @@ class CommandPalette(QDialog):
         item = self._results.currentItem()
         return None if item is None else item.data(Qt.ItemDataRole.UserRole)
 
-    def eventFilter(self, watched, event) -> bool:  # noqa: ANN001 - Qt event
+    def eventFilter(self, watched, event) -> bool:  # Qt event
         if watched is self._query and event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Down:
             if self._results.count():
                 self._results.setFocus(Qt.FocusReason.TabFocusReason)
