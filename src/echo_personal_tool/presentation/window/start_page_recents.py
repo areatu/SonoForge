@@ -44,19 +44,19 @@ def refresh_start_page_recents(w: Any) -> None:
     start_page = getattr(w, "_start_page", None)
     if start_page is None:
         return
-    summaries, seen, seen_keys = _recent_run_summaries(w)
-    listing = _request_saved_listing(w)
+    summaries, seen = _recent_run_summaries(w)
+    listing, seen_keys = _request_saved_listing(w, seen)
     summaries = _merge_measurement_counts(w, summaries, listing)
     if w._user_preferences.measurement_persistence_enabled:
         summaries.extend(stored_record_summaries(listing, seen_keys))
     start_page.set_recent_studies(summaries[:8])
 
 
-def _recent_run_summaries(w: Any) -> tuple[list[RecentStudySummary], set[str], set[str]]:
+def _recent_run_summaries(w: Any) -> tuple[list[RecentStudySummary], set[str]]:
     """Rows for this run's studies, newest first, one per study UID.
 
-    Also returns the study UIDs and their opaque persistence keys, so the stored
-    records that already have a row here are not appended a second time.
+    Also returns those study UIDs, so the stored records that already have a row
+    here are not appended a second time.
     """
     run_records = sorted(
         [
@@ -74,11 +74,16 @@ def _recent_run_summaries(w: Any) -> tuple[list[RecentStudySummary], set[str], s
             continue
         seen.add(record.study_uid)
         summaries.append(_recent_run_summary(w, record, origin, folder))
-    return summaries, seen, _persistence_keys(seen)
+    return summaries, seen
 
 
 def _persistence_keys(study_uids: set[str]) -> set[str]:
-    """Opaque keys for the run's studies, from the same helper the repository uses."""
+    """Opaque keys for the run's studies, from the same helper the repository uses.
+
+    Only called when the stored records are actually going to be read: hashing a
+    study UID is the repository's contract, and a history that carries something
+    else must not be able to fail a refresh that never touches the disk.
+    """
     from echo_personal_tool.application.saved_records import optional_study_key_for_uid
 
     return {key for uid in study_uids if (key := optional_study_key_for_uid(uid)) is not None}
@@ -112,11 +117,15 @@ def _recent_run_summary(w: Any, record: Any, origin: str, folder: str) -> Recent
     )
 
 
-def _request_saved_listing(w: Any) -> Any:
-    """Ask the persistence worker for stored records, but only when that is enabled."""
+def _request_saved_listing(w: Any, study_uids: set[str]) -> tuple[Any, set[str]]:
+    """Ask the persistence worker for stored records, but only when that is enabled.
+
+    The opaque keys are built at the same moment and under the same condition,
+    so a refresh with persistence off never hashes a study UID at all.
+    """
     if not w._user_preferences.measurement_persistence_enabled:
-        return None
-    return w._request_saved_records()
+        return None, set()
+    return w._request_saved_records(), _persistence_keys(study_uids)
 
 
 def _merge_measurement_counts(w: Any, summaries: list[RecentStudySummary], listing: Any) -> list[RecentStudySummary]:

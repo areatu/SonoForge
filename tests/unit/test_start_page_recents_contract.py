@@ -304,6 +304,23 @@ def test_no_persistence_request_is_made_when_the_feature_is_off() -> None:
     assert [row.key for row in rows] == [UID], "the stored row is not appended"
 
 
+def test_a_history_that_carries_a_non_string_uid_still_refreshes() -> None:
+    """With persistence off nothing is hashed, so a sloppy record cannot break the feed.
+
+    This is a regression: the first version built the opaque keys unconditionally
+    and a mocked history raised `TypeError: expected string or bytes-like object`.
+    """
+    from unittest.mock import MagicMock
+
+    sloppy = _record()
+    sloppy.study_uid = MagicMock()
+
+    rows = _rows(_window(folder=[sloppy], persistence=False))
+
+    assert len(rows) == 1
+    assert rows[0].measurement_count == 0
+
+
 def test_stored_records_are_appended_after_the_run_rows() -> None:
     other = _stored("9.9")
 
