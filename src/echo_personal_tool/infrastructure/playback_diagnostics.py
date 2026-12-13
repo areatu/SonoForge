@@ -218,159 +218,197 @@ class PlaybackReport:
     decode_queue: DecodeQueueSnapshot = field(default_factory=DecodeQueueSnapshot)
 
     def summary(self) -> str:
-        lines: list[str] = []
+        """The operator-facing report; each section is appended in a fixed order."""
+        lines: list[str] = ["=" * 72, "  PLAYBACK DIAGNOSTICS REPORT", "=" * 72]
+        lines.extend(self._header_lines())
+        lines.extend(self._frame_timing_lines())
+        lines.extend(self._queue_lines())
+        lines.extend(self._jitter_lines())
+        lines.extend(self._decode_batch_lines())
+        lines.extend(self._batch_round_trip_lines())
+        lines.extend(self._interactive_decode_lines())
+        lines.extend(self._buffer_lines())
+        lines.extend(self._memory_lines())
+        lines.extend(self._instance_switch_lines())
+        if self.prefetch_cancel_count:
+            lines.extend(["", f"  Prefetch cancellations: {self.prefetch_cancel_count}"])
+        lines.extend(self._phase_lines())
         lines.append("=" * 72)
-        lines.append("  PLAYBACK DIAGNOSTICS REPORT")
-        lines.append("=" * 72)
-        lines.append(f"  Target FPS:     {self.fps_target:.1f}")
-        lines.append(f"  Total frames:   {self.frame_count}")
-        lines.append(f"  Total elapsed:  {self.total_elapsed_ms:.1f} ms")
+        return "\n".join(lines)
 
+    def _header_lines(self) -> list[str]:
+        """Overall targets and the achieved rate, when elapsed time is known."""
+
+        lines: list[str] = [
+            f"  Target FPS:     {self.fps_target:.1f}",
+            f"  Total frames:   {self.frame_count}",
+            f"  Total elapsed:  {self.total_elapsed_ms:.1f} ms",
+        ]
         if self.total_elapsed_ms > 0:
             actual_fps = self.frame_count / (self.total_elapsed_ms / 1000.0)
             lines.append(f"  Actual FPS:     {actual_fps:.1f}")
             lines.append(f"  FPS deficit:    {self.fps_target - actual_fps:+.1f}")
+        return lines
 
-        # Frame timing stats
-        if self.frame_ticks:
-            deltas = [self.frame_ticks[i].elapsed_ms for i in range(1, len(self.frame_ticks))]
-            if deltas:
-                avg_ms = sum(deltas) / len(deltas)
-                max_ms = max(deltas)
-                min_ms = min(deltas)
-                target_ms = 1000.0 / self.fps_target if self.fps_target > 0 else 33.3
-                overdue = sum(1 for d in deltas if d > target_ms * 1.5)
-                lines.append("")
-                lines.append("  Frame tick timing:")
-                lines.append(f"    avg:  {avg_ms:.2f} ms")
-                lines.append(f"    min:  {min_ms:.2f} ms")
-                lines.append(f"    max:  {max_ms:.2f} ms")
-                lines.append(f"    target: {target_ms:.2f} ms")
-                lines.append(f"    overdue (>1.5x): {overdue}/{len(deltas)} ({100 * overdue / len(deltas):.1f}%)")
+    def _frame_timing_lines(self) -> list[str]:
+        """Tick deltas against the target interval; empty until there are two ticks."""
+        if not self.frame_ticks:
+            return []
+        deltas = [tick.elapsed_ms for tick in self.frame_ticks[1:]]
+        if not deltas:
+            return []
+        avg_ms = sum(deltas) / len(deltas)
+        target_ms = 1000.0 / self.fps_target if self.fps_target > 0 else 33.3
+        overdue = sum(1 for delta in deltas if delta > target_ms * 1.5)
+        return [
+            "",
+            "  Frame tick timing:",
+            f"    avg:  {avg_ms:.2f} ms",
+            f"    min:  {min(deltas):.2f} ms",
+            f"    max:  {max(deltas):.2f} ms",
+            f"    target: {target_ms:.2f} ms",
+            f"    overdue (>1.5x): {overdue}/{len(deltas)} ({100 * overdue / len(deltas):.1f}%)",
+        ]
 
+    def _queue_lines(self) -> list[str]:
+        """Only worth printing when a prefetch invalidation actually parked or dropped work."""
         queue = self.decode_queue
-        if queue.parked_requests or queue.dropped_requests:
-            lines.append("")
-            lines.append("  Decode queue (last prefetch invalidation):")
-            lines.append(f"    parked: {queue.parked_requests} request(s), {queue.parked_frames} frame(s)")
-            lines.append(f"    pending: {queue.pending_bytes / 1e6:.1f} MB, dropped: {queue.dropped_requests}")
+        if not queue.parked_requests and not queue.dropped_requests:
+            return []
+        return [
+            "",
+            "  Decode queue (last prefetch invalidation):",
+            f"    parked: {queue.parked_requests} request(s), {queue.parked_frames} frame(s)",
+            f"    pending: {queue.pending_bytes / 1e6:.1f} MB, dropped: {queue.dropped_requests}",
+        ]
 
-        # Wall-clock jitter
-        if self.wall_clock_jitter_ms:
-            jitter = self.wall_clock_jitter_ms
-            avg_j = sum(jitter) / len(jitter)
-            max_j = max(jitter)
-            lines.append("")
-            lines.append("  Wall-clock jitter (interval delta vs target):")
-            lines.append(f"    avg:  {avg_j:+.2f} ms")
-            lines.append(f"    max:  {max_j:+.2f} ms")
+    def _jitter_lines(self) -> list[str]:
+        if not self.wall_clock_jitter_ms:
+            return []
+        jitter = self.wall_clock_jitter_ms
+        return [
+            "",
+            "  Wall-clock jitter (interval delta vs target):",
+            f"    avg:  {sum(jitter) / len(jitter):+.2f} ms",
+            f"    max:  {max(jitter):+.2f} ms",
+        ]
 
-        # Decode batches
-        if self.decode_batches:
-            total_decoded = sum(b.count for b in self.decode_batches)
-            total_decode_ms = sum(b.elapsed_ms for b in self.decode_batches)
-            avg_batch_ms = total_decode_ms / len(self.decode_batches)
-            avg_per_frame = total_decode_ms / total_decoded if total_decoded else 0
-            lines.append("")
-            lines.append("  Decode batches:")
-            lines.append(f"    batches:       {len(self.decode_batches)}")
-            lines.append(f"    total decoded: {total_decoded}")
-            lines.append(f"    total decode:  {total_decode_ms:.1f} ms")
-            lines.append(f"    avg batch:     {avg_batch_ms:.1f} ms")
-            lines.append(f"    avg per frame: {avg_per_frame:.2f} ms")
+    def _decode_batch_lines(self) -> list[str]:
+        """Worker-side decode cost; amplification needs frames-shown, so it can be absent."""
+        if not self.decode_batches:
+            return []
+        total_decoded = sum(batch.count for batch in self.decode_batches)
+        total_decode_ms = sum(batch.elapsed_ms for batch in self.decode_batches)
+        avg_batch_ms = total_decode_ms / len(self.decode_batches)
+        avg_per_frame = total_decode_ms / total_decoded if total_decoded else 0
+        lines: list[str] = [
+            "",
+            "  Decode batches:",
+            f"    batches:       {len(self.decode_batches)}",
+            f"    total decoded: {total_decoded}",
+            f"    total decode:  {total_decode_ms:.1f} ms",
+            f"    avg batch:     {avg_batch_ms:.1f} ms",
+            f"    avg per frame: {avg_per_frame:.2f} ms",
+            f"    throughput:    {1000.0 / avg_per_frame:.0f} frames/sec"
+            if avg_per_frame > 0
+            else "    throughput:    inf",
+        ]
+        # A cache miss is a decode, not a displayed frame.
+        shown = sum(1 for tick in self.frame_ticks if tick.phase != "cache_miss")
+        if shown:
+            lines.append(f"    frames shown:  {shown}")
+            lines.append(f"    decode amplification: {total_decoded / shown:.2f} decoded per frame shown")
+        return lines
+
+    def _batch_round_trip_lines(self) -> list[str]:
+        """Prefetch submit -> frames cached on the UI thread (background pipeline health)."""
+        if not self.batch_round_trips:
+            return []
+        elapsed = sorted(record.elapsed_ms for record in self.batch_round_trips)
+        p95 = elapsed[max(0, int(len(elapsed) * 0.95) - 1)]
+        return [
+            "",
+            "  Batch round trip (submit -> cached on the UI thread):",
+            f"    runs:          {len(elapsed)}",
+            f"    frames:        {sum(record.count for record in self.batch_round_trips)}",
+            f"    avg:           {sum(elapsed) / len(elapsed):.1f} ms",
+            f"    p95:           {p95:.1f} ms",
+            f"    max:           {elapsed[-1]:.1f} ms",
+        ]
+
+    def _interactive_decode_lines(self) -> list[str]:
+        """Scroll-target submit -> published (#553): the latency the user actually feels."""
+        if not self.interactive_decodes:
+            return []
+        elapsed = sorted(record.elapsed_ms for record in self.interactive_decodes)
+        p95 = elapsed[max(0, int(len(elapsed) * 0.95) - 1)]
+        return [
+            "",
+            "  Interactive decode round trip (scroll target submit -> published):",
+            f"    targets:       {len(elapsed)}",
+            f"    avg:           {sum(elapsed) / len(elapsed):.1f} ms",
+            f"    p95:           {p95:.1f} ms",
+            f"    max:           {elapsed[-1]:.1f} ms",
+        ]
+
+    def _buffer_lines(self) -> list[str]:
+        """Decoded frames ahead of the playhead, in frames and (when known) seconds."""
+        buffered = [tick for tick in self.frame_ticks if tick.buffered_frames >= 0]
+        if not buffered:
+            return []
+        ahead = [tick.buffered_frames for tick in buffered]
+        secs = [tick.buffer_seconds for tick in buffered if tick.buffer_seconds >= 0]
+        suffix = f" ({sum(secs) / len(secs):.2f} s)" if secs else ""
+        return [
+            "",
+            "  Playback buffer (decoded frames ahead of the playhead):",
+            f"    avg:           {sum(ahead) / len(ahead):.1f} frames{suffix}",
+            f"    min:           {min(ahead)} frames" + (f" ({min(secs):.2f} s)" if secs else ""),
+            f"    empty at tick: {sum(1 for count in ahead if count == 0)}/{len(ahead)}",
+        ]
+
+    def _memory_lines(self) -> list[str]:
+        lines = [
+            "",
+            "  Memory:",
+            f"    RSS start:  {self.rss_start_mb:.1f} MB",
+            f"    RSS end:    {self.rss_end_mb:.1f} MB",
+            f"    RSS peak:   {self.rss_peak_mb:.1f} MB",
+            f"    RSS delta:  {self.rss_end_mb - self.rss_start_mb:+.1f} MB",
+        ]
+        if not self.numpy_snapshots:
+            return lines
+        last = self.numpy_snapshots[-1]
+        lines.append(f"    numpy arrays:  {last.get('array_count', '?')}")
+        lines.append(f"    numpy total:   {last.get('total_mb', 0):.1f} MB")
+        by_dtype = last.get("by_dtype")
+        if isinstance(by_dtype, dict):
+            for dtype, nbytes in sorted(by_dtype.items(), key=lambda item: -float(item[1])):
+                lines.append(f"      {dtype}: {float(nbytes) / 1e6:.1f} MB")
+        return lines
+
+    def _instance_switch_lines(self) -> list[str]:
+        if not self.instance_switches:
+            return []
+        lines = ["", "  Instance switches:"]
+        for record in self.instance_switches:
             lines.append(
-                f"    throughput:    {1000.0 / avg_per_frame:.0f} frames/sec"
-                if avg_per_frame > 0
-                else "    throughput:    inf"
+                f"    {record.timestamp:.3f}: {record.elapsed_ms:.1f} ms  "
+                f"rss {record.rss_before_mb:.1f}→{record.rss_after_mb:.1f} MB  "
+                f"(delta {record.rss_after_mb - record.rss_before_mb:+.1f})  "
+                f"prefetch_cancelled={record.prefetch_cancelled}"
             )
-            shown = sum(1 for t in self.frame_ticks if t.phase != "cache_miss")
-            if shown:
-                lines.append(f"    frames shown:  {shown}")
-                lines.append(f"    decode amplification: {total_decoded / shown:.2f} decoded per frame shown")
+        return lines
 
-        # Prefetch round trip (submit -> cached on the UI thread)
-        if self.batch_round_trips:
-            rt = sorted(r.elapsed_ms for r in self.batch_round_trips)
-            p95 = rt[max(0, int(len(rt) * 0.95) - 1)]
-            lines.append("")
-            lines.append("  Batch round trip (submit -> cached on the UI thread):")
-            lines.append(f"    runs:          {len(rt)}")
-            lines.append(f"    frames:        {sum(r.count for r in self.batch_round_trips)}")
-            lines.append(f"    avg:           {sum(rt) / len(rt):.1f} ms")
-            lines.append(f"    p95:           {p95:.1f} ms")
-            lines.append(f"    max:           {rt[-1]:.1f} ms")
-
-        # Interactive (scrub target) decode round trip (#553)
-        if self.interactive_decodes:
-            rt = sorted(r.elapsed_ms for r in self.interactive_decodes)
-            p95 = rt[max(0, int(len(rt) * 0.95) - 1)]
-            lines.append("")
-            lines.append("  Interactive decode round trip (scroll target submit -> published):")
-            lines.append(f"    targets:       {len(rt)}")
-            lines.append(f"    avg:           {sum(rt) / len(rt):.1f} ms")
-            lines.append(f"    p95:           {p95:.1f} ms")
-            lines.append(f"    max:           {rt[-1]:.1f} ms")
-
-        # Buffer depth, in frames and in seconds of playback
-        buffered = [t for t in self.frame_ticks if t.buffered_frames >= 0]
-        if buffered:
-            ahead = [t.buffered_frames for t in buffered]
-            secs = [t.buffer_seconds for t in buffered if t.buffer_seconds >= 0]
-            lines.append("")
-            lines.append("  Playback buffer (decoded frames ahead of the playhead):")
-            lines.append(
-                f"    avg:           {sum(ahead) / len(ahead):.1f} frames"
-                + (f" ({sum(secs) / len(secs):.2f} s)" if secs else "")
-            )
-            lines.append(f"    min:           {min(ahead)} frames" + (f" ({min(secs):.2f} s)" if secs else ""))
-            lines.append(f"    empty at tick: {sum(1 for a in ahead if a == 0)}/{len(ahead)}")
-
-        # Memory
-        lines.append("")
-        lines.append("  Memory:")
-        lines.append(f"    RSS start:  {self.rss_start_mb:.1f} MB")
-        lines.append(f"    RSS end:    {self.rss_end_mb:.1f} MB")
-        lines.append(f"    RSS peak:   {self.rss_peak_mb:.1f} MB")
-        lines.append(f"    RSS delta:  {self.rss_end_mb - self.rss_start_mb:+.1f} MB")
-
-        if self.numpy_snapshots:
-            last_np = self.numpy_snapshots[-1]
-            lines.append(f"    numpy arrays:  {last_np.get('array_count', '?')}")
-            lines.append(f"    numpy total:   {last_np.get('total_mb', 0):.1f} MB")
-            by_dtype = last_np.get("by_dtype")
-            if isinstance(by_dtype, dict):
-                for dt, nbytes in sorted(by_dtype.items(), key=lambda item: -float(item[1])):
-                    lines.append(f"      {dt}: {float(nbytes) / 1e6:.1f} MB")
-
-        # Instance switches
-        if self.instance_switches:
-            lines.append("")
-            lines.append("  Instance switches:")
-            for rec in self.instance_switches:
-                lines.append(
-                    f"    {rec.timestamp:.3f}: {rec.elapsed_ms:.1f} ms  "
-                    f"rss {rec.rss_before_mb:.1f}→{rec.rss_after_mb:.1f} MB  "
-                    f"(delta {rec.rss_after_mb - rec.rss_before_mb:+.1f})  "
-                    f"prefetch_cancelled={rec.prefetch_cancelled}"
-                )
-
-        # Prefetch cancellations
-        if self.prefetch_cancel_count:
-            lines.append("")
-            lines.append(f"  Prefetch cancellations: {self.prefetch_cancel_count}")
-
-        # Phase breakdown
+    def _phase_lines(self) -> list[str]:
         phases: dict[str, int] = {}
         for tick in self.frame_ticks:
             phases[tick.phase] = phases.get(tick.phase, 0) + 1
-        if phases:
-            lines.append("")
-            lines.append("  Tick phases:")
-            for phase, count in sorted(phases.items(), key=lambda x: -x[1]):
-                lines.append(f"    {phase}: {count}")
-
-        lines.append("=" * 72)
-        return "\n".join(lines)
+        if not phases:
+            return []
+        return ["", "  Tick phases:"] + [
+            f"    {phase}: {count}" for phase, count in sorted(phases.items(), key=lambda item: -item[1])
+        ]
 
 
 class PlaybackDiagnostics:

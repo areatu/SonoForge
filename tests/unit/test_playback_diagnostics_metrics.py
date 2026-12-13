@@ -166,3 +166,60 @@ def test_inactive_collector_records_nothing() -> None:
     assert collector._round_trips == []
     assert collector._interactive_decodes == []
     assert collector._ticks == []
+
+
+def test_jitter_section_reports_the_maximum_not_the_mean(diag) -> None:
+    diag._wall_jitter = [4.0, 30.0, 8.0]  # 4 + 30 + 8 = 42, mean 14 != max 30
+
+    summary = diag.stop().summary()
+
+    assert "max:  +30.00 ms" in summary
+    assert "max:  +14.00 ms" not in summary
+
+
+def test_queue_section_prints_for_dropped_requests_without_parked_ones() -> None:
+    report = pd.PlaybackReport(
+        fps_target=30.0,
+        frame_count=1,
+        total_elapsed_ms=33.0,
+        frame_ticks=[],
+        decode_batches=[],
+        rss_start_mb=0.0,
+        rss_end_mb=0.0,
+        rss_peak_mb=0.0,
+        numpy_snapshots=[],
+        wall_clock_jitter_ms=[],
+        decode_queue=pd.DecodeQueueSnapshot(dropped_requests=2),
+    )
+
+    summary = report.summary()
+
+    # Nothing was parked, but two requests were dropped: that still has to be visible.
+    assert "Decode queue (last prefetch invalidation):" in summary
+    assert "parked: 0 request(s), 0 frame(s)" in summary
+    assert "dropped: 2" in summary
+
+
+def test_overdue_ticks_use_the_1_5x_target_threshold() -> None:
+    # 30 fps -> 33.3 ms target, so the overdue boundary is 50 ms.
+    ticks = [
+        pd.FrameTickRecord(0, 0.0, "cache_hit", 0.0),
+        pd.FrameTickRecord(1, 0.033, "cache_hit", 49.0),
+        pd.FrameTickRecord(2, 0.066, "cache_hit", 51.0),
+    ]
+    report = pd.PlaybackReport(
+        fps_target=30.0,
+        frame_count=3,
+        total_elapsed_ms=100.0,
+        frame_ticks=ticks,
+        decode_batches=[],
+        rss_start_mb=0.0,
+        rss_end_mb=0.0,
+        rss_peak_mb=0.0,
+        numpy_snapshots=[],
+        wall_clock_jitter_ms=[],
+    )
+
+    summary = report.summary()
+
+    assert "overdue (>1.5x): 1/2" in summary, "51 ms is late, 49 ms is not"
