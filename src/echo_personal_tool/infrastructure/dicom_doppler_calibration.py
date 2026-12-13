@@ -169,185 +169,244 @@ def try_parse_from_dataset(
     if not regions:
         return None
 
-    # Try vendor-specific profile first
-    vendor_info = get_vendor_info(dataset)
-    if vendor_info["profile"] is not None:
-        try:
-            frame_arr = np.asarray(frame) if frame is not None else None
-            vendor_result = try_parse_with_vendor_profile(dataset, frame_arr, kind=kind)
-            if vendor_result is not None:
-                logger.debug(
-                    "Using vendor profile %s for calibration",
-                    vendor_info["profile"],
-                )
-                return vendor_result
-        except Exception as e:  # reviewed boundary
-            logger.debug("Vendor profile failed, falling back to generic: %s", type(e).__name__)
-
-    # Fallback: generic DICOM-based calibration
-    # Get frame height for ROI relocation
-    frame_height = float(dataset.get("Rows", 0) or 0)
+    vendor_state = _vendor_calibration_state(dataset, frame, kind)
+    if vendor_state is not None:
+        return vendor_state
 
     best: DopplerCalibrationState | None = None
     for region in _sorted_doppler_regions(regions):
-        bounds = _region_bounds(region)
-        if bounds is None:
+        candidate = _generic_region_candidate(dataset, region, frame, kind)
+        if candidate is None:
             continue
-
-        x0, y0, x1, y1 = bounds
-        roi = DopplerSpectrogramRoi(
-            x0=x0,
-            y0=y0,
-            width=max(1.0, x1 - x0),
-            height=max(1.0, y1 - y0),
-        )
-        logger.debug(
-            "[ROI-TRACE] generic_parse: roi=(%.0f,%.0f,%.0f,%.0f) size=(%.0fx%.0f) sf=%d strict=%s",
-            roi.x0,
-            roi.y0,
-            roi.x0 + roi.width,
-            roi.y0 + roi.height,
-            roi.width,
-            roi.height,
-            int(region.get("RegionSpatialFormat", 0) or 0),
-            is_spectral_doppler_region(region),
-        )
-
-        # Samsung RS85 mis-tags Doppler as SF=1 with B-mode region bounds.
-        # Force ROI to bottom half for fallback (SF=1) regions.
-        if not is_spectral_doppler_region(region) and frame_height > 0:
-            roi = _force_roi_to_bottom_half(roi, frame_height)
-
-        # Validate fallback regions: non-strict spectral Doppler regions must
-        # have velocity grid lines to be accepted. Samsung B-mode frames can
-        # have SF=1 with cm/s units that pass is_maybe_doppler_from_units().
-        # Strict spectral Doppler (SF=3/SF=4, DT=3/DT=4) is always accepted.
-        if not is_spectral_doppler_region(region) and frame is not None:
-            arr = np.asarray(frame)
-            if arr.ndim >= 2:
-                grid_lines = detect_doppler_grid_lines(
-                    arr,
-                    x0=int(roi.x0),
-                    y0=int(roi.y0),
-                    width=int(roi.width),
-                    height=int(roi.height),
-                )
-                logger.debug(
-                    "[ROI-TRACE] generic_parse: grid_lines=%d, strict_spatial=%s",
-                    len(grid_lines),
-                    is_spectral_doppler_region(region),
-                )
-                if len(grid_lines) < 1:
-                    logger.debug("[ROI-TRACE] generic_parse: SKIPPED — no velocity grid lines in fallback ROI")
-                    continue
-
-                # A Doppler spectral band is DARK; bright B-mode tissue inside
-                # the fallback ROI means the frame is B-mode mis-tagged as
-                # Doppler (Samsung RS85), so it must not be saved.
-                try:
-                    arr_gray = np.asarray(frame, dtype=np.float32)
-                    if arr_gray.ndim == 3:
-                        arr_gray = 0.299 * arr_gray[..., 0] + 0.587 * arr_gray[..., 1] + 0.114 * arr_gray[..., 2]
-                    if not spectral_band_is_dark(arr_gray, roi.y0 + roi.height):
-                        logger.debug("[ROI-TRACE] generic_parse: SKIPPED — fallback ROI is bright (B-mode-like)")
-                        continue
-                except Exception as e:  # reviewed boundary
-                    logger.debug("spectral_band_is_dark failed: %s", type(e).__name__)
-
-        delta_x, delta_y, units_x, units_y = region_physical_deltas(region)
-
-        time_span_ms = None
-        if delta_x is not None and units_x is not None:
-            time_span_ms = time_span_ms_from_region(roi.width, delta_x, units_x)
-            if time_span_ms is None:
-                logger.debug("Cannot compute time span: delta_x=%s, units_x=%s", delta_x, units_x)
-
-        velocity_span = None
-        if delta_y is not None and units_y is not None:
-            velocity_span = velocity_span_cm_s_from_region(roi.height, delta_y, units_y)
-            if velocity_span is None:
-                logger.debug("Cannot compute velocity span: delta_y=%s, units_y=%s", delta_y, units_y)
-
-        # Baseline detection priority:
-        # 1. Visual line detection (detect_baseline_line_y) — a thin band of
-        #    one uniform color stretching across the width, wherever it sits
-        #    (even at the ROI edge). This is the operator's primary cue and
-        #    is vendor-independent (no fixed color is assumed).
-        # 2. ReferencePixelY0 tag — only if it lands strictly inside the ROI
-        #    (vendors write 0 for "baseline at region top", which is only
-        #    trustworthy when a visible line confirms it; line detection in
-        #    step 1 already covers that case)
-        # 3. Intensity auto-detect (detect_baseline_y)
-        # 4. Intensity fallback (_detect_baseline_fallback)
-        # 5. Center of ROI (last resort)
-        baseline_y = roi.y0 + roi.height / 2.0
-        line_baseline = None
-        if frame is not None:
-            arr = np.asarray(frame)
-            if arr.ndim >= 2:
-                try:
-                    line_baseline = detect_baseline_line_y(arr, roi)
-                except Exception:  # reviewed boundary
-                    logger.debug("detect_baseline_line_y failed, skipping")
-        if line_baseline is not None:
-            baseline_y = line_baseline
-            logger.debug("Using baseline line from pixels: %s", baseline_y)
-        else:
-            tag_baseline = _extract_tag_baseline(region)
-            if tag_baseline is not None:
-                baseline_y = tag_baseline
-                logger.debug("Using tag baseline from ReferencePixelY0: %s", baseline_y)
-            elif frame is not None:
-                arr = np.asarray(frame)
-                if arr.ndim >= 2:
-                    try:
-                        baseline_y = detect_baseline_y(arr, roi)
-                    except Exception:  # reviewed boundary
-                        logger.debug("detect_baseline_y failed, using intensity fallback")
-                        baseline_y = _detect_baseline_fallback(arr, roi)
-
-        data_type = int(region.get("RegionDataType", 0) or 0)
-        region_kind = DopplerKind.TISSUE if data_type in (0x10, 0x11) else kind
-        candidate = calibration_from_roi_and_baseline(
-            roi,
-            baseline_y,
-            velocity_span_cm_s=velocity_span,
-            time_span_ms=time_span_ms if time_span_ms is not None else 0.0,
-            kind=region_kind,
-        )
-        candidate = DopplerCalibrationState(
-            roi=candidate.roi,
-            baseline_y_px=candidate.baseline_y_px,
-            time_origin_ms=candidate.time_origin_ms,
-            time_span_ms=candidate.time_span_ms,
-            velocity_span_cm_s=candidate.velocity_span_cm_s,
-            kind=candidate.kind,
-            from_dicom_tags=True,
-            time_from_dicom_tags=time_span_ms is not None,
-            velocity_from_dicom_tags=velocity_span is not None,
-        )
         if candidate.has_time_scale_from_dicom() or candidate.has_velocity_scale_from_dicom():
             return candidate
         if best is None:
             best = candidate
 
+    if best is None:
+        return _samsung_tick_calibration_state(dataset, frame, kind)
+
     # Last resort: Samsung RS85 mis-tags PW/CW as SF=1 with unusable deltas,
     # so neither vendor profile nor generic parse yields a time scale. Use the
     # visible bottom-edge ruler ticks to derive the sweep frequency.
-    if best is None:
-        try:
-            frame_arr = np.asarray(frame) if frame is not None else None
-            tick_state = try_parse_samsung_tick_calibration(dataset, frame_arr, kind=kind)
-            if tick_state is not None:
-                logger.debug(
-                    "Using Samsung tick fallback for calibration (span=%.1f ms)",
-                    tick_state.time_span_ms,
-                )
-                return tick_state
-        except Exception as e:  # reviewed boundary
-            logger.debug("Samsung tick fallback failed: %s", type(e).__name__)
-
     return best
+
+
+def _vendor_calibration_state(
+    dataset: Dataset,
+    frame: object | None,
+    kind: DopplerKind,
+) -> DopplerCalibrationState | None:
+    """Vendor profile result, or None when the vendor is unknown or the profile fails.
+
+    A failed profile is not an error: the generic DICOM path is the documented
+    fallback for it, so the exception is contained here rather than at the caller.
+    """
+    vendor_info = get_vendor_info(dataset)
+    if vendor_info["profile"] is None:
+        return None
+    try:
+        frame_arr = np.asarray(frame) if frame is not None else None
+        vendor_result = try_parse_with_vendor_profile(dataset, frame_arr, kind=kind)
+    except Exception as exc:  # a broken vendor profile must not lose the generic path
+        logger.debug("Vendor profile failed, falling back to generic: %s", type(exc).__name__)
+        return None
+    if vendor_result is None:
+        return None
+    logger.debug("Using vendor profile %s for calibration", vendor_info["profile"])
+    return vendor_result
+
+
+def _generic_region_candidate(
+    dataset: Dataset,
+    region: Dataset,
+    frame: object | None,
+    kind: DopplerKind,
+) -> DopplerCalibrationState | None:
+    """One region's generic candidate, or None when the region must be skipped.
+
+    A None result is a deliberate rejection (no bounds, no grid lines, a bright
+    B-mode frame mis-tagged as Doppler), not an absence of calibration.
+    """
+    bounds = _region_bounds(region)
+    if bounds is None:
+        return None
+
+    x0, y0, x1, y1 = bounds
+    roi = DopplerSpectrogramRoi(
+        x0=x0,
+        y0=y0,
+        width=max(1.0, x1 - x0),
+        height=max(1.0, y1 - y0),
+    )
+    logger.debug(
+        "[ROI-TRACE] generic_parse: roi=(%.0f,%.0f,%.0f,%.0f) size=(%.0fx%.0f) sf=%d strict=%s",
+        roi.x0,
+        roi.y0,
+        roi.x0 + roi.width,
+        roi.y0 + roi.height,
+        roi.width,
+        roi.height,
+        int(region.get("RegionSpatialFormat", 0) or 0),
+        is_spectral_doppler_region(region),
+    )
+
+    # Samsung RS85 mis-tags Doppler as SF=1 with B-mode region bounds.
+    # Force ROI to bottom half for fallback (SF=1) regions.
+    frame_height = float(dataset.get("Rows", 0) or 0)
+    if not is_spectral_doppler_region(region) and frame_height > 0:
+        roi = _force_roi_to_bottom_half(roi, frame_height)
+
+    # Validate fallback regions: non-strict spectral Doppler regions must
+    # have velocity grid lines to be accepted. Samsung B-mode frames can
+    # have SF=1 with cm/s units that pass is_maybe_doppler_from_units().
+    # Strict spectral Doppler (SF=3/SF=4, DT=3/DT=4) is always accepted.
+    if not is_spectral_doppler_region(region) and frame is not None:
+        if not _fallback_region_looks_like_doppler(frame, region, roi):
+            return None
+
+    delta_x, delta_y, units_x, units_y = region_physical_deltas(region)
+    time_span_ms = _time_span_or_none(roi.width, delta_x, units_x)
+    velocity_span = _velocity_span_or_none(roi.height, delta_y, units_y)
+    baseline_y = _baseline_y(frame, region, roi)
+    data_type = int(region.get("RegionDataType", 0) or 0)
+    region_kind = DopplerKind.TISSUE if data_type in (0x10, 0x11) else kind
+    candidate = calibration_from_roi_and_baseline(
+        roi,
+        baseline_y,
+        velocity_span_cm_s=velocity_span,
+        time_span_ms=time_span_ms if time_span_ms is not None else 0.0,
+        kind=region_kind,
+    )
+    return DopplerCalibrationState(
+        roi=candidate.roi,
+        baseline_y_px=candidate.baseline_y_px,
+        time_origin_ms=candidate.time_origin_ms,
+        time_span_ms=candidate.time_span_ms,
+        velocity_span_cm_s=candidate.velocity_span_cm_s,
+        kind=candidate.kind,
+        from_dicom_tags=True,
+        time_from_dicom_tags=time_span_ms is not None,
+        velocity_from_dicom_tags=velocity_span is not None,
+    )
+
+
+def _fallback_region_looks_like_doppler(
+    frame: object,
+    region: Dataset,
+    roi: DopplerSpectrogramRoi,
+) -> bool:
+    """Keep a non-strict region only if it shows a dark spectral band behind a grid."""
+    arr = np.asarray(frame)
+    if arr.ndim < 2:
+        return True
+    grid_lines = detect_doppler_grid_lines(
+        arr,
+        x0=int(roi.x0),
+        y0=int(roi.y0),
+        width=int(roi.width),
+        height=int(roi.height),
+    )
+    logger.debug(
+        "[ROI-TRACE] generic_parse: grid_lines=%d, strict_spatial=%s",
+        len(grid_lines),
+        is_spectral_doppler_region(region),
+    )
+    if len(grid_lines) < 1:
+        logger.debug("[ROI-TRACE] generic_parse: SKIPPED — no velocity grid lines in fallback ROI")
+        return False
+
+    # A Doppler spectral band is DARK; bright B-mode tissue inside
+    # the fallback ROI means the frame is B-mode mis-tagged as
+    # Doppler (Samsung RS85), so it must not be saved.
+    try:
+        arr_gray = np.asarray(frame, dtype=np.float32)
+        if arr_gray.ndim == 3:
+            arr_gray = 0.299 * arr_gray[..., 0] + 0.587 * arr_gray[..., 1] + 0.114 * arr_gray[..., 2]
+        if not spectral_band_is_dark(arr_gray, roi.y0 + roi.height):
+            logger.debug("[ROI-TRACE] generic_parse: SKIPPED — fallback ROI is bright (B-mode-like)")
+            return False
+    except Exception as exc:  # a refusal here must not reject an otherwise valid region
+        logger.debug("spectral_band_is_dark failed: %s", type(exc).__name__)
+    return True
+
+
+def _time_span_or_none(width: float, delta_x: float | None, units_x: int | None) -> float | None:
+    if delta_x is None or units_x is None:
+        return None
+    span = time_span_ms_from_region(width, delta_x, units_x)
+    if span is None:
+        logger.debug("Cannot compute time span: delta_x=%s, units_x=%s", delta_x, units_x)
+    return span
+
+
+def _velocity_span_or_none(height: float, delta_y: float | None, units_y: int | None) -> float | None:
+    if delta_y is None or units_y is None:
+        return None
+    span = velocity_span_cm_s_from_region(height, delta_y, units_y)
+    if span is None:
+        logger.debug("Cannot compute velocity span: delta_y=%s, units_y=%s", delta_y, units_y)
+    return span
+
+
+def _baseline_y(frame: object | None, region: Dataset, roi: DopplerSpectrogramRoi) -> float:
+    """Baseline detection, in priority order.
+
+    1. Visual line detection (detect_baseline_line_y) — a thin band of
+       one uniform color stretching across the width, wherever it sits
+       (even at the ROI edge). This is the operator's primary cue and
+       is vendor-independent (no fixed color is assumed).
+    2. ReferencePixelY0 tag — only if it lands strictly inside the ROI
+       (vendors write 0 for "baseline at region top", which is only
+       trustworthy when a visible line confirms it; line detection in
+       step 1 already covers that case)
+    3. Intensity auto-detect (detect_baseline_y)
+    4. Intensity fallback (_detect_baseline_fallback)
+    5. Center of ROI (last resort)
+    """
+    arr = None
+    if frame is not None:
+        arr = np.asarray(frame)
+        if arr.ndim >= 2:
+            try:
+                line_baseline = detect_baseline_line_y(arr, roi)
+            except Exception:  # a failed detector falls through to the tag
+                logger.debug("detect_baseline_line_y failed, skipping")
+            else:
+                if line_baseline is not None:
+                    logger.debug("Using baseline line from pixels: %s", line_baseline)
+                    return line_baseline
+
+    tag_baseline = _extract_tag_baseline(region)
+    if tag_baseline is not None:
+        logger.debug("Using tag baseline from ReferencePixelY0: %s", tag_baseline)
+        return tag_baseline
+
+    if arr is not None and arr.ndim >= 2:
+        try:
+            return detect_baseline_y(arr, roi)
+        except Exception:  # the intensity fallback is the documented next step
+            logger.debug("detect_baseline_y failed, using intensity fallback")
+            return _detect_baseline_fallback(arr, roi)
+    return roi.y0 + roi.height / 2.0
+
+
+def _samsung_tick_calibration_state(
+    dataset: Dataset,
+    frame: object | None,
+    kind: DopplerKind,
+) -> DopplerCalibrationState | None:
+    """Ruler-tick fallback, used only when no region produced a candidate at all."""
+    try:
+        frame_arr = np.asarray(frame) if frame is not None else None
+        tick_state = try_parse_samsung_tick_calibration(dataset, frame_arr, kind=kind)
+    except Exception as exc:  # an unusable frame must yield no calibration, not an error
+        logger.debug("Samsung tick fallback failed: %s", type(exc).__name__)
+        return None
+    if tick_state is None:
+        return None
+    logger.debug("Using Samsung tick fallback for calibration (span=%.1f ms)", tick_state.time_span_ms)
+    return tick_state
 
 
 def try_parse_from_path(
