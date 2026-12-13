@@ -8,6 +8,7 @@ from dataclasses import replace
 import pytest
 
 from echo_personal_tool.application.prepared_anatomy import (
+    STRUCTURES,
     AnnotationError,
     Shape,
     bind_to_source,
@@ -177,3 +178,87 @@ def test_layer_draws_only_explicit_frames_and_clears(qapp):
     layer.render(0, (24, 32))
     layer.dispose()  # idempotent even after the badge C++ object is gone
     viewer.close()
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        # A frame index is canonical decimal: these are all the ways it can fail.
+        lambda raw: raw.update(frames={"00000001": []}),
+        lambda raw: raw.update(frames={"12345678": []}),
+        lambda raw: raw.update(frames={"1000001": []}),
+        lambda raw: raw.update(frames={"\u0661\u0662": []}),
+        lambda raw: raw.update(frames={1: []}),
+        # The document caps: frames per file, shapes per frame, vertices per shape.
+        lambda raw: raw.update(frames={str(i): [] for i in range(2001)}),
+        lambda raw: raw.update(
+            frames={"0": [{"id": s, "points": [[0, 0], [1, 0], [0, 1]]} for s in list(STRUCTURES) + ["lv"]]}
+        ),
+        lambda raw: raw.update(frames={"0": [{"id": "lv", "points": [[0, 0], [1, 0]]}]}),
+        lambda raw: raw.update(frames={"0": [{"id": "lv", "points": [[0, 0], [1, 0]] * 256 + [[0, 1]]}]}),
+        # Versions and sizes are exact ints in range, not merely comparable.
+        lambda raw: raw.update(version=True),
+        lambda raw: raw.update(version=1.0),
+        lambda raw: raw.update(width=15),
+        lambda raw: raw.update(width=8193),
+        lambda raw: raw.update(height=0.5),
+        # A point is a two-element list of finite numbers inside the image.
+        lambda raw: raw.update(frames={"0": [{"id": "lv", "points": [[0, 0, 0], [1, 0], [0, 1]]}]}),
+        lambda raw: raw.update(frames={"0": [{"id": "lv", "points": [[0, True], [1, 0], [0, 1]]}]}),
+        lambda raw: raw.update(frames={"0": [{"id": "lv", "points": [[0, 0], [1, 0], [-0.01, 1]]}]}),
+        lambda raw: raw.update(frames={"0": [{"id": "lv", "points": [[0, 0], [1, 0], [0, 1]], "extra": 1}]}),
+        lambda raw: raw.update(frames={"0": [{"id": "zz", "points": [[0, 0], [1, 0], [0, 1]]}]}),
+        lambda raw: raw.pop("view"),
+        lambda raw: raw.update(position="nowhere"),
+    ],
+)
+def test_rejects_values_just_outside_the_documented_bounds(mutate):
+    raw = _manifest(b"synthetic")
+    mutate(raw)
+    with pytest.raises(AnnotationError):
+        parse_annotation(raw)
+
+
+def test_optional_position_defaults_to_other():
+    raw = _manifest(b"synthetic")
+    raw.pop("position")
+    annotation = parse_annotation(raw)
+
+    assert annotation.position == "other"
+
+
+def test_a_frame_may_hold_every_structure_once():
+    raw = _manifest(b"synthetic")
+    raw["frames"] = {"0": [{"id": s, "points": [[0, 0], [1, 0], [0, 1]]} for s in STRUCTURES]}
+    annotation = parse_annotation(raw)
+
+    assert len(annotation.frames[0]) == len(STRUCTURES)
+
+
+@pytest.mark.parametrize(
+    "mutate, why",
+    [
+        (lambda raw: raw.update(frames={"1234567": []}), "seven digits is the documented maximum"),
+        (lambda raw: raw.update(frames={"12345678": []}), "eight digits is one over"),
+        (
+            lambda raw: raw.update(
+                frames={"0": [{"id": s, "points": [[0, 0], [1, 0], [0, 1]]} for s in list(STRUCTURES) + ["zz"]]}
+            ),
+            "one shape more than there are structures",
+        ),
+        (lambda raw: raw.update(width=True), "a bool is not a display dimension"),
+        (
+            lambda raw: raw.update(frames={"0": [{"id": "lv", "points": [[0, 0], [1, 0], [True, 1]]}]}),
+            "a bool is not a coordinate",
+        ),
+    ],
+)
+def test_the_documented_limits_are_exact(mutate, why):
+    """Each of these is legal-or-not by one unit; the reason is the assertion."""
+    raw = _manifest(b"synthetic")
+    mutate(raw)
+    try:
+        parse_annotation(raw)
+    except AnnotationError:
+        return
+    pytest.fail(f"accepted although {why}")

@@ -59,6 +59,21 @@ def _validate_shape_label(raw_label: Any) -> str | None:
 
 
 def parse_annotation(raw: Any) -> Annotation:
+    """Validate a teaching manifest and bind it to its source digest."""
+    envelope = _annotation_envelope(raw)
+    frames = _annotation_frames(envelope["frames"])
+    return Annotation(
+        envelope["digest"],
+        envelope["width"],
+        envelope["height"],
+        envelope["view"],
+        envelope["position"],
+        frames,
+    )
+
+
+def _annotation_envelope(raw: Any) -> dict[str, Any]:
+    """The manifest's own fields: version, digest, display size, view and position."""
     required_keys = {"version", "source_sha256", "width", "height", "view", "frames"}
     allowed_keys = required_keys | {"position"}
     if not isinstance(raw, dict) or not (required_keys <= set(raw) <= allowed_keys):
@@ -75,45 +90,77 @@ def parse_annotation(raw: Any) -> Annotation:
     position = raw.get("position", "other")
     if not isinstance(view, str) or view not in VIEWS or not isinstance(position, str) or position not in POSITIONS:
         raise AnnotationError("Unknown view or position")
-    frames = raw["frames"]
+    return {
+        "digest": digest,
+        "width": width,
+        "height": height,
+        "view": view,
+        "position": position,
+        "frames": raw["frames"],
+    }
+
+
+def _annotation_frames(frames: Any) -> dict[int, tuple[Shape, ...]]:
+    """Frame index -> shapes, with the whole document refused on any bad entry."""
     if not isinstance(frames, dict) or len(frames) > 2000:
         raise AnnotationError("Invalid frames")
     parsed: dict[int, tuple[Shape, ...]] = {}
     for index, shapes in frames.items():
-        if (
-            not isinstance(index, str)
-            or not 1 <= len(index) <= 7
-            or not index.isascii()
-            or not index.isdecimal()
-            or index != str(int(index))
-        ):
-            raise AnnotationError("Invalid frame index")
-        if int(index) > 1_000_000 or not isinstance(shapes, list) or len(shapes) > len(STRUCTURES):
-            raise AnnotationError("Invalid frame content")
-        seen: set[str] = set()
-        result: list[Shape] = []
-        for entry in shapes:
-            if not isinstance(entry, dict) or not ({"id", "points"} <= set(entry) <= {"id", "points", "label"}):
-                raise AnnotationError("Invalid structure")
-            name, vertices = entry["id"], entry["points"]
-            if not isinstance(name, str) or name not in STRUCTURES or name in seen:
-                raise AnnotationError("Unknown or repeated structure")
-            seen.add(name)
-            if not isinstance(vertices, list) or not 3 <= len(vertices) <= 512:
-                raise AnnotationError("Invalid polygon")
-            coords: list[tuple[float, float]] = []
-            for point in vertices:
-                if (
-                    not isinstance(point, list)
-                    or len(point) != 2
-                    or any(type(v) not in (int, float) or not math.isfinite(v) or not 0 <= v <= 1 for v in point)
-                ):
-                    raise AnnotationError("Coordinates must be normalized and finite")
-                coords.append((float(point[0]), float(point[1])))
-            custom_label = _validate_shape_label(entry["label"]) if "label" in entry else None
-            result.append(Shape(name, tuple(coords), custom_label))
-        parsed[int(index)] = tuple(result)
-    return Annotation(digest, width, height, view, position, parsed)
+        frame_index = _frame_index(index)
+        parsed[frame_index] = _frame_shapes(shapes)
+    return parsed
+
+
+def _frame_index(index: Any) -> int:
+    """A canonical decimal frame number: no zero padding, no signs, ASCII only."""
+    if (
+        not isinstance(index, str)
+        or not 1 <= len(index) <= 7
+        or not index.isascii()
+        or not index.isdecimal()
+        or index != str(int(index))
+    ):
+        raise AnnotationError("Invalid frame index")
+    if int(index) > 1_000_000:
+        raise AnnotationError("Invalid frame content")
+    return int(index)
+
+
+def _frame_shapes(shapes: Any) -> tuple[Shape, ...]:
+    if not isinstance(shapes, list) or len(shapes) > len(STRUCTURES):
+        raise AnnotationError("Invalid frame content")
+    seen: set[str] = set()
+    return tuple(_frame_shape(entry, seen) for entry in shapes)
+
+
+def _frame_shape(entry: Any, seen: set[str]) -> Shape:
+    """One structure in one frame; a structure may appear only once per frame."""
+    if not isinstance(entry, dict) or not ({"id", "points"} <= set(entry) <= {"id", "points", "label"}):
+        raise AnnotationError("Invalid structure")
+    name, vertices = entry["id"], entry["points"]
+    if not isinstance(name, str) or name not in STRUCTURES or name in seen:
+        raise AnnotationError("Unknown or repeated structure")
+    seen.add(name)
+    coords = _polygon_points(vertices)
+    custom_label = _validate_shape_label(entry["label"]) if "label" in entry else None
+    return Shape(name, coords, custom_label)
+
+
+def _polygon_points(vertices: Any) -> tuple[tuple[float, float], ...]:
+    """A 3-512 vertex polygon in normalized, finite image coordinates."""
+    if not isinstance(vertices, list) or not 3 <= len(vertices) <= 512:
+        raise AnnotationError("Invalid polygon")
+    return tuple(_polygon_point(point) for point in vertices)
+
+
+def _polygon_point(point: Any) -> tuple[float, float]:
+    if (
+        not isinstance(point, list)
+        or len(point) != 2
+        or any(type(v) not in (int, float) or not math.isfinite(v) or not 0 <= v <= 1 for v in point)
+    ):
+        raise AnnotationError("Coordinates must be normalized and finite")
+    return (float(point[0]), float(point[1]))
 
 
 def load_annotation(path: Path) -> Annotation:
