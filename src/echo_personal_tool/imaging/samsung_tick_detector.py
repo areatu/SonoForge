@@ -706,154 +706,16 @@ def detect_samsung_doppler_scales(
     Returns SamsungDopplerScales with refined ROI boundaries based on scales.
     """
     time_scale = detect_ticks(pixel_array, channel_order=channel_order)
-
-    # First pass: get rough band x range from time scale ticks
-    band_x_range = None
-    if time_scale.confidence >= 0.3 and len(time_scale.tick_positions) >= 2:
-        # The time scale spans the width of the spectral band
-        band_x_min = min(time_scale.tick_positions)
-        band_x_max = max(time_scale.tick_positions)
-        # Add some margin for the velocity scales
-        margin = (band_x_max - band_x_min) * 0.15
-        band_x_range = (band_x_min - margin, band_x_max + margin)
-
-    # Detect velocity scales using the band x range and time scale y position
     left_scale, right_scale = detect_velocity_scales(
         pixel_array,
-        band_x_range=band_x_range,
+        band_x_range=_time_band_x_range(time_scale),
         band_y=time_scale.band_y,
         channel_order=channel_order,
     )
-
-    # Detect bottom velocity scale (vertical marks on the horizontal ruler).
-    # This is the primary velocity scale on Samsung Doppler frames where the
-    # left/right vertical axes are too short or absent.
-    bottom_scale = None
-    if time_scale.confidence >= 0.3 and time_scale.band_y > 0:
-        if pixel_array.ndim == 3:
-            if channel_order == "bgr":
-                gray_bs = 0.114 * pixel_array[..., 0] + 0.587 * pixel_array[..., 1] + 0.299 * pixel_array[..., 2]
-            else:
-                gray_bs = 0.299 * pixel_array[..., 0] + 0.587 * pixel_array[..., 1] + 0.114 * pixel_array[..., 2]
-        else:
-            gray_bs = np.asarray(pixel_array, dtype=np.float32)
-        bottom_scale = detect_bottom_velocity_scale(
-            np.asarray(gray_bs, dtype=np.float32),
-            ruler_y=int(time_scale.band_y),
-        )
-
-    # Compute refined ROI from detected scales
-    refined_roi = None
-
-    # Require time scale AND at least one velocity scale for valid Doppler.
-    # Velocity scale can be left/right vertical axes OR bottom horizontal axis.
-    # Time scale must have >= 5 ticks (real Doppler has 10-30+).
-    has_time_scale = time_scale.confidence >= 0.4 and len(time_scale.tick_positions) >= 5
-    has_left_scale = left_scale is not None and left_scale.confidence >= 0.4 and len(left_scale.tick_rows) >= 4
-    has_right_scale = right_scale is not None and right_scale.confidence >= 0.4 and len(right_scale.tick_rows) >= 4
-    has_bottom_scale = (
-        bottom_scale is not None and bottom_scale.confidence >= 0.3 and len(bottom_scale.tick_positions) >= 5
+    bottom_scale = _bottom_velocity_scale(pixel_array, time_scale, channel_order)
+    refined_roi = _refined_roi_from_scales(
+        pixel_array, time_scale, left_scale, right_scale, bottom_scale, channel_order
     )
-
-    if has_time_scale and (has_left_scale or has_right_scale or has_bottom_scale):
-        h, w = pixel_array.shape[:2] if pixel_array.ndim == 2 else pixel_array.shape[:2]
-
-        # Bottom boundary: y position of the time scale (from detected band_y)
-        bottom_y = time_scale.band_y
-
-        # Left boundary: from left velocity scale, or time ruler extent
-        if has_left_scale and left_scale is not None:
-            left_x = left_scale.x_center + 5  # Just inside the scale
-        elif time_scale.tick_positions:
-            left_x = min(time_scale.tick_positions) - 10
-        else:
-            left_x = 0.0
-
-        # Right boundary: from right velocity scale, or time ruler extent
-        if has_right_scale and right_scale is not None:
-            right_x = right_scale.x_center - 5  # Just inside the scale
-        elif time_scale.tick_positions:
-            right_x = max(time_scale.tick_positions) + 10
-        else:
-            right_x = float(w)
-
-        # Top boundary: top of the highest velocity scale AXIS LINE.
-        # The axis line extends through the full spectral band height,
-        # while ticks may not reach the very top/bottom.
-        top_y_candidates = []
-        if has_left_scale and left_scale is not None:
-            top_y_candidates.append(left_scale.axis_top_y)
-        if has_right_scale and right_scale is not None:
-            top_y_candidates.append(right_scale.axis_top_y)
-
-        if top_y_candidates:
-            top_y = min(top_y_candidates)
-        else:
-            # Should not happen since we require at least one scale
-            top_y = bottom_y * 0.3
-
-        # --- ROI constraints ---
-        # 1. Width must be >= 90% of frame width
-        roi_width = right_x - left_x
-        min_width = w * 0.9
-        if roi_width < min_width:
-            # Expand symmetrically to meet minimum width
-            deficit = min_width - roi_width
-            left_x -= deficit / 2
-            right_x += deficit / 2
-            # Clamp to frame bounds
-            left_x = max(0.0, left_x)
-            right_x = min(float(w), right_x)
-
-        # 2. Height must be 30%-70% of frame height
-        roi_height = bottom_y - top_y
-        min_height = h * 0.3
-        max_height = h * 0.7
-        if roi_height < min_height:
-            # Expand upward (keep bottom fixed at time scale)
-            top_y = bottom_y - min_height
-        elif roi_height > max_height:
-            # Shrink from top (keep bottom fixed)
-            top_y = bottom_y - max_height
-
-        # 3. ROI must be in lower half of frame
-        if top_y < h * 0.5:
-            top_y = h * 0.5
-        # Ensure bottom doesn't exceed frame
-        bottom_y = min(bottom_y, float(h))
-
-        # Final validation
-        if right_x > left_x and bottom_y > top_y:
-            # The refined ROI must sit over a dark spectral band; a bright
-            # region (B-mode tissue, text banner) is not a Doppler panel.
-            # Skip the darkness check when the bottom velocity scale confirms
-            # the ruler — Samsung dual-spectrum frames have B-mode tissue
-            # above the ruler, but the velocity scale marks prove it's real.
-            skip_darkness = has_bottom_scale and bottom_scale is not None and bottom_scale.confidence >= 0.4
-            if not skip_darkness:
-                if pixel_array.ndim == 3:
-                    if channel_order == "bgr":
-                        gray = 0.114 * pixel_array[..., 0] + 0.587 * pixel_array[..., 1] + 0.299 * pixel_array[..., 2]
-                    else:
-                        gray = 0.299 * pixel_array[..., 0] + 0.587 * pixel_array[..., 1] + 0.114 * pixel_array[..., 2]
-                else:
-                    gray = np.asarray(pixel_array, dtype=np.float32)
-                if not spectral_band_is_dark(np.asarray(gray, dtype=np.float32), bottom_y):
-                    logger.debug("Refined ROI rejected: region above the time ruler is bright (B-mode-like)")
-                    refined_roi = None
-                else:
-                    refined_roi = (left_x, top_y, right_x, bottom_y)
-            else:
-                refined_roi = (left_x, top_y, right_x, bottom_y)
-            if refined_roi is not None:
-                logger.debug(
-                    "Refined ROI from scales: (%.1f, %.1f, %.1f, %.1f)",
-                    left_x,
-                    top_y,
-                    right_x,
-                    bottom_y,
-                )
-
     return SamsungDopplerScales(
         time_scale=time_scale,
         left_velocity_scale=left_scale,
@@ -861,3 +723,188 @@ def detect_samsung_doppler_scales(
         bottom_velocity_scale=bottom_scale,
         refined_roi=refined_roi,
     )
+
+
+def _time_band_x_range(time_scale: TickDetectionResult) -> tuple[float, float] | None:
+    """Horizontal extent of the spectral band, inferred from the time ruler."""
+    if time_scale.confidence < 0.3 or len(time_scale.tick_positions) < 2:
+        return None
+    band_x_min = min(time_scale.tick_positions)
+    band_x_max = max(time_scale.tick_positions)
+    margin = (band_x_max - band_x_min) * 0.15
+    return (band_x_min - margin, band_x_max + margin)
+
+
+def _gray_channel(pixel_array: np.ndarray, channel_order: str) -> np.ndarray:
+    """Collapse a colour frame to luminance, honouring the channel order."""
+    if pixel_array.ndim != 3:
+        return np.asarray(pixel_array, dtype=np.float32)
+    if channel_order == "bgr":
+        return 0.114 * pixel_array[..., 0] + 0.587 * pixel_array[..., 1] + 0.299 * pixel_array[..., 2]
+    return 0.299 * pixel_array[..., 0] + 0.587 * pixel_array[..., 1] + 0.114 * pixel_array[..., 2]
+
+
+def _bottom_velocity_scale(
+    pixel_array: np.ndarray,
+    time_scale: TickDetectionResult,
+    channel_order: str,
+) -> TickDetectionResult | None:
+    """Vertical marks on the horizontal ruler: Samsung's primary velocity scale.
+
+    Worth looking for only when the time ruler itself was found, because the
+    marks sit on the ruler row.
+    """
+    if time_scale.confidence < 0.3 or time_scale.band_y <= 0:
+        return None
+    gray = _gray_channel(pixel_array, channel_order)
+    return detect_bottom_velocity_scale(np.asarray(gray, dtype=np.float32), ruler_y=int(time_scale.band_y))
+
+
+def _has_time_scale(time_scale: TickDetectionResult) -> bool:
+    """Real Doppler rulers carry 10-30+ ticks; five is the floor for a usable one."""
+    return time_scale.confidence >= 0.4 and len(time_scale.tick_positions) >= 5
+
+
+def _scale_is_usable(scale: VelocityScaleResult | None) -> bool:
+    return scale is not None and scale.confidence >= 0.4 and len(scale.tick_rows) >= 4
+
+
+def _bottom_scale_is_usable(scale: TickDetectionResult | None) -> bool:
+    return scale is not None and scale.confidence >= 0.3 and len(scale.tick_positions) >= 5
+
+
+def _refined_roi_from_scales(
+    pixel_array: np.ndarray,
+    time_scale: TickDetectionResult,
+    left_scale: VelocityScaleResult | None,
+    right_scale: VelocityScaleResult | None,
+    bottom_scale: TickDetectionResult | None,
+    channel_order: str,
+) -> tuple[float, float, float, float] | None:
+    """Refined ROI, or None when the frame does not carry a valid Doppler panel.
+
+    A time scale AND at least one velocity scale are required. The velocity scale
+    can be the left/right vertical axes OR the bottom horizontal one.
+    """
+    has_left = _scale_is_usable(left_scale)
+    has_right = _scale_is_usable(right_scale)
+    has_bottom = _bottom_scale_is_usable(bottom_scale)
+    if not _has_time_scale(time_scale) or not (has_left or has_right or has_bottom):
+        return None
+
+    h, w = pixel_array.shape[:2]
+    bottom_y = time_scale.band_y
+    left_x = _left_boundary(time_scale, left_scale, has_left)
+    right_x = _right_boundary(time_scale, right_scale, has_right, float(w))
+    top_y = _top_boundary(left_scale, has_left, right_scale, has_right, bottom_y)
+    left_x, right_x, top_y = _constrain_roi(left_x, right_x, top_y, bottom_y, float(w), float(h))
+    bottom_y = min(bottom_y, float(h))
+
+    if not (right_x > left_x and bottom_y > top_y):
+        return None
+    if not _roi_band_is_dark(pixel_array, channel_order, bottom_y, has_bottom, bottom_scale):
+        return None
+    logger.debug("Refined ROI from scales: (%.1f, %.1f, %.1f, %.1f)", left_x, top_y, right_x, bottom_y)
+    return (left_x, top_y, right_x, bottom_y)
+
+
+def _left_boundary(time_scale: TickDetectionResult, left_scale: VelocityScaleResult | None, has_left: bool) -> float:
+    if has_left and left_scale is not None:
+        return left_scale.x_center + 5  # Just inside the scale
+    if time_scale.tick_positions:
+        return min(time_scale.tick_positions) - 10
+    return 0.0
+
+
+def _right_boundary(
+    time_scale: TickDetectionResult,
+    right_scale: VelocityScaleResult | None,
+    has_right: bool,
+    frame_width: float,
+) -> float:
+    if has_right and right_scale is not None:
+        return right_scale.x_center - 5  # Just inside the scale
+    if time_scale.tick_positions:
+        return max(time_scale.tick_positions) + 10
+    return frame_width
+
+
+def _top_boundary(
+    left_scale: VelocityScaleResult | None,
+    has_left: bool,
+    right_scale: VelocityScaleResult | None,
+    has_right: bool,
+    bottom_y: float,
+) -> float:
+    """Top of the highest velocity-scale AXIS LINE, not of its ticks.
+
+    The axis line extends through the full spectral band height, while ticks may
+    not reach the very top/bottom.
+    """
+    candidates = []
+    if has_left and left_scale is not None:
+        candidates.append(left_scale.axis_top_y)
+    if has_right and right_scale is not None:
+        candidates.append(right_scale.axis_top_y)
+    if candidates:
+        return min(candidates)
+    # Should not happen since we require at least one scale
+    return bottom_y * 0.3
+
+
+def _constrain_roi(
+    left_x: float,
+    right_x: float,
+    top_y: float,
+    bottom_y: float,
+    frame_width: float,
+    frame_height: float,
+) -> tuple[float, float, float]:
+    """Apply the three Samsung panel constraints: width, height and lower half.
+
+    1. Width must be >= 90% of frame width.
+    2. Height must be 30%-70% of frame height.
+    3. The panel lives in the lower half of the frame.
+    """
+    min_width = frame_width * 0.9
+    roi_width = right_x - left_x
+    if roi_width < min_width:
+        deficit = min_width - roi_width
+        left_x -= deficit / 2
+        right_x += deficit / 2
+        left_x = max(0.0, left_x)
+        right_x = min(frame_width, right_x)
+
+    roi_height = bottom_y - top_y
+    min_height = frame_height * 0.3
+    max_height = frame_height * 0.7
+    if roi_height < min_height:
+        top_y = bottom_y - min_height  # expand upward, bottom stays on the ruler
+    elif roi_height > max_height:
+        top_y = bottom_y - max_height  # shrink from the top, bottom stays put
+
+    if top_y < frame_height * 0.5:
+        top_y = frame_height * 0.5
+    return left_x, right_x, top_y
+
+
+def _roi_band_is_dark(
+    pixel_array: np.ndarray,
+    channel_order: str,
+    bottom_y: float,
+    has_bottom_scale: bool,
+    bottom_scale: TickDetectionResult | None,
+) -> bool:
+    """The refined ROI must sit over a dark spectral band, not bright B-mode tissue.
+
+    The darkness check is skipped when the bottom velocity scale confirms the
+    ruler: Samsung dual-spectrum frames have B-mode tissue above the ruler, but
+    the velocity scale marks prove the panel is real.
+    """
+    if has_bottom_scale and bottom_scale is not None and bottom_scale.confidence >= 0.4:
+        return True
+    gray = _gray_channel(pixel_array, channel_order)
+    if spectral_band_is_dark(np.asarray(gray, dtype=np.float32), bottom_y):
+        return True
+    logger.debug("Refined ROI rejected: region above the time ruler is bright (B-mode-like)")
+    return False
