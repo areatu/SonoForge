@@ -177,7 +177,13 @@ Qt-зависимые (`strain_window.show_result`, `playback_diagnostics.summar
 | 40 | `infrastructure/measurement_codec.py` | `_decode` | 69 | pure-core, 33 теста |
 
 Все три выполненных участка — чистый domain без Qt, поэтому проверены локально
-в pure-core. Следующий кандидат по тем же критериям —
+в pure-core. Полный CI на ветке с этими изменениями зелёный: 51 задача `pass`
+(`release` — `skipping` по дизайну), включая `lint`, `mypy` на 3.11/3.12/3.13,
+`test-logic` на ubuntu/windows/macOS и всех трёх версиях Python, `test-gui`
+(6 шардов), `test-gui-smoke` (Windows и macOS), `test-security`,
+`test-acceptance`, `test-exploratory`, `test-regression-migration`, счётчики
+pytest, `package-smoke`, `security-audit`, `ui-colors`, CodeQL, сборки на трёх
+платформах и advisory-отчёт сложности. Следующий кандидат по тем же критериям —
 `measurement_codec.loads`/`_decode` (33 граничных теста уже есть), затем
 `playback_diagnostics.summary`. `strain_window.show_result` (230 строк, Qt)
 проверяется только в CI и требует отдельного решения по объёму.
