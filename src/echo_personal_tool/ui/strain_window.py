@@ -383,6 +383,39 @@ class StrainWindow(QMainWindow):
             pixel_spacing_mm: physical pixel size (row, col) from the DICOM;
                 defaults to the value carried on the worker result, then 1 mm.
         """
+        self._adopt_result(result, study_uid, sop_instance_uid, pixel_spacing_mm)
+        self._overview.set_snapshot(self._capture_view_snapshot(result, frames))
+        disp_idx = self._display_frame_index(result, frames)
+        self._meta_label.setText("   |   ".join(self._meta_parts(result)))
+        self._control.update_quality(
+            result.kernels_accepted_count,
+            result.kernels_total_count,
+            result.kernels_rejected_count,
+        )
+        self._update_summary_values(result)
+        self._refresh_auxiliary_panels(result)
+        self._show_a4c_panel(result, frames, disp_idx)
+        self._show_eeg_strip(result)
+        self._panel_a2c.set_title_info(tr("strain.no_data"))
+        self._panel_dao.set_title_info(tr("strain.no_data"))
+        self._curves_view.set_strain_data(result)
+        # Keep the overview in sync even when it's not the active page, so
+        # switching to it later shows the latest study without a second click.
+        self._refresh_overview()
+        self._update_arc_window(result)
+        if not self.isVisible():
+            self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _adopt_result(
+        self,
+        result: StrainResult,
+        study_uid: str,
+        sop_instance_uid: str,
+        pixel_spacing_mm: tuple[float, float] | None,
+    ) -> None:
+        """Store the result, the DICOM provenance and the resulting analysis."""
         self._result = result
         # DICOM provenance for gold-contour saves (newest value wins; unknown fields keep the default).
         self._study_uid = str(study_uid or getattr(result, "study_instance_uid", "") or "")
@@ -403,21 +436,17 @@ class StrainWindow(QMainWindow):
         self._analysis = analysis
         self._study = self._study.with_view(analysis)
 
-        # Visual snapshot for the overview screen (plan §5.3 п.2): store the ED
-        # frame + ED/ES contours + endo kernels per view so the 3-view screen
-        # can redraw without recomputing strain. The snapshot borrows frame
-        # memory from the caller (no copy) — frame buffers live for the
-        # lifetime of the viewer.
-        self._overview.set_snapshot(self._capture_view_snapshot(result, frames))
-
-        disp_idx: int | None = None
+    def _display_frame_index(self, result: StrainResult, frames: np.ndarray | None) -> int | None:
+        """Cine frame to show: the ED frame, but only when the cine matches the trace."""
         n_all = len(result.longitudinal) if result.longitudinal is not None else 0
         if frames is not None and frames.ndim >= 3 and frames.shape[0] == n_all:
             ed = result.ed_index
             if 0 <= ed < frames.shape[0]:
-                disp_idx = ed
+                return ed
+        return None
 
-        # ── Meta bar ────────────────────────────────────────────────────────
+    def _meta_parts(self, result: StrainResult) -> list[str]:
+        """The meta bar: what was measured, how well, and on what evidence."""
         parts: list[str] = [f"{tr('strain.view_label')} {self._analysis.view}", f"GLS {result.gls:.1f}%"]
         gls_av = self._study.gls_average()
         if gls_av is not None and len(self._study.views_valid()) > 1:
@@ -461,20 +490,13 @@ class StrainWindow(QMainWindow):
             parts.append("drift on")
         if result.heart_rate_bpm > 0:
             parts.append(f"HR {result.heart_rate_bpm:.0f} bpm")
-        self._meta_label.setText("   |   ".join(parts))
+        return parts
 
-        # Update quality gate info
-        self._control.update_quality(
-            result.kernels_accepted_count,
-            result.kernels_total_count,
-            result.kernels_rejected_count,
-        )
-
+    def _update_summary_values(self, result: StrainResult) -> None:
+        """Per-view GLS and the derived indices, described once in the summary rows."""
         # Per-view GLS: only the analysed view can have a value — the segments
         # of the other views were never measured, and the old id-range split
         # (<=6 / 7..11 / >=12) mixed walls of different views (issues #C2/#C11).
-        # Per-view GLS: filled from the recorded analyses, so a view analysed
-        # earlier keeps its value (and the average of the views is meaningful).
         # A view that was never analysed stays empty — never a fabricated 0.
         # Which measured views passed QC, vendor-style: the per-view rows carry
         # the status mark so GLS_AV is never read as "three views agreed".
@@ -491,6 +513,9 @@ class StrainWindow(QMainWindow):
             drift=_finite_float(getattr(result, "drift_measured", None)),
             hr=result.heart_rate_bpm if result.heart_rate_bpm > 0 else None,
         )
+
+    def _refresh_auxiliary_panels(self, result: StrainResult) -> None:
+        """LA/RV/layer/myocardial/bullseye/stress panels follow the measured segments."""
         self._refresh_la_strain(result)
         self._refresh_rv_strain(result)
         self._refresh_layer_strain(result)
@@ -499,7 +524,8 @@ class StrainWindow(QMainWindow):
         # Stress-echo WMSI combos follow the measured segments (plan А.11).
         self._refresh_stress_panel()
 
-        # Get endo kernels and positions
+    def _show_a4c_panel(self, result: StrainResult, frames: np.ndarray | None, disp_idx: int | None) -> None:
+        """The main panel: contours, kernels, playback position and the animated overlay."""
         endo_indices = [i for i, k in enumerate(result.kernels) if k.layer == "endo"]
         endo_kernels = [result.kernels[i] for i in endo_indices]
 
@@ -515,17 +541,7 @@ class StrainWindow(QMainWindow):
             self._panel_a4c.show_es_contour(result.es_contour, color="#00e676", smooth=True)
 
         # Tracking kernels with quality coloring
-        if result.tracked_ed_positions is not None:
-            endo_positions = result.tracked_ed_positions[endo_indices]
-            if result.es_ncc_scores is not None and result.es_valid_mask is not None:
-                endo_ncc = result.es_ncc_scores[endo_indices]
-                endo_valid = result.es_valid_mask[endo_indices]
-                self._panel_a4c.show_kernels(endo_positions, endo_ncc, endo_valid)
-            else:
-                self._panel_a4c.show_kernels(endo_positions)
-
-            # Segment labels (Russian names)
-            self._panel_a4c.show_segment_labels(endo_kernels, endo_positions)
+        self._show_tracked_kernels(result, endo_indices, endo_kernels)
 
         # HR and frame info
         self._panel_a4c.set_hr(result.heart_rate_bpm)
@@ -551,46 +567,46 @@ class StrainWindow(QMainWindow):
         # auto-trim excludes right on the A4C image.
         self._panel_a4c.set_burned_ecg_strip(getattr(result, "burned_ecg_strip", None))
 
-        # ECG trace: real DICOM ECG only. No real ECG → strip hidden entirely
-        # (no synthetic placeholder — issue #2).
-        has_ecg = result.ecg_trace_for_display is not None and len(result.ecg_trace_for_display) > 0
-        if has_ecg:
-            ecg = result.ecg_trace_for_display
-            sample_rate: float | None = None
-            if result.ecg_waveform is not None and result.ecg_waveform.primary_lead is not None:
-                sample_rate = float(result.ecg_waveform.primary_lead.sampling_frequency)
-            r_peak_times: np.ndarray | None = None
-            if result.r_peak_result is not None and result.r_peak_result.r_peak_times_ms is not None:
-                r_peak_times = result.r_peak_result.r_peak_times_ms
-            self._panel_a4c.show_ecg_trace(
-                ecg,
-                frame_time_ms=result.frame_time_ms,
-                current_frame=result.es_index,
-                ecg_sample_rate=sample_rate,
-                r_peak_times_ms=r_peak_times,
-                ed_frame=result.ed_index,
-                es_frame=result.es_index,
-            )
-            self._panel_a4c.set_ecg_visible(True)
+    def _show_tracked_kernels(self, result: StrainResult, endo_indices: list[int], endo_kernels: list) -> None:
+        """Endocardial kernels, coloured by validity when the result carries it."""
+        if result.tracked_ed_positions is None:
+            return
+        endo_positions = result.tracked_ed_positions[endo_indices]
+        if result.es_ncc_scores is not None and result.es_valid_mask is not None:
+            endo_ncc = result.es_ncc_scores[endo_indices]
+            endo_valid = result.es_valid_mask[endo_indices]
+            self._panel_a4c.show_kernels(endo_positions, endo_ncc, endo_valid)
         else:
+            self._panel_a4c.show_kernels(endo_positions)
+
+        # Segment labels (Russian names)
+        self._panel_a4c.show_segment_labels(endo_kernels, endo_positions)
+
+    def _show_eeg_strip(self, result: StrainResult) -> None:
+        """ECG trace: real DICOM ECG only. No real ECG → strip hidden entirely.
+
+        No synthetic placeholder is drawn (issue #2).
+        """
+        has_ecg = result.ecg_trace_for_display is not None and len(result.ecg_trace_for_display) > 0
+        if not has_ecg:
             self._panel_a4c.set_ecg_visible(False)
-
-        # A2C/DAO are not analysed in the single-view pass
-        self._panel_a2c.set_title_info(tr("strain.no_data"))
-        self._panel_dao.set_title_info(tr("strain.no_data"))
-
-        # Update curves view (ECG strip hidden there too when absent)
-        self._curves_view.set_strain_data(result)
-
-        # Keep the overview in sync even when it's not the active page, so
-        # switching to it later shows the latest study without a second click.
-        self._refresh_overview()
-        self._update_arc_window(result)
-
-        if not self.isVisible():
-            self.show()
-        self.raise_()
-        self.activateWindow()
+            return
+        sample_rate: float | None = None
+        if result.ecg_waveform is not None and result.ecg_waveform.primary_lead is not None:
+            sample_rate = float(result.ecg_waveform.primary_lead.sampling_frequency)
+        r_peak_times: np.ndarray | None = None
+        if result.r_peak_result is not None and result.r_peak_result.r_peak_times_ms is not None:
+            r_peak_times = result.r_peak_result.r_peak_times_ms
+        self._panel_a4c.show_ecg_trace(
+            result.ecg_trace_for_display,
+            frame_time_ms=result.frame_time_ms,
+            current_frame=result.es_index,
+            ecg_sample_rate=sample_rate,
+            r_peak_times_ms=r_peak_times,
+            ed_frame=result.ed_index,
+            es_frame=result.es_index,
+        )
+        self._panel_a4c.set_ecg_visible(True)
 
     def _update_arc_window(self, result: StrainResult) -> None:
         """Open/raise the dedicated LA/RV window and fill it (А.6/А.7)."""
