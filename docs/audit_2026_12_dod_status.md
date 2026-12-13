@@ -153,6 +153,14 @@ Qt-зависимые (`strain_window.show_result`, `playback_diagnostics.summar
 | `b539bbf` | `study_view_resolver.resolve_study_views` | 42 (F) → **4 (A)** | 21 тест зоны; дифференциальная сверка на 4000 случайных исследованиях — 0 расхождений; 8 мутаций убиты |
 | `d7a9833` | `patient_display.format_study_details` | 45 (F) → **8 (B)** | 51 тест (было 15); сверка на 8000 случайных исследованиях — 0 расхождений; 10 мутаций убиты |
 | `9be838c` | `rv_segmentation_service.explain_rv_auto_reject_reason` | 44 (F) → **11 (C)** | 40 тестов (было 5); сверка на 3000 случайных контурах — 0 расхождений; 16 мутаций проверены, выжившие закрыты тестами (одна признана эквивалентной) |
+| `32364bd` | `measurement_codec.loads` / `_decode` | 43 (F) / 40 (F) → **5 (A)** / **10 (B)** | 125 тестов; сверка на 3000 документов — 0 расхождений; каждая ветвь `_decode` покрыта |
+| `cae3e2f` | `playback_diagnostics.summary` | 43 (F) → **2 (A)** | 13 секций вместо одного тела; 400 документов — 0 расхождений; 24 теста |
+| `3e9a779` | `dicom_doppler_calibration.try_parse_from_dataset` | 43 (F) → **9 (B)** | 300 калибровок — 0 расхождений; 20 тестов; приоритет vendor → strict → bounded → Samsung |
+| `562fc65` | `samsung_tick_detector.detect_samsung_doppler_scales` | 43 (F) → **1 (A)** | 200×2 профилей — 0 расхождений; 46 тестов; 9 мутаций убиты |
+| `060ef12` | `prepared_anatomy.parse_annotation` | 41 (E) → **1 (A)** | 101 манифест — 0 расхождений; 40 тестов; 2 эквивалентных мутанта задокументированы |
+| `f5de619` | `strain_window.show_result` | 53 (F) → **2 (A)** | 8 стадий; AST-харнесс без Qt; 11 тестов; 9 мутаций убиты |
+| `9dee8f7` | `properties_panel.update_from_snapshot` | 39 (E) → **6 (B)** | 6 стадий `_render_*_rows`; дифф-харнесс 11 кейсов — 0 расхождений; 11 тестов; 8/8 мутаций убиты |
+| `78353a8` | `start_page_recents.refresh_start_page_recents` | 38 (E) → **3 (A)** | 6 стадий; дифф-харнесс 22 кейса — 0 расхождений; 21 тест; 9/9 мутаций убиты |
 
 `patient_display` больше не содержит блоков D/E/F
 (`_study_volume_line` 23 → 8 через `_volume_modalities`,
@@ -164,26 +172,37 @@ Qt-зависимые (`strain_window.show_result`, `playback_diagnostics.summar
 исследование не несут счётчик, а объявленный счётчик экземпляров всегда
 перекрывает сумму по сериям. Обе зафиксированы тестами.
 
-## 9. Оставшиеся блоки CC ≥ 40 (7)
+## 9. Оставшиеся блоки CC ≥ 40
 
-| CC | Файл | Функция | Строк | Локальная проверка |
-| --- | --- | --- | --- | --- |
-| 53 | `ui/strain_window.py` | `show_result` | 230 | только CI (Qt) |
-| 43 | `infrastructure/playback_diagnostics.py` | `summary` | 154 | частично |
-| 43 | `infrastructure/measurement_codec.py` | `loads` | 68 | pure-core, 33 теста |
-| 43 | `infrastructure/dicom_doppler_calibration.py` | `try_parse_from_dataset` | 196 | частично |
-| 43 | `imaging/samsung_tick_detector.py` | `detect_samsung_doppler_scales` | 168 | частично |
-| 41 | `application/prepared_anatomy.py` | `parse_annotation` | 56 | частично |
-| 40 | `infrastructure/measurement_codec.py` | `_decode` | 69 | pure-core, 33 теста |
+**Их больше нет.** Полный прогон `radon cc -j src` на вершине ветки: 10 646 блоков,
+**CC ≥ 40 = 0**, CC ≥ 20 = 136 (A 8516 / B 1478 / C 533 / D 91 / E 28 / F 0).
+Исходный список из десяти функций закрыт целиком, включая `show_result`, который
+сначала считался доступным только в CI: его тело извлечено AST-ом и проверено
+без Qt.
 
-Все три выполненных участка — чистый domain без Qt, поэтому проверены локально
-в pure-core. Полный CI на ветке с этими изменениями зелёный: 51 задача `pass`
+Следующий по величине блок — `start_page_recents.refresh_start_page_recents` 38
+(закрыт в `78353a8`); после него вершина списка сместилась к `tool_settings._validate_import_document` 38,
+`event_dispatch.dispatch_graphics_event` 37, `measurement_remap.prepare_import` 37
+и `measurement_codec._encode` 37.
+
+Как это проверялось. Семь участков — чистый domain без Qt, они покрыты
+pure-core и дифференциальными сверками на случайных данных. Три оставшихся
+(`show_result`, `update_from_snapshot`, `refresh_start_page_recents`) требуют
+окружения, которого в песочнице нет (Qt падает на `libdbus`), поэтому их тела
+извлечены AST-ом и прогнаны против записывающих double-объектов: стадии
+компилируются отдельным модулем и биндятся к двойнику. Ни один из них не
+проверялся «на глаз» — у каждого есть бинарная сверка старой и новой версии
+на одном наборе входов.
+
+Полный CI на ветке зелёный до зоны 10 включительно: 51 задача `pass`
 (`release` — `skipping` по дизайну), включая `lint`, `mypy` на 3.11/3.12/3.13,
 `test-logic` на ubuntu/windows/macOS и всех трёх версиях Python, `test-gui`
 (6 шардов), `test-gui-smoke` (Windows и macOS), `test-security`,
 `test-acceptance`, `test-exploratory`, `test-regression-migration`, счётчики
 pytest, `package-smoke`, `security-audit`, `ui-colors`, CodeQL, сборки на трёх
-платформах и advisory-отчёт сложности. Следующий кандидат по тем же критериям —
-`measurement_codec.loads`/`_decode` (33 граничных теста уже есть), затем
-`playback_diagnostics.summary`. `strain_window.show_result` (230 строк, Qt)
-проверяется только в CI и требует отдельного решения по объёму.
+платформах и advisory-отчёт сложности.
+
+Все восемь ratchet-гейтов репозитория проходят локально (`function-length`,
+`class-size`, `broad-excepts`, `noqa`, `type-ignores`, `test-private-access`,
+`test-signal`, `layer-directions`, `id-references`), pure-core — 1146 passed,
+6 skipped, 0 failed.
