@@ -42,6 +42,7 @@ import math
 import re
 import types
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from enum import Enum
 from typing import Any, Union, get_args, get_origin, get_type_hints
 
@@ -276,75 +277,121 @@ def _encode(value: object) -> object:
     return value
 
 
-def _decode(value: Any, hint: Any) -> Any:
-    origin, args = get_origin(hint), get_args(hint)
-    if origin in (Union, types.UnionType):
-        for arg in args:
-            try:
-                return _decode(value, arg)
-            except (ValueError, TypeError, MeasurementStorageError):
-                pass
+def _decode_optional(value: Any, args: tuple[Any, ...]) -> Any:
+    """Try every union member; the first that decodes wins.
+
+    ``str | None`` must prefer ``str`` for ``"x"`` and only accept ``None`` for
+    ``None``, so members are attempted in their declared order.
+    """
+    for arg in args:
+        try:
+            return _decode(value, arg)
+        except (ValueError, TypeError, MeasurementStorageError):
+            pass
+    raise MeasurementStorageError("invalid")
+
+
+def _decode_none(value: Any) -> None:
+    if value is not None:
         raise MeasurementStorageError("invalid")
-    if hint is type(None):
-        if value is not None:
+    return None
+
+
+def _decode_sequence(value: Any, origin: Any, args: tuple[Any, ...]) -> list[Any] | tuple[Any, ...]:
+    """JSON only ever carries lists; a fixed tuple arity must match exactly."""
+    if not isinstance(value, list):
+        raise MeasurementStorageError("invalid")
+    if origin is list or (len(args) == 2 and args[1] is Ellipsis):
+        items = [_decode(item, args[0]) for item in value]
+    else:
+        if len(value) != len(args):
             raise MeasurementStorageError("invalid")
-        return None
-    if origin in (tuple, list):
-        if not isinstance(value, list):
-            raise MeasurementStorageError("invalid")
-        if origin is list or (len(args) == 2 and args[1] is Ellipsis):
-            items = [_decode(v, args[0]) for v in value]
-        else:
-            if len(value) != len(args):
-                raise MeasurementStorageError("invalid")
-            items = [_decode(v, h) for v, h in zip(value, args)]
-        return tuple(items) if origin is tuple else items
-    if origin is dict:
-        # А.11 (issue 649): the stress-echo scoring carries ``dict[int, int]``.
-        # JSON turns every key into a string, so an int key hint accepts the
-        # canonical numeric strings back — anything else stays invalid.
-        if not isinstance(value, dict):
-            raise MeasurementStorageError("invalid")
-        key_hint, value_hint = args
-        decoded: dict[Any, Any] = {}
-        for key, item in value.items():
-            if key_hint is int and type(key) is str:
-                try:
-                    key = int(key)
-                except ValueError:
-                    raise MeasurementStorageError("invalid") from None
-            if type(key) is not key_hint:
-                raise MeasurementStorageError("invalid")
-            decoded[key] = _decode(item, value_hint)
-        return decoded
-    if hint in TYPES:
-        declared = dataclasses.fields(hint)
-        fields = FIELDS if hint is StudyMeasurementData else {field.name for field in declared}
-        if not isinstance(value, dict):
-            raise MeasurementStorageError("invalid")
-        # Fields added after a document was written keep their default value;
-        # this is what makes additive model fields (measurement_id in v2)
-        # readable from older documents instead of turning them into corruption.
-        optional = {
-            field.name
-            for field in declared
-            if field.default is not dataclasses.MISSING or field.default_factory is not dataclasses.MISSING
-        }
-        if not set(value) >= fields - optional or not set(value) <= fields:
-            raise MeasurementStorageError("invalid")
-        hints = get_type_hints(hint)
-        return hint(**{key: _decode(v, hints[key]) for key, v in value.items()})
-    if hint is DopplerKind:
-        return DopplerKind(value)
-    if isinstance(hint, type) and issubclass(hint, Enum):
-        return hint(value)
-    if hint is float:
-        if type(value) not in (int, float) or not math.isfinite(value):
-            raise MeasurementStorageError("invalid")
-        return float(value)
+        items = [_decode(item, hint) for item, hint in zip(value, args)]
+    return tuple(items) if origin is tuple else items
+
+
+def _decode_key(key: Any, key_hint: Any) -> Any:
+    """Rebuild an ``int`` key from a JSON string; any other key type must match exactly."""
+    if key_hint is int and type(key) is str:
+        try:
+            key = int(key)
+        except ValueError:
+            raise MeasurementStorageError("invalid") from None
+    if type(key) is not key_hint:
+        raise MeasurementStorageError("invalid")
+    return key
+
+
+def _decode_mapping(value: Any, args: tuple[Any, ...]) -> dict[Any, Any]:
+    # А.11 (issue 649): the stress-echo scoring carries ``dict[int, int]``.
+    # JSON turns every key into a string, so an int key hint accepts the
+    # canonical numeric strings back — anything else stays invalid.
+    if not isinstance(value, dict):
+        raise MeasurementStorageError("invalid")
+    key_hint, value_hint = args
+    return {_decode_key(key, key_hint): _decode(item, value_hint) for key, item in value.items()}
+
+
+def _decode_dataclass(value: Any, hint: Any) -> Any:
+    """Strictly allowlisted object shape; absent optional fields keep their default."""
+    declared = dataclasses.fields(hint)
+    fields = FIELDS if hint is StudyMeasurementData else {field.name for field in declared}
+    if not isinstance(value, dict):
+        raise MeasurementStorageError("invalid")
+    # Fields added after a document was written keep their default value;
+    # this is what makes additive model fields (measurement_id in v2)
+    # readable from older documents instead of turning them into corruption.
+    optional = {
+        field.name
+        for field in declared
+        if field.default is not dataclasses.MISSING or field.default_factory is not dataclasses.MISSING
+    }
+    if not set(value) >= fields - optional or not set(value) <= fields:
+        raise MeasurementStorageError("invalid")
+    hints = get_type_hints(hint)
+    return hint(**{key: _decode(item, hints[key]) for key, item in value.items()})
+
+
+def _decode_enum(value: Any, hint: Any) -> Any:
+    return hint(value)
+
+
+def _decode_float(value: Any) -> float:
+    """JSON ints are acceptable floats; bools and non-finite numbers are not."""
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise MeasurementStorageError("invalid")
+    return float(value)
+
+
+def _decode_scalar(value: Any, hint: Any) -> Any:
     if hint in (str, int, bool) and type(value) is hint:
         return value
     raise MeasurementStorageError("invalid")
+
+
+def _decode(value: Any, hint: Any) -> Any:
+    """Rebuild a typed value from JSON against its declared type hint.
+
+    The dispatch order is deliberate: containers first (their ``origin`` also
+    matches nothing else), then allowlisted dataclasses, then enums, then the
+    scalar checks that must reject ``bool`` where an ``int`` is expected.
+    """
+    origin, args = get_origin(hint), get_args(hint)
+    if origin in (Union, types.UnionType):
+        return _decode_optional(value, args)
+    if hint is type(None):
+        return _decode_none(value)
+    if origin in (tuple, list):
+        return _decode_sequence(value, origin, args)
+    if origin is dict:
+        return _decode_mapping(value, args)
+    if hint in TYPES:
+        return _decode_dataclass(value, hint)
+    if hint is DopplerKind or (isinstance(hint, type) and issubclass(hint, Enum)):
+        return _decode_enum(value, hint)
+    if hint is float:
+        return _decode_float(value)
+    return _decode_scalar(value, hint)
 
 
 def _unique(pairs: Iterable[tuple[Any, Any]]) -> dict[Any, Any]:
@@ -896,70 +943,126 @@ def _validate_signature_envelope(record: dict) -> None:
         raise MeasurementStorageError("invalid") from exc
 
 
-def loads(payload: bytes) -> dict:
+def _envelope_or_limit(payload: bytes) -> dict[Any, Any]:
+    """Parse one JSON object with duplicate-key rejection and hard depth/size budgets."""
     if len(payload) > MAX_DOCUMENT_BYTES:
         raise MeasurementStorageError("limit")
+    record: dict[Any, Any] = json.loads(payload, object_pairs_hook=_unique)
+    _limits(record)
+    return record
+
+
+def _schema_version(record: dict[Any, Any]) -> int:
+    version = record.get("schema_version")
+    if type(version) is not int or version not in range(MIN_SUPPORTED_VERSION, VERSION + 1):
+        raise MeasurementStorageError("version")
+    return version
+
+
+def _check_keys(record: dict[Any, Any], version: int) -> set[str]:
+    """Required keys, the version's optional extras, and nothing else."""
+    required_keys = _V1_KEYS if version == 1 else _V2_PLUS_KEYS
+    record_keys = set(record)
+    extra_keys = record_keys - required_keys
+    if not required_keys.issubset(record_keys):
+        raise MeasurementStorageError("invalid")
+    allowed_extra = set(_OPTIONAL_AUTHOR_KEYS)
+    if version >= VERSION:
+        allowed_extra |= _OPTIONAL_SIGNATURE_KEYS
+    if extra_keys and (version < 2 or not extra_keys.issubset(allowed_extra)):
+        raise MeasurementStorageError("invalid")
+    return extra_keys
+
+
+def _check_optional_parts(record: dict[Any, Any], extra_keys: set[str]) -> None:
+    """Author IDs are opaque 32-hex values; signature extras are self-validating."""
+    for author_key in extra_keys & _OPTIONAL_AUTHOR_KEYS:
+        author_val = record.get(author_key)
+        if not isinstance(author_val, str) or not _AUTHOR_ID_RE.fullmatch(author_val):
+            raise MeasurementStorageError("invalid")
+    if extra_keys & _OPTIONAL_SIGNATURE_KEYS:
+        _validate_signature_envelope(record)
+
+
+def _check_semantics(record: dict[Any, Any], version: int) -> None:
+    if version < 2:
+        return
+    semantics = record.get("measurement_semantics_version")
+    if type(semantics) is not int or semantics not in range(MIN_SUPPORTED_SEMANTICS, SEMANTICS_VERSION + 1):
+        raise MeasurementStorageError("version")
+
+
+def _check_identity(record: dict[Any, Any]) -> None:
+    """Study identity, monotonic revision and a timezone-aware save time."""
+    study_key(record["study_uid"])
+    if type(record["revision"]) is not int or record["revision"] < 1:
+        raise MeasurementStorageError("invalid")
+    if datetime.fromisoformat(record["saved_at"]).tzinfo is None:
+        raise MeasurementStorageError("invalid")
+
+
+def _check_source_entry(uid: Any, source: Any) -> None:
+    if not isinstance(uid, str) or not uid or len(uid) > 256:
+        raise MeasurementStorageError("source")
+    if set(source) != {"fingerprint", "frames", "spacing"}:
+        raise MeasurementStorageError("source")
+    if not re.fullmatch(r"[0-9a-f]{64}", source["fingerprint"]):
+        raise MeasurementStorageError("source")
+    if type(source["frames"]) is not int or source["frames"] <= 0:
+        raise MeasurementStorageError("source")
+    spacing = source["spacing"]
+    if spacing is not None and (
+        not isinstance(spacing, list)
+        or len(spacing) != 2
+        or any(type(value) not in (int, float) or value <= 0 for value in spacing)
+    ):
+        raise MeasurementStorageError("source")
+
+
+def _check_sources(record: dict[Any, Any]) -> dict[str, Any]:
+    """Every referenced instance is fingerprinted, sized and positively scaled."""
+    sources = record["sources"]
+    if not isinstance(sources, dict) or len(sources) > 10000:
+        raise MeasurementStorageError("invalid")
+    for uid, source in sources.items():
+        _check_source_entry(uid, source)
+    return sources
+
+
+def _check_data(record: dict[Any, Any], sources: dict[str, Any], version: int) -> dict[Any, Any]:
+    """Decode, migrate older documents, then apply the rule table and lineage check.
+
+    Migration returns a new envelope, so the migrated record is handed back and
+    returned by ``loads``; the caller must never see the pre-migration shape.
+    """
+    record["data"] = _decode(record["data"], StudyMeasurementData)
+    if version < VERSION:
+        migrated: dict[Any, Any] = migrate(record)
+        record = migrated
+    validate_data(record["data"], sources)
+    if any(item.source.study_uid != record["study_uid"] for item in record["data"].imt_measurements):
+        raise MeasurementStorageError("source")
+    return record
+
+
+def loads(payload: bytes) -> dict:
+    """Read one measurement document, or raise a safe error code.
+
+    The envelope is checked before the payload is decoded, and decoding happens
+    before validation: a structurally broken document is reported as ``invalid``
+    instead of surfacing a later rule's code.
+    """
     try:
-        record = json.loads(payload, object_pairs_hook=_unique)
-        _limits(record)
+        record = _envelope_or_limit(payload)
         if not isinstance(record, dict) or record.get("format") != FORMAT:
             raise MeasurementStorageError("invalid")
-        version = record.get("schema_version")
-        if type(version) is not int or version not in range(MIN_SUPPORTED_VERSION, VERSION + 1):
-            raise MeasurementStorageError("version")
-        required_keys = _V1_KEYS if version == 1 else _V2_PLUS_KEYS
-        record_keys = set(record)
-        extra_keys = record_keys - required_keys
-        if not required_keys.issubset(record_keys):
-            raise MeasurementStorageError("invalid")
-        allowed_extra = set(_OPTIONAL_AUTHOR_KEYS)
-        if version >= VERSION:
-            allowed_extra |= _OPTIONAL_SIGNATURE_KEYS
-        if extra_keys and (version < 2 or not extra_keys.issubset(allowed_extra)):
-            raise MeasurementStorageError("invalid")
-        for author_key in extra_keys & _OPTIONAL_AUTHOR_KEYS:
-            author_val = record.get(author_key)
-            if not isinstance(author_val, str) or not _AUTHOR_ID_RE.fullmatch(author_val):
-                raise MeasurementStorageError("invalid")
-        if extra_keys & _OPTIONAL_SIGNATURE_KEYS:
-            _validate_signature_envelope(record)
-        if version >= 2:
-            semantics = record.get("measurement_semantics_version")
-            if type(semantics) is not int or semantics not in range(MIN_SUPPORTED_SEMANTICS, SEMANTICS_VERSION + 1):
-                raise MeasurementStorageError("version")
-        study_key(record["study_uid"])
-        if type(record["revision"]) is not int or record["revision"] < 1:
-            raise MeasurementStorageError("invalid")
-        from datetime import datetime
-
-        if datetime.fromisoformat(record["saved_at"]).tzinfo is None:
-            raise MeasurementStorageError("invalid")
-        sources = record["sources"]
-        if not isinstance(sources, dict) or len(sources) > 10000:
-            raise MeasurementStorageError("invalid")
-        for uid, source in sources.items():
-            if not isinstance(uid, str) or not uid or len(uid) > 256:
-                raise MeasurementStorageError("source")
-            if set(source) != {"fingerprint", "frames", "spacing"}:
-                raise MeasurementStorageError("source")
-            if not re.fullmatch(r"[0-9a-f]{64}", source["fingerprint"]):
-                raise MeasurementStorageError("source")
-            if type(source["frames"]) is not int or source["frames"] <= 0:
-                raise MeasurementStorageError("source")
-            spacing = source["spacing"]
-            if spacing is not None and (
-                not isinstance(spacing, list)
-                or len(spacing) != 2
-                or any(type(v) not in (int, float) or v <= 0 for v in spacing)
-            ):
-                raise MeasurementStorageError("source")
-        record["data"] = _decode(record["data"], StudyMeasurementData)
-        if version < VERSION:
-            record = migrate(record)
-        validate_data(record["data"], sources)
-        if any(item.source.study_uid != record["study_uid"] for item in record["data"].imt_measurements):
-            raise MeasurementStorageError("source")
-        return record
+        version = _schema_version(record)
+        extra_keys = _check_keys(record, version)
+        _check_optional_parts(record, extra_keys)
+        _check_semantics(record, version)
+        _check_identity(record)
+        sources = _check_sources(record)
+        return _check_data(record, sources, version)
     except MeasurementStorageError:
         raise
     except (ValueError, TypeError, KeyError, RecursionError, OverflowError, AttributeError) as exc:
