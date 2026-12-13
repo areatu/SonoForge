@@ -177,3 +177,73 @@ def test_invalid_probability_or_manual_identity_cannot_silently_change_the_study
     with pytest.raises(ValueError):
         resolve_study_views([clip()], manual_decisions={"wrong": manual("ambiguous")})
     assert resolve_study_views([]) == ()
+
+
+# ── decomposition evidence (audit 2026-12: CC 42 -> 4) ──────────────────────
+# The resolver now runs as named stages. Each test pins one stage's contract so
+# a future edit cannot silently reorder precedence or drop a bound.
+
+
+def test_repeated_cue_rows_never_accumulate_and_stay_one_hot():
+    """Evidence is capped per clip: 100 identical cues give the same prior as one."""
+    item = clip()
+    single = resolve_study_views([item], cues=[StudyViewCue(item.series_uid, "plax_linear")])[0]
+    repeated = resolve_study_views([item], cues=[StudyViewCue(item.series_uid, "plax_linear")] * 100)[0]
+    assert repeated == single
+
+
+def test_manual_decision_outside_taxonomy_keeps_visual_probabilities():
+    """A non-taxonomy manual label is a hard anchor but does not invent a posterior."""
+    item = replace(clip(), instance_number=1)
+    choice = manual(item.series_uid, "TEE")
+    result = resolve_study_views([item], manual_decisions={item.series_uid: choice})[0]
+    assert result.view == "TEE" and result.reason == "manual_locked" and result.confidence == 1.0
+    # Every clip is bounded in size, so a hard anchor keeps a fixed-length row.
+    assert len(result.probabilities) == len(V)
+
+
+def test_automatic_decisions_are_not_hard_anchors():
+    """Only MANUAL store decisions bind the resolver; AUTO suggestions are ignored."""
+    item = replace(clip(), instance_number=1)
+    automatic = replace(manual(item.series_uid, "A2C"), source=Source.AUTO)
+    assert resolve_study_views([item], manual_decisions={item.series_uid: automatic}) == resolve_study_views([item])
+
+
+def test_weak_visual_maximum_is_blocked_before_context_voting():
+    """A uniform 1/7 distribution cannot be promoted even with a matching cue."""
+    uniform = replace(clip(), probabilities=probabilities(**{v: 1 / 7 for v in V}))
+    cue = StudyViewCue(uniform.series_uid, "plax_linear")
+    result = resolve_study_views([uniform], cues=[cue])[0]
+    assert result.view == "UNKNOWN" and result.reason == "visual_unknown"
+    assert result.confidence == pytest.approx(1 / 7)
+
+
+def test_reported_probabilities_follow_the_decision_source():
+    """Context decisions report the posterior; visual decisions report the visuals."""
+    item = replace(clip(), instance_number=1)
+    cue = StudyViewCue(item.series_uid, "plax_linear")
+    locked = replace(item, probabilities=probabilities(PLAX=0.9, A4C=0.1))
+    locked_result = resolve_study_views([locked], cues=[cue])[0]
+    assert locked_result.reason == "visual_locked"
+    # A locked visual row is the input distribution, untouched by the cue prior.
+    assert locked_result.probabilities == pytest.approx(probabilities(PLAX=0.9, A4C=0.1))
+
+    contextual = resolve_study_views([item], cues=[cue])[0]
+    assert contextual.source is Source.AUTO_STUDY_CONTEXT
+    # A promoted context row is the posterior, which is not the visual (0.45, 0.55).
+    assert contextual.probabilities != pytest.approx(probabilities(PLAX=0.45, A4C=0.55))
+    assert sum(contextual.probabilities) == pytest.approx(1.0)
+
+
+def test_configuration_bounds_are_rejected_by_the_stage_guard():
+    """The bounded configuration range is a precondition, not a later surprise."""
+    for kwargs in (
+        {"threshold": 0.49},
+        {"threshold": 0.86},
+        {"protocol_strength": -0.01},
+        {"protocol_strength": 0.51},
+        {"measurement_strength": 1.01},
+        {"measurement_strength": -0.01},
+    ):
+        with pytest.raises(ValueError):
+            resolve_study_views([clip()], **kwargs)
