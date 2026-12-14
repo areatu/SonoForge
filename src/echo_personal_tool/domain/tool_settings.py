@@ -24,7 +24,7 @@ import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
 from echo_personal_tool.domain.measurement_catalog import (
     SECTIONS,
@@ -746,9 +746,18 @@ def import_layout(text: str) -> Layout:
 
 
 def _validate_import_document(raw: Mapping[str, object]) -> None:
+    """Validate rule families in their historical error-priority order."""
     profiles = raw.get("profiles")
     if not isinstance(profiles, list) or not profiles:
         raise LayoutImportError("profiles")
+    identifiers = _validate_import_profiles(profiles)
+    # The preceding pass validates every entry before any radial is examined.
+    _validate_import_radials(cast(list[Mapping[str, object]], profiles))
+    _validate_import_active_profile(raw, identifiers)
+    _validate_import_unknown_items(raw)
+
+
+def _validate_import_profiles(profiles: list[object]) -> list[str]:
     identifiers: list[str] = []
     custom_sections = 0
     for entry in profiles:
@@ -763,42 +772,57 @@ def _validate_import_document(raw: Mapping[str, object]) -> None:
         if profile_id in identifiers:
             raise LayoutImportError("duplicate_profile", profile_id)
         identifiers.append(profile_id)
-        contexts = entry.get("contexts")
-        if contexts is None:
-            continue
-        if not isinstance(contexts, Mapping):
-            raise LayoutImportError("contexts", profile_id)
-        for context_name, context in contexts.items():
-            if context_name not in SETTINGS_CONTEXTS:
-                raise LayoutImportError("context", str(context_name))
-            if not isinstance(context, Mapping):
-                raise LayoutImportError("context", str(context_name))
-            _validate_id_list(context.get("quick"), "quick", MAX_QUICK)
-            _validate_id_list(context.get("favorites"), "favorites", MAX_FAVORITES)
-            sections = context.get("sections")
-            if sections is None:
-                continue
-            if not isinstance(sections, list):
-                raise LayoutImportError("sections", str(context_name))
-            for block in sections:
-                if not isinstance(block, Mapping):
-                    raise LayoutImportError("sections", str(context_name))
-                key = block.get("key")
-                if not isinstance(key, str) or not key:
-                    raise LayoutImportError("sections", "key")
-                if key.startswith(CUSTOM_SECTION_PREFIX):
-                    custom_sections += 1
-                items = block.get("items", [])
-                if not isinstance(items, list):
-                    raise LayoutImportError("sections", key)
-                for item in items:
-                    if not isinstance(item, Mapping):
-                        raise LayoutImportError("sections", key)
-                    item_id = item.get("id")
-                    if not isinstance(item_id, str) or not item_id:
-                        raise LayoutImportError("sections", "id")
+        custom_sections += _validate_import_contexts(entry.get("contexts"), profile_id)
     if custom_sections > MAX_CUSTOM_SECTIONS * len(SETTINGS_CONTEXTS):
         raise LayoutImportError("sections", "too many user sections")
+    return identifiers
+
+
+def _validate_import_contexts(contexts: object, profile_id: str) -> int:
+    if contexts is None:
+        return 0
+    if not isinstance(contexts, Mapping):
+        raise LayoutImportError("contexts", profile_id)
+    custom_sections = 0
+    for context_name, context in contexts.items():
+        if context_name not in SETTINGS_CONTEXTS or not isinstance(context, Mapping):
+            raise LayoutImportError("context", str(context_name))
+        _validate_id_list(context.get("quick"), "quick", MAX_QUICK)
+        _validate_id_list(context.get("favorites"), "favorites", MAX_FAVORITES)
+        custom_sections += _validate_import_sections(context.get("sections"), str(context_name))
+    return custom_sections
+
+
+def _validate_import_sections(sections: object, context_name: str) -> int:
+    if sections is None:
+        return 0
+    if not isinstance(sections, list):
+        raise LayoutImportError("sections", context_name)
+    custom_sections = 0
+    for block in sections:
+        if not isinstance(block, Mapping):
+            raise LayoutImportError("sections", context_name)
+        key = block.get("key")
+        if not isinstance(key, str) or not key:
+            raise LayoutImportError("sections", "key")
+        if key.startswith(CUSTOM_SECTION_PREFIX):
+            custom_sections += 1
+        _validate_import_section_items(block.get("items", []), key)
+    return custom_sections
+
+
+def _validate_import_section_items(items: object, key: str) -> None:
+    if not isinstance(items, list):
+        raise LayoutImportError("sections", key)
+    for item in items:
+        if not isinstance(item, Mapping):
+            raise LayoutImportError("sections", key)
+        item_id = item.get("id")
+        if not isinstance(item_id, str) or not item_id:
+            raise LayoutImportError("sections", "id")
+
+
+def _validate_import_radials(profiles: list[Mapping[str, object]]) -> None:
     for entry in profiles:
         radial = entry.get("radial")
         if radial is None:
@@ -809,9 +833,15 @@ def _validate_import_document(raw: Mapping[str, object]) -> None:
             if context_name not in RADIAL_CONTEXTS:
                 raise LayoutImportError("context", str(context_name))
             _validate_id_list(tools, "radial", RADIAL_SECTORS)
+
+
+def _validate_import_active_profile(raw: Mapping[str, object], identifiers: list[str]) -> None:
     active = raw.get("active_profile")
     if not isinstance(active, str) or active not in identifiers:
         raise LayoutImportError("active_profile", str(active))
+
+
+def _validate_import_unknown_items(raw: Mapping[str, object]) -> None:
     unknown = raw.get("unknown_items", [])
     if not isinstance(unknown, list) or any(not isinstance(item, str) for item in unknown):
         raise LayoutImportError("unknown_items")

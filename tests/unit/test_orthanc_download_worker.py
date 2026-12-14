@@ -575,3 +575,111 @@ class TestResolveConcurrency:
 
         monkeypatch.setenv("SONOFORGE_ORTHANC_CONCURRENCY", "fast")
         assert _resolve_concurrency() == _DEFAULT_CONCURRENT_DOWNLOADS
+
+
+def test_run_deduplicates_instances_across_series_and_orders_completion(tmp_path: Path) -> None:
+    """The first series owns a duplicate SOP; metadata precedes the done signal."""
+    second_series = "1.2.3.4"
+    client = FakeDicomWebClient(FIXTURES)
+    cache = OrthancSessionCache(tmp_path)
+    session_id = cache.create_session()
+    worker = OrthancDownloadWorker(client, cache, session_id, STUDY_UID, [SERIES_UID, second_series])
+    events: list[tuple] = []
+    worker.signals.progress.connect(lambda *args: events.append(("progress", *args)))
+    worker.signals.studies_ready.connect(lambda studies: events.append(("studies", studies)))
+    worker.signals.done.connect(lambda *args: events.append(("done", *args)))
+    duplicate = InstanceInfo(INSTANCE_UID, SERIES_UID, STUDY_UID)
+    with (
+        patch.object(client, "query_instances", side_effect=[[duplicate, duplicate], [duplicate]]) as query,
+        patch.object(worker, "_download_one", return_value=b"payload") as download,
+        patch.object(worker, "_build_studies_metadata", return_value=[]) as metadata,
+    ):
+        worker.run()
+
+    assert query.call_args_list == [((STUDY_UID, SERIES_UID),), ((STUDY_UID, second_series),)]
+    download.assert_called_once_with(STUDY_UID, SERIES_UID, INSTANCE_UID)
+    metadata.assert_called_once_with()
+    assert events == [
+        ("progress", 0, 1, SERIES_UID),
+        ("progress", 1, 1, SERIES_UID),
+        ("progress", 1, 1, second_series),
+        ("studies", []),
+        ("done", session_id, STUDY_UID),
+    ]
+
+
+def test_run_empty_query_completes_without_download_or_metadata(tmp_path: Path) -> None:
+    client = FakeDicomWebClient(FIXTURES)
+    cache = OrthancSessionCache(tmp_path)
+    session_id = cache.create_session()
+    worker = OrthancDownloadWorker(client, cache, session_id, STUDY_UID, [SERIES_UID])
+    events: list[tuple] = []
+    worker.signals.studies_ready.connect(lambda studies: events.append(("studies", studies)))
+    worker.signals.done.connect(lambda *args: events.append(("done", *args)))
+    with (
+        patch.object(client, "query_instances", return_value=[]),
+        patch.object(worker, "_download_one") as download,
+        patch.object(worker, "_build_studies_metadata") as metadata,
+    ):
+        worker.run()
+    download.assert_not_called()
+    metadata.assert_not_called()
+    assert events == [("studies", []), ("done", session_id, STUDY_UID)]
+
+
+def test_run_unexpected_future_failure_is_safe_and_logged(tmp_path: Path, caplog) -> None:
+    client = FakeDicomWebClient(FIXTURES)
+    cache = OrthancSessionCache(tmp_path)
+    session_id = cache.create_session()
+    worker = OrthancDownloadWorker(client, cache, session_id, STUDY_UID, [SERIES_UID])
+    capture = _SignalCapture()
+    capture.connect(worker)
+    sentinel = "sensitive patient information"
+    with patch.object(worker, "_download_one", side_effect=RuntimeError(sentinel)):
+        worker.run()
+
+    assert len(capture.failed) == 1
+    assert "Instance download failed" in capture.failed[0][1]
+    assert sentinel not in capture.failed[0][1]
+    assert sentinel not in caplog.text
+    assert "operation=orthanc.download code=unexpected error_type=RuntimeError" in caplog.text
+    assert capture.done == []
+
+
+def test_connection_failure_emits_safe_failure_and_cleans_up(tmp_path: Path, caplog) -> None:
+    cache = OrthancSessionCache(tmp_path)
+    session_id = cache.create_session()
+    worker = OrthancDownloadWorker(
+        FakeDicomWebClient(FIXTURES), cache, session_id, STUDY_UID, [SERIES_UID], base_url="https://example.invalid"
+    )
+    capture = _SignalCapture()
+    capture.connect(worker)
+    sentinel = "private endpoint credentials"
+    with patch.object(worker, "_make_thread_client", side_effect=RuntimeError(sentinel)):
+        worker.run()
+    assert capture.failed == [(STUDY_UID, "Study download failed")]
+    assert capture.done == []
+    assert sentinel not in caplog.text
+    assert caplog.text.count("operation=orthanc.download code=unexpected error_type=RuntimeError") == 1
+    assert worker._thread_client is None
+
+
+def test_stage_error_is_typed_chained_and_logged_once(tmp_path: Path, caplog) -> None:
+    import pytest
+
+    from echo_personal_tool.application.workers.orthanc_download_worker import _DownloadStageError
+
+    cache = OrthancSessionCache(tmp_path)
+    worker = OrthancDownloadWorker(FakeDicomWebClient(FIXTURES), cache, "session", STUDY_UID, [SERIES_UID])
+    error = ValueError("private data")
+
+    def fail() -> None:
+        raise error
+
+    with pytest.raises(_DownloadStageError) as captured:
+        worker._run_stage("query", lambda: worker._run_stage("download", fail))
+    assert captured.value.stage == "download"
+    assert captured.value.original is error
+    assert captured.value.__cause__ is error
+    assert "private data" not in caplog.text
+    assert caplog.text.count("operation=orthanc.download code=unexpected error_type=ValueError") == 1
