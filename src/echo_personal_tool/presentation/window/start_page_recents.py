@@ -44,10 +44,20 @@ def refresh_start_page_recents(w: Any) -> None:
     start_page = getattr(w, "_start_page", None)
     if start_page is None:
         return
-    from datetime import datetime
+    summaries, seen = _recent_run_summaries(w)
+    listing, seen_keys = _request_saved_listing(w, seen)
+    summaries = _merge_measurement_counts(w, summaries, listing)
+    if w._user_preferences.measurement_persistence_enabled:
+        summaries.extend(stored_record_summaries(listing, seen_keys))
+    start_page.set_recent_studies(summaries[:8])
 
-    from echo_personal_tool.application.localization import tr_plural
 
+def _recent_run_summaries(w: Any) -> tuple[list[RecentStudySummary], set[str]]:
+    """Rows for this run's studies, newest first, one per study UID.
+
+    Also returns those study UIDs, so the stored records that already have a row
+    here are not appended a second time.
+    """
     run_records = sorted(
         [
             (record, "folder", w._folder_study_roots.get(record.study_uid, ""))
@@ -63,74 +73,97 @@ def refresh_start_page_recents(w: Any) -> None:
         if record.study_uid in seen:
             continue
         seen.add(record.study_uid)
-        date = record.study_datetime.strftime("%Y-%m-%d") if isinstance(record.study_datetime, datetime) else ""
-        title = " · ".join(part for part in (date, str(record.description or "")) if part)
-        origin_label = tr(
-            "start_page.recent_studies_local" if origin == "folder" else "start_page.recent_studies_server"
-        )
-        clip_count = int(record.clip_count or 0)
-        details = f"{tr_plural('start_page.recent_studies_clips', clip_count)} · {origin_label}"
-        summaries.append(
-            RecentStudySummary(
-                key=str(record.study_uid or title),
-                title=title or origin_label,
-                details=details,
-                origin=origin,
-                folder=folder,
-                study_uid=str(record.study_uid or ""),
-                available=bool(folder) if origin == "folder" else True,
-                study_date=date,
-                clip_count=clip_count,
-                patient_surname=(
-                    (w._folder_study_history if origin == "folder" else w._download_history).patient_surname(
-                        record.study_uid
-                    )
-                    if w._user_preferences.start_page_show_patient_data
-                    else ""
-                ),
-            )
-        )
+        summaries.append(_recent_run_summary(w, record, origin, folder))
+    return summaries, seen
+
+
+def _persistence_keys(study_uids: set[str]) -> set[str]:
+    """Opaque keys for the run's studies, from the same helper the repository uses.
+
+    Only called when the stored records are actually going to be read: hashing a
+    study UID is the repository's contract, and a history that carries something
+    else must not be able to fail a refresh that never touches the disk.
+    """
+    from echo_personal_tool.application.saved_records import optional_study_key_for_uid
+
+    return {key for uid in study_uids if (key := optional_study_key_for_uid(uid)) is not None}
+
+
+def _recent_run_summary(w: Any, record: Any, origin: str, folder: str) -> RecentStudySummary:
+    """One row: a date-title, the localized origin with the clip count, and the folder."""
+    from datetime import datetime
+
+    from echo_personal_tool.application.localization import tr_plural
+
+    date = record.study_datetime.strftime("%Y-%m-%d") if isinstance(record.study_datetime, datetime) else ""
+    title = " · ".join(part for part in (date, str(record.description or "")) if part)
+    origin_label = tr("start_page.recent_studies_local" if origin == "folder" else "start_page.recent_studies_server")
+    clip_count = int(record.clip_count or 0)
+    details = f"{tr_plural('start_page.recent_studies_clips', clip_count)} · {origin_label}"
+    history = w._folder_study_history if origin == "folder" else w._download_history
+    return RecentStudySummary(
+        key=str(record.study_uid or title),
+        title=title or origin_label,
+        details=details,
+        origin=origin,
+        folder=folder,
+        study_uid=str(record.study_uid or ""),
+        available=bool(folder) if origin == "folder" else True,
+        study_date=date,
+        clip_count=clip_count,
+        patient_surname=(
+            history.patient_surname(record.study_uid) if w._user_preferences.start_page_show_patient_data else ""
+        ),
+    )
+
+
+def _request_saved_listing(w: Any, study_uids: set[str]) -> tuple[Any, set[str]]:
+    """Ask the persistence worker for stored records, but only when that is enabled.
+
+    The opaque keys are built at the same moment and under the same condition,
+    so a refresh with persistence off never hashes a study UID at all.
+    """
+    if not w._user_preferences.measurement_persistence_enabled:
+        return None, set()
+    return w._request_saved_records(), _persistence_keys(study_uids)
+
+
+def _merge_measurement_counts(w: Any, summaries: list[RecentStudySummary], listing: Any) -> list[RecentStudySummary]:
+    """Attach the measurement count each row can honestly claim.
+
+    Three sources are combined per study: stored rows (matched through the opaque
+    key the repository writes, so no patient or study UID is exposed to the start
+    page), the live in-memory store, and any draft being edited right now. The row
+    reports the largest, so a draft never disappears behind a stale stored count.
+    """
     live_counts, peek_store = _live_counts_by_study_uid(w)
     counts_by_key: dict[str, int] = {}
-    listing = None
-    if w._user_preferences.measurement_persistence_enabled:
-        # Stored rows are matched to this run's studies through the same
-        # opaque key the repository writes, so no patient or study UID has
-        # to be exposed to the start page.
-        from echo_personal_tool.application.saved_records import optional_study_key_for_uid
+    if w._user_preferences.measurement_persistence_enabled and listing is not None:
+        counts_by_key = {
+            record.key: int(record.measurement_count or 0)
+            for record in getattr(listing, "records", ())
+            if record.readable
+        }
+    if not (counts_by_key or live_counts or callable(peek_store)):
+        return summaries
 
-        seen_keys = {key for study_uid in seen if (key := optional_study_key_for_uid(study_uid)) is not None}
-        # a stored record matched to a row of this run turns the row
-        # into a draft («N изм. · черновик») — the count rides on the
-        # reopenable row instead of vanishing with the skipped stored row.
-        listing = w._request_saved_records()
-        if listing is not None:
-            counts_by_key = {
-                record.key: int(record.measurement_count or 0)
-                for record in getattr(listing, "records", ())
-                if record.readable
-            }
-    if counts_by_key or live_counts or callable(peek_store):
-        from dataclasses import replace as _replace_summary
+    from dataclasses import replace as _replace_summary
 
-        from echo_personal_tool.application.saved_records import (
-            count_study_measurements,
-            optional_study_key_for_uid,
-        )
+    from echo_personal_tool.application.saved_records import (
+        count_study_measurements,
+        optional_study_key_for_uid,
+    )
 
-        merged: list[RecentStudySummary] = []
-        for summary in summaries:
-            uid = summary.study_uid
-            key = optional_study_key_for_uid(uid) if uid and counts_by_key else None
-            stored_count = counts_by_key.get(key, 0) if key is not None else 0
-            live_count = live_counts.get(uid, 0) if uid else 0
-            if uid and callable(peek_store):
-                active_data = peek_store(uid)
-                if active_data is not None:
-                    live_count = max(live_count, count_study_measurements(active_data))
-            count = max(stored_count, live_count)
-            merged.append(_replace_summary(summary, measurement_count=count) if count > 0 else summary)
-        summaries = merged
-    if w._user_preferences.measurement_persistence_enabled:
-        summaries.extend(stored_record_summaries(listing, seen_keys))
-    start_page.set_recent_studies(summaries[:8])
+    merged: list[RecentStudySummary] = []
+    for summary in summaries:
+        uid = summary.study_uid
+        key = optional_study_key_for_uid(uid) if uid and counts_by_key else None
+        stored_count = counts_by_key.get(key, 0) if key is not None else 0
+        live_count = live_counts.get(uid, 0) if uid else 0
+        if uid and callable(peek_store):
+            active_data = peek_store(uid)
+            if active_data is not None:
+                live_count = max(live_count, count_study_measurements(active_data))
+        count = max(stored_count, live_count)
+        merged.append(_replace_summary(summary, measurement_count=count) if count > 0 else summary)
+    return merged

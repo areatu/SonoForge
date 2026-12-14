@@ -64,6 +64,7 @@
     "tests/unit/test_rv_auto_bench.py",
     "tests/unit/test_training_archive.py",
     "tests/unit/test_ml_workbench.py",
-    "tests/unit/test_imt.py"
+    "tests/unit/test_imt.py",
+    "tests/unit/test_start_page_recents_contract.py"
   ]
 }

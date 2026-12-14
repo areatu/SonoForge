@@ -8,7 +8,11 @@ from pathlib import Path
 import pydicom
 from pydicom.dataset import Dataset
 
-from echo_personal_tool.infrastructure.dicom_doppler_calibration import try_parse_from_dataset
+from echo_personal_tool.domain.models.doppler_roi import DopplerKind
+from echo_personal_tool.infrastructure.dicom_doppler_calibration import (
+    _generic_region_candidate,
+    try_parse_from_dataset,
+)
 
 
 def _doppler_region(
@@ -234,3 +238,190 @@ def test_parse_user_download_dicom_when_available() -> None:
     state = try_parse_from_dataset(pydicom.dcmread(doppler_files[0], force=True))
     assert state is not None
     assert state.has_time_scale_from_dicom() or state.has_velocity_scale_from_dicom()
+
+
+# ── vendor profile priority and frame-based fallback validation ──────────────
+
+import numpy as np  # noqa: E402
+
+
+def _ge_vivid_dataset() -> Dataset:
+    """A GE Vivid E95 dataset the vendor profile can answer (real tag layout)."""
+    ds = Dataset()
+    ds.Manufacturer = "GE Vingmed Ultrasound"
+    ds.ManufacturerModelName = "Vivid E95"
+    ds.Rows = 708
+    ds.Columns = 1180
+    region = Dataset()
+    region.RegionSpatialFormat = 3
+    region.RegionDataType = 3
+    region.RegionLocationMinX0 = 20
+    region.RegionLocationMinY0 = 212
+    region.RegionLocationMaxX1 = 580
+    region.RegionLocationMaxY1 = 671
+    region.ReferencePixelY0 = 90
+    region.ReferencePixelPhysicalValueY = 0.0
+    region.PhysicalDeltaX = 0.005
+    region.PhysicalUnitsXDirection = 4
+    region.PhysicalDeltaY = 0.376316
+    region.PhysicalUnitsYDirection = 7
+    ds.SequenceOfUltrasoundRegions = [region]
+    return ds
+
+
+def test_vendor_profile_wins_over_the_generic_region_path() -> None:
+    state = try_parse_from_dataset(_ge_vivid_dataset())
+
+    assert state is not None
+    # GE's inverted convention is the profile's job, not the generic parser's.
+    assert state.velocity_sign == -1
+    assert state.baseline_y_px == 302.0
+
+
+def test_a_failing_vendor_profile_falls_back_to_the_generic_path(monkeypatch) -> None:
+    """A profile that raises must not cost us the generic DICOM result."""
+    from echo_personal_tool.infrastructure import dicom_doppler_calibration as codec
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("profile blew up")
+
+    monkeypatch.setattr(codec, "try_parse_with_vendor_profile", explode)
+    state = try_parse_from_dataset(_ge_vivid_dataset())
+
+    assert state is not None
+    assert state.roi.width > 0
+
+
+def _fallback_dataset(*, ref_pixel_y0: float = 180.0) -> Dataset:
+    """Samsung-like SF=1 region with B-mode-ish bounds and no physical deltas."""
+    region = Dataset()
+    region.RegionSpatialFormat = 1
+    region.RegionDataType = 2
+    region.RegionLocationMinX0 = 0
+    region.RegionLocationMinY0 = 50
+    region.RegionLocationMaxX1 = 200
+    region.RegionLocationMaxY1 = 450
+    region.PhysicalUnitsXDirection = 3
+    region.PhysicalUnitsYDirection = 6
+    region.ReferencePixelY0 = ref_pixel_y0
+    ds = Dataset()
+    ds.Rows = 500
+    ds.Columns = 220
+    ds.SequenceOfUltrasoundRegions = [region]
+    return ds
+
+
+def _spectrogram_frame() -> np.ndarray:
+    """A dark spectral band under light velocity grid lines: looks like Doppler."""
+    frame = np.full((500, 220), 30, dtype=np.uint8)
+    frame[300:320, 10:190] = 230  # horizontal grid lines in the ROI
+    frame[340:420, 10:190] = 235  # a second line, band between stays dark
+    return frame
+
+
+def _fallback_candidate(frame):
+    dataset = _fallback_dataset()
+    region = dataset.SequenceOfUltrasoundRegions[0]
+    return _generic_region_candidate(dataset, region, frame, DopplerKind.SPECTRAL)
+
+
+def test_a_frame_with_no_grid_lines_is_rejected() -> None:
+    """Dark enough to be Doppler, but with no velocity ruler: still refused.
+
+    The frame is deliberately dark in the spectral band, so the brightness check
+    would accept it - the grid check is the only thing standing in the way.
+    """
+    frame = np.full((500, 220), 240, dtype=np.uint8)  # bright tissue on top
+    frame[350:450, 10:190] = 20  # a dark, Doppler-like band below it
+
+    assert _fallback_candidate(frame) is None
+    # Without a frame at all the same region is accepted, so the rejection above
+    # really comes from the frame checks and not from the region being unusable.
+    assert _fallback_candidate(None) is not None
+
+
+def test_a_bright_fallback_roi_is_rejected_as_b_mode() -> None:
+    # Grid lines present, but the whole frame is bright tissue rather than a dark
+    # spectral band above the ruler (the check compares the band against the top).
+    frame = np.full((500, 220), 245, dtype=np.uint8)
+    frame[300:320, 10:190] = 250
+    frame[340:420, 10:190] = 250
+
+    assert _fallback_candidate(frame) is None
+
+
+def test_a_dark_spectral_band_with_grid_lines_passes_the_frame_guard() -> None:
+    """The band/ grid checks accept this frame; the region still yields no scale.
+
+    With units but no physical deltas the candidate carries neither a time nor a
+    velocity scale, so it is not returned - the guard's effect is that the region
+    is not *rejected* before the scale is even computed.
+    """
+    candidate = _fallback_candidate(_spectrogram_frame())
+
+    assert candidate is not None
+    assert candidate.roi.height > 0
+    assert not candidate.time_from_dicom_tags
+    # ... and the public entry point therefore falls through to the tick fallback.
+    assert try_parse_from_dataset(_fallback_dataset(), frame=_spectrogram_frame()) is None
+
+
+def test_a_region_with_a_scale_wins_over_an_earlier_partial_one() -> None:
+    """Two SF=3 regions: the first has bounds only, the second carries a time scale.
+
+    The loop must keep the first as a fallback but still return the second,
+    instead of settling for the first candidate it saw.
+    """
+    partial = Dataset()
+    partial.RegionSpatialFormat = 3
+    partial.RegionDataType = 3
+    partial.RegionLocationMinX0 = 0
+    partial.RegionLocationMinY0 = 50
+    partial.RegionLocationMaxX1 = 300
+    partial.RegionLocationMaxY1 = 250
+    partial.PhysicalUnitsXDirection = 3
+    partial.PhysicalUnitsYDirection = 6
+
+    # Same width as the partial one: sorting is by priority then width, so equal
+    # widths keep document order and the partial region is looked at first.
+    scaled = Dataset()
+    scaled.RegionSpatialFormat = 3
+    scaled.RegionDataType = 3
+    scaled.RegionLocationMinX0 = 0
+    scaled.RegionLocationMinY0 = 300
+    scaled.RegionLocationMaxX1 = 300
+    scaled.RegionLocationMaxY1 = 500
+    scaled.PhysicalDeltaX = 0.024
+    scaled.PhysicalUnitsXDirection = 3
+    scaled.PhysicalDeltaY = 0.5
+    scaled.PhysicalUnitsYDirection = 6
+
+    ds = Dataset()
+    ds.Rows = 600
+    ds.Columns = 620
+    ds.SequenceOfUltrasoundRegions = [partial, scaled]
+
+    state = try_parse_from_dataset(ds)
+
+    assert state is not None
+    assert state.has_time_scale_from_dicom(), "the scaled region is the answer"
+    assert state.roi.y0 == 300.0, "not the partial region seen first"
+
+
+def test_a_failing_samsung_tick_fallback_yields_no_calibration(monkeypatch) -> None:
+    """The tick fallback is the last resort; if it raises, the answer is None."""
+    from echo_personal_tool.infrastructure import dicom_doppler_calibration as codec
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("tick detector blew up")
+
+    monkeypatch.setattr(codec, "try_parse_samsung_tick_calibration", explode)
+    # No region produces a candidate: bounds are missing, so the loop is empty.
+    region = Dataset()
+    region.RegionSpatialFormat = 1
+    region.RegionDataType = 2
+    ds = Dataset()
+    ds.Rows = 500
+    ds.SequenceOfUltrasoundRegions = [region]
+
+    assert try_parse_from_dataset(ds, frame=np.zeros((500, 220), dtype=np.uint8)) is None

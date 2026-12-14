@@ -530,3 +530,217 @@ def test_samsung_tick_uses_panel_top_from_tags_and_baseline_inside():
     assert roi.y0 <= state.baseline_y_px <= (roi.y0 + roi.height)
     assert state.time_span_ms > 0
     assert state.has_time_scale_from_dicom()
+
+
+# ---------------------------------------------------------------------------
+# The refined-ROI constraints, one branch at a time. These are pure geometry, so
+# they are asserted directly instead of being fished out of a synthetic frame.
+# ---------------------------------------------------------------------------
+
+
+def test_roi_height_is_expanded_upward_when_too_short():
+    """A panel shorter than 30% grows upward; the bottom stays on the ruler."""
+    from echo_personal_tool.imaging.samsung_tick_detector import _constrain_roi
+
+    _, _, top_y = _constrain_roi(0.0, 900.0, 80.0, 100.0, 1000.0, 100.0)
+
+    assert top_y == 70.0, "100 - 30% of 100"
+
+
+def test_roi_height_is_capped_from_the_top_when_too_tall():
+    """A panel taller than 70% is trimmed from the top, not from the ruler.
+
+    The bottom is pushed past the frame here so the cap is observable: with a
+    ruler inside the frame the lower-half clamp always wins over the 70% cap.
+    """
+    from echo_personal_tool.imaging.samsung_tick_detector import _constrain_roi
+
+    _, _, top_y = _constrain_roi(0.0, 900.0, 0.0, 130.0, 1000.0, 100.0)
+
+    assert top_y == 60.0, "130 - 70% of 100, above the 50 lower-half clamp"
+
+
+def test_roi_stays_in_the_lower_half_of_the_frame():
+    """Even a short panel is pushed into the lower half of the frame."""
+    from echo_personal_tool.imaging.samsung_tick_detector import _constrain_roi
+
+    _, _, top_y = _constrain_roi(0.0, 900.0, 10.0, 40.0, 1000.0, 100.0)
+
+    assert top_y == 50.0
+
+
+def test_roi_width_is_padded_symmetrically_to_ninety_percent():
+    from echo_personal_tool.imaging.samsung_tick_detector import _constrain_roi
+
+    left_x, right_x, _ = _constrain_roi(400.0, 500.0, 50.0, 100.0, 1000.0, 100.0)
+
+    # 100 px of panel needs 900 px total: 400 px are added on each side, and
+    # the left edge then clamps at the frame border.
+    assert (left_x, right_x) == (0.0, 900.0)
+
+
+def test_roi_width_padding_keeps_the_panel_centred_when_it_fits():
+    from echo_personal_tool.imaging.samsung_tick_detector import _constrain_roi
+
+    left_x, right_x, _ = _constrain_roi(50.0, 850.0, 50.0, 100.0, 1000.0, 100.0)
+
+    assert (left_x, right_x) == (0.0, 900.0), "800 px -> 0..800, padded to 0..900"
+    assert right_x - left_x == 900.0
+
+
+def test_refined_roi_is_dropped_when_the_band_is_bright():
+    """A bright panel above the ruler is B-mode tissue, whatever the scales say."""
+    frame = np.full((300, 800, 3), 200, dtype=np.uint8)  # bright everywhere
+    stats = detect_samsung_doppler_scales(frame)
+
+    assert stats.refined_roi is None
+
+
+def test_a_bottom_scale_with_high_confidence_skips_the_darkness_check():
+    """Samsung dual-spectrum: B-mode above the ruler is fine when the marks prove it."""
+    from echo_personal_tool.imaging.samsung_tick_detector import (
+        TickDetectionResult,
+        _roi_band_is_dark,
+    )
+
+    bright = np.full((300, 800, 3), 230, dtype=np.uint8)
+    confirmed = TickDetectionResult(tick_positions=[1, 2, 3, 4, 5], spacing_px=10.0, confidence=0.9, band_y=270.0)
+    unsure = TickDetectionResult(tick_positions=[1, 2, 3, 4, 5], spacing_px=10.0, confidence=0.35, band_y=270.0)
+
+    assert _roi_band_is_dark(bright, "rgb", 270.0, True, confirmed) is True
+    assert _roi_band_is_dark(bright, "rgb", 270.0, True, unsure) is False
+
+
+def test_the_time_band_range_keeps_a_15_percent_margin():
+    from echo_personal_tool.imaging.samsung_tick_detector import TickDetectionResult, _time_band_x_range
+
+    scale = TickDetectionResult(tick_positions=[100.0, 500.0], spacing_px=400.0, confidence=0.9, band_y=800.0)
+    low, high = _time_band_x_range(scale)
+
+    assert (low, high) == (40.0, 560.0), "400 px span -> 60 px margin each side"
+
+
+def test_a_ruler_with_only_four_ticks_is_not_enough():
+    """Five ticks is the floor; four marks do not make a Doppler time scale."""
+    from echo_personal_tool.imaging.samsung_tick_detector import TickDetectionResult, _has_time_scale
+
+    four = TickDetectionResult(tick_positions=[1, 2, 3, 4], spacing_px=10.0, confidence=0.9, band_y=800.0)
+    five = TickDetectionResult(tick_positions=[1, 2, 3, 4, 5], spacing_px=10.0, confidence=0.9, band_y=800.0)
+
+    assert _has_time_scale(four) is False
+    assert _has_time_scale(five) is True
+
+
+def test_a_usable_left_scale_counts_only_with_four_tick_rows():
+    from echo_personal_tool.imaging.samsung_tick_detector import VelocityScaleResult, _scale_is_usable
+
+    def scale(rows: list[float]) -> VelocityScaleResult:
+        return VelocityScaleResult(
+            tick_rows=rows,
+            top_y=100.0,
+            bottom_y=400.0,
+            axis_top_y=90.0,
+            axis_bottom_y=410.0,
+            x_center=30.0,
+            confidence=0.9,
+        )
+
+    three_rows = scale([1, 2, 3])
+    four_rows = scale([1, 2, 3, 4])
+
+    assert _scale_is_usable(three_rows) is False
+    assert _scale_is_usable(four_rows) is True
+    assert _scale_is_usable(None) is False
+
+
+def test_the_ruler_row_is_clamped_to_the_frame_height():
+    """A ruler reported past the last pixel must not produce an out-of-frame ROI."""
+    from echo_personal_tool.imaging.samsung_tick_detector import (
+        TickDetectionResult,
+        VelocityScaleResult,
+        _refined_roi_from_scales,
+    )
+
+    frame = np.full((200, 400, 3), 30, dtype=np.uint8)  # dark: passes the band check
+    ruler = TickDetectionResult(
+        tick_positions=[40.0, 60.0, 80.0, 100.0, 120.0], spacing_px=20.0, confidence=0.9, band_y=260.0
+    )
+    scale = VelocityScaleResult(
+        tick_rows=[1.0, 2.0, 3.0, 4.0],
+        top_y=100.0,
+        bottom_y=190.0,
+        axis_top_y=90.0,
+        axis_bottom_y=195.0,
+        x_center=20.0,
+        confidence=0.9,
+    )
+
+    roi = _refined_roi_from_scales(frame, ruler, scale, None, None, "rgb")
+
+    assert roi is not None
+    assert roi[3] == 200.0, "the ruler at 260 is clamped to the frame height"
+
+
+def test_an_explicit_left_scale_puts_the_panel_boundary_just_inside_it():
+    from echo_personal_tool.imaging.samsung_tick_detector import (
+        TickDetectionResult,
+        VelocityScaleResult,
+        _left_boundary,
+    )
+
+    ruler = TickDetectionResult(tick_positions=[100.0, 500.0], spacing_px=400.0, confidence=0.9, band_y=800.0)
+    scale = VelocityScaleResult(
+        tick_rows=[1.0, 2.0, 3.0, 4.0],
+        top_y=100.0,
+        bottom_y=400.0,
+        axis_top_y=90.0,
+        axis_bottom_y=410.0,
+        x_center=30.0,
+        confidence=0.9,
+    )
+
+    assert _left_boundary(ruler, scale, True) == 35.0, "x_center + 5, inside the scale"
+    assert _left_boundary(ruler, scale, False) == 90.0, "falls back to the ruler: min tick - 10"
+
+
+def test_an_explicit_right_scale_puts_the_boundary_just_inside_it():
+    from echo_personal_tool.imaging.samsung_tick_detector import (
+        TickDetectionResult,
+        VelocityScaleResult,
+        _right_boundary,
+    )
+
+    ruler = TickDetectionResult(tick_positions=[100.0, 500.0], spacing_px=400.0, confidence=0.9, band_y=800.0)
+    scale = VelocityScaleResult(
+        tick_rows=[1.0, 2.0, 3.0, 4.0],
+        top_y=100.0,
+        bottom_y=400.0,
+        axis_top_y=90.0,
+        axis_bottom_y=410.0,
+        x_center=370.0,
+        confidence=0.9,
+    )
+
+    assert _right_boundary(ruler, scale, True, 400.0) == 365.0, "x_center - 5, inside the scale"
+    assert _right_boundary(ruler, scale, False, 400.0) == 510.0, "falls back to the ruler: max tick + 10"
+
+
+def test_the_top_boundary_uses_the_tallest_axis_line():
+    from echo_personal_tool.imaging.samsung_tick_detector import VelocityScaleResult, _top_boundary
+
+    def scale(axis_top: float) -> VelocityScaleResult:
+        return VelocityScaleResult(
+            tick_rows=[1.0, 2.0, 3.0, 4.0],
+            top_y=100.0,
+            bottom_y=400.0,
+            axis_top_y=axis_top,
+            axis_bottom_y=410.0,
+            x_center=30.0,
+            confidence=0.9,
+        )
+
+    left, right = scale(120.0), scale(80.0)
+
+    assert _top_boundary(left, True, right, True, 800.0) == 80.0, "the higher axis line wins"
+    assert _top_boundary(left, True, right, False, 800.0) == 120.0
+    assert _top_boundary(None, False, None, False, 800.0) == 240.0, "unreachable fallback: 30% of the ruler"

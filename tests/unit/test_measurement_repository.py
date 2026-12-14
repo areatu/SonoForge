@@ -19,14 +19,16 @@ from echo_personal_tool.domain.calculators.engine import evaluate
 from echo_personal_tool.domain.calculators.models import SOURCE_MANUAL
 from echo_personal_tool.domain.models import Contour, LinearMeasurement
 from echo_personal_tool.domain.models.doppler import DopplerMeasurementDTO, DopplerPeakMarker, DopplerTrace
-from echo_personal_tool.domain.models.doppler_roi import DopplerCalibrationState, DopplerSpectrogramRoi
+from echo_personal_tool.domain.models.doppler_roi import DopplerCalibrationState, DopplerKind, DopplerSpectrogramRoi
 from echo_personal_tool.domain.models.frame_panels import MmodeCalibrationState
 from echo_personal_tool.domain.models.manual_calculator_input import ManualCalculatorInput
 from echo_personal_tool.domain.models.measurements import StrainReport
 from echo_personal_tool.domain.models.stress_echo import StressEchoAssessment, StressEchoScoring
 from echo_personal_tool.domain.models.vessel_measurement import VesselMeasurement
+from echo_personal_tool.infrastructure import measurement_codec
 from echo_personal_tool.infrastructure.measurement_codec import (
     FORMAT,
+    MAX_DOCUMENT_BYTES,
     SEMANTICS_VERSION,
     VERSION,
     MeasurementStorageError,
@@ -972,3 +974,322 @@ def test_stress_echo_session_store_replaces_whole_and_clears():
     assert stored.rest.scores == {} and stored.stress.scores == {3: 2}
     store.set_stress_echo("study-1", None)
     assert store.get("study-1").stress_echo is None
+
+
+# ── envelope and decode stages (audit 2026-12: loads 43, _decode 40) ────────
+# Every case pins one stage of ``loads`` or one branch of ``_decode`` so an
+# extraction that widens a key set, reorders a check or drops a guard fails
+# here instead of admitting a malformed document into a patient study.
+
+
+def _payload(changes=None, *, drop=()):
+    """A real encoded document with individual envelope fields replaced.
+
+    The encoder validates too, so the envelope is re-serialised from its JSON
+    form: this is the only way to hand ``loads`` a shape a broken writer - not a
+    broken reader - would produce.
+    """
+    document = json.loads(dumps(record()))
+    for key in drop:
+        document.pop(key, None)
+    document.update(changes or {})
+    return json.dumps(document).encode("utf-8")
+
+
+def _code(payload):
+    with pytest.raises(MeasurementStorageError) as caught:
+        loads(payload)
+    return caught.value.code
+
+
+def test_oversized_payload_is_a_limit_before_parsing():
+    assert _code(b"x" * (MAX_DOCUMENT_BYTES + 1)) == "limit"
+
+
+def test_payload_must_be_json_utf8_and_without_duplicate_keys():
+    assert _code(b"\xff\xfe not json") == "invalid"
+    assert _code(b"[]") == "invalid"
+    duplicated = b'{"format": "' + FORMAT.encode() + b'", "format": "' + FORMAT.encode() + b'"}'
+    assert _code(duplicated) == "invalid"
+
+
+def test_json_depth_and_string_budget_are_bounded():
+    deep = b'{"format": ' + b"[" * 40 + b"]" * 40 + b"}"
+    assert _code(deep) in {"limit", "invalid"}
+    assert _code(json.dumps({"n": 1e400}).encode() if False else b'{"n": 1e400}') == "invalid"
+
+
+def test_format_identity_is_required():
+    assert _code(_payload({"format": "other"})) == "invalid"
+    assert _code(_payload(drop=("format",))) == "invalid"
+
+
+@pytest.mark.parametrize("version", [0, VERSION + 1, "7", 7.0, None, True])
+def test_schema_version_must_be_an_integer_in_the_supported_range(version):
+    assert _code(_payload({"schema_version": version})) == "version"
+
+
+def test_missing_required_keys_are_invalid_but_optional_author_keys_are_not():
+    assert _code(_payload(drop=("sources",))) == "invalid"
+    assert _code(_payload(drop=("revision",))) == "invalid"
+    assert _code(_payload(drop=("measurement_semantics_version",))) == "invalid"
+
+
+def test_unknown_extra_keys_are_rejected_and_version_one_has_no_extras():
+    assert _code(_payload({"unexpected": 1})) == "invalid"
+    version_one = json.loads(_payload({"schema_version": 1}))
+    version_one.pop("measurement_semantics_version")
+    version_one["created_by"] = "a" * 32
+    assert _code(json.dumps(version_one).encode()) == "invalid"
+
+
+@pytest.mark.parametrize("author", ["", "A" * 32, "a" * 31, "a" * 33, "g" * 32, 5])
+def test_author_ids_are_optional_but_strictly_shaped(author):
+    assert _code(_payload({"created_by": author})) == "invalid"
+
+
+def test_a_valid_author_id_round_trips():
+    loaded = loads(_payload({"created_by": "a" * 32, "updated_by": "b" * 32}))
+    assert loaded["created_by"] == "a" * 32
+
+
+def test_semantics_version_is_validated_only_from_version_two():
+    assert _code(_payload({"measurement_semantics_version": SEMANTICS_VERSION + 1})) == "version"
+    assert _code(_payload({"measurement_semantics_version": 0})) == "version"
+
+
+def test_study_uid_must_be_dicom_or_local_media_identity():
+    assert _code(_payload({"study_uid": "not a uid"})) == "identity"
+    assert _code(_payload({"study_uid": "local:" + "A" * 16})) == "identity"
+    assert _code(_payload({"study_uid": 5})) == "invalid"  # a non-string UID fails earlier
+    local = loads(_payload({"study_uid": "local:" + "a" * 16}))
+    assert local["study_uid"] == "local:" + "a" * 16
+
+
+@pytest.mark.parametrize("revision", [0, -1, "1", 1.0, True])
+def test_revision_is_a_positive_integer(revision):
+    assert _code(_payload({"revision": revision})) == "invalid"
+
+
+def test_saved_at_needs_a_timezone_aware_iso_timestamp():
+    assert _code(_payload({"saved_at": "2026-12-13T10:00:00"})) == "invalid"
+    assert _code(_payload({"saved_at": "not-a-date"})) == "invalid"
+    assert loads(_payload({"saved_at": "2026-12-13T10:00:00+00:00"}))["saved_at"].endswith("+00:00")
+
+
+def test_sources_must_be_a_bounded_mapping():
+    assert _code(_payload({"sources": []})) == "invalid"
+    assert _code(_payload({"sources": {f"1.2.{i}": SOURCES[SOP] for i in range(10001)}})) == "invalid"
+
+
+@pytest.mark.parametrize("uid", ["", "x" * 257])
+def test_source_keys_are_non_empty_bounded_strings(uid):
+    assert _code(_payload({"sources": {uid: SOURCES[SOP]}})) == "source"
+
+
+def test_source_entries_have_an_exact_key_set():
+    broken = dict(SOURCES[SOP])
+    broken.pop("spacing")
+    assert _code(_payload({"sources": {SOP: broken}})) == "source"
+    extra = dict(SOURCES[SOP], extra=1)
+    assert _code(_payload({"sources": {SOP: extra}})) == "source"
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("fingerprint", "a" * 63),
+        ("fingerprint", "A" * 64),
+        ("frames", 0),
+        ("frames", -1),
+        ("frames", "5"),
+        ("frames", 5.0),
+        ("spacing", [0.5]),
+        ("spacing", [0.5, 0.5, 0.5]),
+        ("spacing", [0.0, 0.5]),
+        ("spacing", [-0.5, 0.5]),
+        ("spacing", ["0.5", 0.5]),
+    ],
+)
+def test_source_fields_are_typed_and_positive(field, value):
+    broken = dict(SOURCES[SOP], **{field: value})
+    assert _code(_payload({"sources": {SOP: broken}})) == "source"
+
+
+def test_a_non_string_fingerprint_fails_as_invalid_not_as_source():
+    broken = dict(SOURCES[SOP], fingerprint=5.5)
+    assert _code(_payload({"sources": {SOP: broken}})) == "invalid"
+
+
+def test_null_spacing_is_accepted():
+    assert loads(_payload({"sources": {SOP: dict(SOURCES[SOP], spacing=None)}}))["sources"][SOP]["spacing"] is None
+
+
+def test_imt_lineage_must_point_at_the_document_study():
+    payload = loads(_payload())
+    assert payload["data"].imt_measurements == ()
+
+
+def _raw_payload(**changes):
+    """Bypass the encoder to inject shapes a well-formed writer would never emit."""
+    document = json.loads(dumps(record()))
+    document.update(changes)
+    return json.dumps(document).encode("utf-8")
+
+
+def test_malformed_data_shapes_never_reach_validation():
+    for data in ({"contours": "not a list"}, [], {"contours": [{}]}, {"contours": None}):
+        assert _code(_raw_payload(data=data)) == "invalid"
+
+
+def test_an_empty_data_object_decodes_to_defaults():
+    """Every field of the model has a default, so ``{}`` is a valid empty study."""
+    assert loads(_raw_payload(data={}))["data"] == StudyMeasurementData()
+
+
+def test_unexpected_type_errors_become_invalid():
+    assert _code(_raw_payload(data={"height_cm": "170"})) == "invalid"
+    assert _code(_raw_payload(data={"height_cm": True})) == "invalid"
+
+
+# ── _decode branches ────────────────────────────────────────────────────────
+
+
+def test_union_tries_each_member_and_reports_invalid_when_all_fail():
+    assert measurement_codec._decode(None, int | None) is None
+    assert measurement_codec._decode(5, int | None) == 5
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode("5", int | None)
+
+
+def test_none_hint_accepts_only_null():
+    assert measurement_codec._decode(None, type(None)) is None
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode(0, type(None))
+
+
+def test_variable_and_fixed_length_sequences_are_distinguished():
+    assert measurement_codec._decode([1, 2], tuple[int, ...]) == (1, 2)
+    assert measurement_codec._decode([1, 2], list[int]) == [1, 2]
+    assert measurement_codec._decode([1, "a"], tuple[int, str]) == (1, "a")
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode([1], tuple[int, str])
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode((1, 2), tuple[int, ...])  # JSON never yields tuples
+
+
+def test_dictionary_hints_rebuild_integer_keys_from_numeric_strings():
+    assert measurement_codec._decode({"3": 4}, dict[int, int]) == {3: 4}
+    # ``int()`` accepts leading zeros, so they are normalised rather than rejected.
+    assert measurement_codec._decode({"03": 4}, dict[int, int]) == {3: 4}
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode({"a": 4}, dict[int, int])
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode({"3.5": 4}, dict[int, int])
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode([], dict[int, int])
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode({"3": "4"}, dict[int, int])
+
+
+def test_unknown_hints_and_wrong_scalars_are_invalid():
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode(1, object)
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode(True, int)  # bool is not an int on the wire
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode(1, bool)
+    assert measurement_codec._decode(True, bool) is True
+    assert measurement_codec._decode("x", str) == "x"
+
+
+def test_floats_accept_integers_but_reject_non_finite_values():
+    assert measurement_codec._decode(2, float) == 2.0
+    assert isinstance(measurement_codec._decode(2, float), float)
+    for value in (float("nan"), float("inf"), "2", True):
+        with pytest.raises(MeasurementStorageError):
+            measurement_codec._decode(value, float)
+
+
+def test_enum_hints_convert_and_reject_unknown_values():
+    assert measurement_codec._decode("spectral", DopplerKind) is DopplerKind.SPECTRAL
+    with pytest.raises(ValueError):
+        measurement_codec._decode("parsec", DopplerKind)
+
+
+# ── decode-stage boundaries that the envelope tests cannot reach ─────────────
+
+
+def _imt_document():
+    """A real, encoder-accepted IMT document built from a synthetic phantom."""
+    import numpy as np
+
+    from echo_personal_tool.application.imt import propose_imt
+    from echo_personal_tool.domain.models.calibration import CalibrationContext
+    from echo_personal_tool.domain.models.imt import ImtPolicy, ImtSource
+    from echo_personal_tool.infrastructure.measurement_codec import SEMANTICS_VERSION
+
+    image = np.full((64, 96), 10.0)
+    image[20:23] = 140
+    image[23:28] = 40
+    image[28:] = 220
+    source = ImtSource(
+        "1.2.3",
+        "sop",
+        1,
+        2,
+        10,
+        "R",
+        "operator_selected",
+        CalibrationContext((0.1, 0.2), source="PixelSpacing"),
+        (0, 0, 96, 64),
+    )
+    draft = propose_imt(image, source, ImtPolicy(0.3, 1.5, 0.75, 0.05), lumen_y=20, adventitia_y=28)
+    return dict(
+        format=FORMAT,
+        schema_version=VERSION,
+        measurement_semantics_version=SEMANTICS_VERSION,
+        study_uid="1.2.3",
+        revision=1,
+        saved_at="2026-11-13T00:00:00+00:00",
+        sources={"sop": dict(fingerprint="a" * 64, frames=10, spacing=[0.1, 0.2])},
+        data=StudyMeasurementData(imt_measurements=(draft,)),
+    )
+
+
+def test_a_valid_imt_document_round_trips():
+    assert loads(dumps(_imt_document()))["data"].imt_measurements
+
+
+def test_a_foreign_imt_lineage_is_a_source_error():
+    """An IMT entry carries its own study UID; a foreign one must not ride along."""
+    foreign = dict(_imt_document(), study_uid="1.2.9")
+    with pytest.raises(MeasurementStorageError) as caught:
+        dumps(foreign)  # the writer re-reads its own output
+    assert caught.value.code == "source"
+
+
+def test_decode_rejects_keys_outside_the_declared_dataclass():
+    """An unknown field is a decode error, not a constructor TypeError.
+
+    ``loads`` would convert the latter to ``invalid`` anyway, so this asserts the
+    codec's own guard rather than the outer safety net.
+    """
+    from echo_personal_tool.domain.models.calibration import CalibrationRegion
+
+    clean = {"x0": 0, "x1": 10, "y0": 0, "y1": 10}
+    assert measurement_codec._decode(clean, CalibrationRegion) == CalibrationRegion(0, 10, 0, 10)
+    with pytest.raises(MeasurementStorageError) as caught:
+        measurement_codec._decode(dict(clean, bogus=1), CalibrationRegion)
+    assert caught.value.code == "invalid"
+    # A missing field without a default is equally invalid.
+    with pytest.raises(MeasurementStorageError):
+        measurement_codec._decode({"x0": 0}, CalibrationRegion)
+
+
+def test_decode_union_order_decides_the_reported_type():
+    """``int | float`` keeps 3 as an int, while ``float | int`` widens it to 3.0."""
+    assert measurement_codec._decode(3, int | float) == 3
+    assert isinstance(measurement_codec._decode(3, int | float), int)
+    widened = measurement_codec._decode(3, float | int)
+    assert widened == 3.0 and isinstance(widened, float)

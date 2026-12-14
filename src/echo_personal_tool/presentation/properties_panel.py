@@ -164,7 +164,15 @@ class PropertiesPanel(QWidget):
         self._clear_form(self._calibration_form)
         self._clear_form(self._patient_form)
 
-        # Instance
+        self._render_instance_rows(snapshot)
+        self._render_timing_rows(snapshot)
+        self._render_spatial_rows(snapshot)
+        self._render_region_rows(snapshot)
+        self._render_calibration_rows(snapshot, calibration, reason, contexts)
+        self._render_patient_rows(snapshot)
+
+    def _render_instance_rows(self, snapshot: PropertiesSnapshot) -> None:
+        """Identity and study block: only the header fields that are present."""
         self._instance_form.addRow(tr("properties.modality"), QLabel(snapshot.modality))
         if snapshot.series_description:
             self._instance_form.addRow(tr("properties.series"), QLabel(snapshot.series_description))
@@ -180,7 +188,8 @@ class PropertiesPanel(QWidget):
             self._instance_form.addRow(tr("properties.image_type"), QLabel("\\".join(snapshot.image_type)))
         self._instance_group.show()
 
-        # Timing
+    def _render_timing_rows(self, snapshot: PropertiesSnapshot) -> None:
+        """Frame time, cine rate and heart rate; the group hides when none exist."""
         if snapshot.frame_time_ms is not None:
             self._timing_form.addRow(
                 tr("properties.frame_time"),
@@ -207,7 +216,8 @@ class PropertiesPanel(QWidget):
         else:
             self._timing_group.hide()
 
-        # Spatial
+    def _render_spatial_rows(self, snapshot: PropertiesSnapshot) -> None:
+        """Physical scale and its provenance; nothing to say means a hidden group."""
         if snapshot.pixel_spacing_mm is not None:
             row, col = snapshot.pixel_spacing_mm
             self._spatial_form.addRow(
@@ -226,7 +236,7 @@ class PropertiesPanel(QWidget):
         else:
             self._spatial_group.hide()
 
-        # Regions
+    def _render_region_rows(self, snapshot: PropertiesSnapshot) -> None:
         if snapshot.regions:
             for region in snapshot.regions:
                 self._add_region_row(region)
@@ -234,15 +244,25 @@ class PropertiesPanel(QWidget):
         else:
             self._regions_group.hide()
 
-        # Calibration status: the spatial scale first, with its evidence and
-        # scope; M-mode and Doppler stay separate because they are separate
-        # physical axes (issue 555, 6.2).
+    def _render_calibration_rows(
+        self,
+        snapshot: PropertiesSnapshot,
+        calibration: CalibrationContext | None,
+        reason: str,
+        contexts: tuple,
+    ) -> None:
+        """The three physical axes stay separate, and the group is always shown.
+
+        The spatial scale first, with its evidence and scope; M-mode and Doppler
+        follow because they are separate physical axes (issue 555, 6.2).
+        """
         self._add_spatial_calibration_rows(calibration, reason, contexts)
         self._add_mmode_calibration_row(snapshot)
         self._add_doppler_calibration_row(snapshot)
         self._calibration_group.show()
 
-        # Patient
+    def _render_patient_rows(self, snapshot: PropertiesSnapshot) -> None:
+        """Height, weight and the BMI they jointly allow - zeros are not measurements."""
         if snapshot.patient_height_m is not None and snapshot.patient_height_m > 0:
             self._patient_form.addRow(
                 tr("properties.height"),

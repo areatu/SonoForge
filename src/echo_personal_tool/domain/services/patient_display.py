@@ -222,6 +222,37 @@ def format_relative_day(
     return format_dicom_date(raw_date)
 
 
+def _volume_modalities(study: object, series: Sequence[object] | None) -> str:
+    """Declared study modalities, else the deduplicated series modalities in order."""
+    modalities = (getattr(study, "modalities_in_study", "") or "").strip()
+    if modalities or not series:
+        return modalities
+    seen = [str(getattr(item, "modality", "") or "").strip() for item in series]
+    return ", ".join(dict.fromkeys(modality for modality in seen if modality))
+
+
+def _volume_series_count(study: object, stats: object | None, series: Sequence[object] | None) -> int:
+    """A loaded series list is authoritative; otherwise trust stats, then the study."""
+    if series is not None:
+        return len(series)
+    return int(getattr(stats, "series", None) or getattr(study, "series_count", None) or 0)
+
+
+def _volume_instances_count(study: object, stats: object | None, series: Sequence[object] | None) -> int:
+    """Instance count from stats, else a positive sum over the loaded series.
+
+    This mirrors the original expression exactly, including its quirk: the series
+    sum is consulted even when ``stats``/the study carry no count at all, so a
+    series list alone can still produce a badge.
+    """
+    count: int | None = getattr(stats, "instances", None) or getattr(study, "instances_count", None)
+    if count is None and series:
+        summed = sum(int(getattr(item, "instance_count", 0) or 0) for item in series)
+        if summed > 0:
+            count = summed
+    return count or 0
+
+
 def _study_volume_line(
     study: object,
     stats: object | None,
@@ -233,26 +264,17 @@ def _study_volume_line(
     gb_label: str,
     receiving_label: str,
 ) -> str:
+    """Modalities, series/instance badges, size and the "still receiving" marker."""
     parts: list[str] = []
-    modalities = (getattr(study, "modalities_in_study", "") or "").strip()
-    if not modalities and series:
-        seen_mods = [str(getattr(s, "modality", "") or "").strip() for s in series]
-        unique_mods = list(dict.fromkeys(m for m in seen_mods if m))
-        modalities = ", ".join(unique_mods)
+    modalities = _volume_modalities(study, series)
     if modalities:
         parts.append(modalities)
 
-    series_count = (
-        len(series) if series is not None else (getattr(stats, "series", None) or getattr(study, "series_count", None))
-    )
+    series_count = _volume_series_count(study, stats, series)
     if series_count:
         parts.append(series_badge_fmt.format(count=series_count))
 
-    instances_count = getattr(stats, "instances", None) or getattr(study, "instances_count", None)
-    if instances_count is None and series:
-        summed = sum(int(getattr(s, "instance_count", 0) or 0) for s in series)
-        if summed > 0:
-            instances_count = summed
+    instances_count = _volume_instances_count(study, stats, series)
     if instances_count:
         parts.append(instances_badge_fmt.format(count=instances_count))
 
@@ -262,6 +284,91 @@ def _study_volume_line(
             parts.append(f"≈ {size_text}")
         if getattr(stats, "is_stable", None) is False and receiving_label:
             parts.append(receiving_label)
+    return " · ".join(parts)
+
+
+def _study_demographics_line(
+    study: object,
+    *,
+    sex_labels: dict[str, str] | None,
+    age_year_forms: tuple[str, str, str] | None,
+    dob_fmt: str,
+    extra_demographics: tuple[str, ...],
+) -> str:
+    """Patient name, sex, age, extra demographics, birth date and local ID in one row."""
+    name = format_person_name(getattr(study, "patient_name", "") or "", fallback="—")
+    raw_sex = (getattr(study, "patient_sex", "") or "").strip().upper()[:1]
+    sex = (sex_labels or {}).get(raw_sex, format_patient_sex(raw_sex))
+    birth_raw = getattr(study, "patient_birth_date", "") or ""
+    study_date_raw = getattr(study, "study_date", "") or ""
+    age = format_patient_age(
+        birth_raw,
+        study_date_raw,
+        **({"year_forms": age_year_forms} if age_year_forms else {}),
+    )
+    parts = [name]
+    for item in (sex, age, *extra_demographics):
+        if item:
+            parts.append(item)
+    if birth_raw:
+        birth_text = format_dicom_date(birth_raw)
+        if birth_text:
+            parts.append(dob_fmt.format(date=birth_text))
+    patient_id = (getattr(study, "patient_id", "") or "").strip()
+    if patient_id:
+        parts.append(f"ID {patient_id}")
+    return " · ".join(parts)
+
+
+def _study_metadata_line(study: object, *, no_description: str) -> str:
+    """Acquisition date/time, description, accession number and institution."""
+    study_date_raw = getattr(study, "study_date", "") or ""
+    parts: list[str] = []
+    date_text = format_dicom_date(study_date_raw)
+    time_text = format_dicom_time(getattr(study, "study_time", "") or "")
+    dt_text = " ".join(item for item in (date_text, time_text) if item)
+    if dt_text:
+        parts.append(dt_text)
+    desc = (getattr(study, "study_description", "") or "").strip() or no_description
+    if desc:
+        parts.append(desc)
+    accession = (getattr(study, "accession_number", "") or "").strip()
+    if accession:
+        parts.append(f"№ {accession}")
+    institution = (getattr(study, "institution_name", "") or "").strip()
+    if institution:
+        parts.append(institution)
+    return " · ".join(parts)
+
+
+def _study_enrichment_line(
+    enrichment: object,
+    *,
+    mode_order: tuple[str, ...],
+    stress_text: str,
+    ste_text: str,
+) -> str:
+    """Modality list (caller order first), stress/STE markers and the device string."""
+    parts: list[str] = []
+    raw_modes = getattr(enrichment, "modes", None)
+    modes: set[str] = {str(mode) for mode in raw_modes} if raw_modes else set()
+    ordered = [mode for mode in mode_order if mode in modes] if mode_order else sorted(modes)
+    if ordered:
+        parts.append("/".join(ordered))
+    if stress_text:
+        parts.append(stress_text)
+    if ste_text:
+        parts.append(ste_text)
+    device = " ".join(
+        item
+        for item in (
+            (getattr(enrichment, "device_model", "") or getattr(enrichment, "device_kind", "") or "").strip(),
+            (getattr(enrichment, "software_version", "") or "").strip(),
+        )
+        if item
+    )
+    if device:
+        parts.append(device)
     return " · ".join(parts)
 
 
@@ -286,49 +393,26 @@ def format_study_details(
     ste_text: str = "",
     uid_fmt: str = "UID: {uid}",
 ) -> str:
-    """Multi-line clinical summary for the PACS loader's right details banner."""
-    name = format_person_name(getattr(study, "patient_name", "") or "", fallback="—")
-    raw_sex = (getattr(study, "patient_sex", "") or "").strip().upper()[:1]
-    sex = (sex_labels or {}).get(raw_sex, format_patient_sex(raw_sex))
-    birth_raw = getattr(study, "patient_birth_date", "") or ""
-    study_date_raw = getattr(study, "study_date", "") or ""
-    age = format_patient_age(
-        birth_raw,
-        study_date_raw,
-        **({"year_forms": age_year_forms} if age_year_forms else {}),
-    )
-    patient_parts = [name]
-    for item in (sex, age, *extra_demographics):
-        if item:
-            patient_parts.append(item)
-    if birth_raw:
-        birth_text = format_dicom_date(birth_raw)
-        if birth_text:
-            patient_parts.append(dob_fmt.format(date=birth_text))
-    patient_id = (getattr(study, "patient_id", "") or "").strip()
-    if patient_id:
-        patient_parts.append(f"ID {patient_id}")
-    lines = [" · ".join(patient_parts)]
+    """Multi-line clinical summary for the PACS loader's right details banner.
 
-    study_line: list[str] = []
-    date_text = format_dicom_date(study_date_raw)
-    time_text = format_dicom_time(getattr(study, "study_time", "") or "")
-    dt_text = " ".join(p for p in (date_text, time_text) if p)
-    if dt_text:
-        study_line.append(dt_text)
-    desc = (getattr(study, "study_description", "") or "").strip() or no_description
-    if desc:
-        study_line.append(desc)
-    accession = (getattr(study, "accession_number", "") or "").strip()
-    if accession:
-        study_line.append(f"№ {accession}")
-    institution = (getattr(study, "institution_name", "") or "").strip()
-    if institution:
-        study_line.append(institution)
-    if study_line:
-        lines.append(" · ".join(study_line))
+    Lines are assembled from independent stages and empty stages are omitted, so
+    a study with missing metadata shows fewer rows rather than blank separators.
+    """
+    lines = [
+        _study_demographics_line(
+            study,
+            sex_labels=sex_labels,
+            age_year_forms=age_year_forms,
+            dob_fmt=dob_fmt,
+            extra_demographics=extra_demographics,
+        )
+    ]
 
-    vol_line = _study_volume_line(
+    metadata = _study_metadata_line(study, no_description=no_description)
+    if metadata:
+        lines.append(metadata)
+
+    volume = _study_volume_line(
         study,
         stats,
         series,
@@ -338,32 +422,18 @@ def format_study_details(
         gb_label=gb_label,
         receiving_label=receiving_label,
     )
-    if vol_line:
-        lines.append(vol_line)
+    if volume:
+        lines.append(volume)
 
     if enrichment is not None:
-        tech_parts: list[str] = []
-        raw_modes = getattr(enrichment, "modes", None)
-        modes: set[str] = {str(m) for m in raw_modes} if raw_modes else set()
-        ordered = [m for m in mode_order if m in modes] if mode_order else sorted(modes)
-        if ordered:
-            tech_parts.append("/".join(ordered))
-        if stress_text:
-            tech_parts.append(stress_text)
-        if ste_text:
-            tech_parts.append(ste_text)
-        device = " ".join(
-            p
-            for p in (
-                (getattr(enrichment, "device_model", "") or getattr(enrichment, "device_kind", "") or "").strip(),
-                (getattr(enrichment, "software_version", "") or "").strip(),
-            )
-            if p
+        technical = _study_enrichment_line(
+            enrichment,
+            mode_order=mode_order,
+            stress_text=stress_text,
+            ste_text=ste_text,
         )
-        if device:
-            tech_parts.append(device)
-        if tech_parts:
-            lines.append(" · ".join(tech_parts))
+        if technical:
+            lines.append(technical)
 
     study_uid = (getattr(study, "study_uid", "") or "").strip()
     if study_uid and uid_fmt:
