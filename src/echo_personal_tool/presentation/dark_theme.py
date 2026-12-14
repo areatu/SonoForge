@@ -20,6 +20,7 @@ from typing import Any, cast
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QWidget
 
+from echo_personal_tool.presentation.cine_phase_strip import set_default_theme_tokens_provider as _register_strip_tokens
 from echo_personal_tool.presentation.theme.dialog_outline import install_dialog_outlines, set_outline_color
 from echo_personal_tool.presentation.theme.palettes import (
     LEGACY_PALETTES,
@@ -32,7 +33,6 @@ from echo_personal_tool.presentation.theme.qss import build_clinical_stylesheet 
 from echo_personal_tool.presentation.theme.system_theme import is_system_dark as _system_is_dark
 from echo_personal_tool.presentation.theme.system_theme import resolve_theme_id
 from echo_personal_tool.presentation.theme.tokens import tokens_to_legacy
-from echo_personal_tool.ui.cine_phase_strip import set_default_theme_tokens_provider as _register_strip_tokens
 
 # ── Legacy palettes (28 keys, computed from the tokens) ───────────
 _DARK = LEGACY_PALETTES["dark"]

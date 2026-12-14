@@ -11,6 +11,7 @@ from echo_personal_tool.domain.models.user import Permission
 from echo_personal_tool.keyboard_shortcuts import shortcut_label
 from echo_personal_tool.presentation.coordinators.user_session_coordinator import check_window_permission
 from echo_personal_tool.presentation.measurement_action import MeasurementAction
+from echo_personal_tool.presentation.strain_window import StrainWindow
 from echo_personal_tool.presentation.viewer.compare_tools import start_hint
 from echo_personal_tool.presentation.window.chamber_contour import start_chamber_contour
 from echo_personal_tool.presentation.window.contour_completed import on_contour_completed
@@ -24,7 +25,6 @@ from echo_personal_tool.presentation.window.measurement_requests import (
 from echo_personal_tool.presentation.window.reset_measurements import on_reset_measurements_requested
 from echo_personal_tool.presentation.window.speckle import on_speckle_result_ready, on_speckle_tracking_requested
 from echo_personal_tool.presentation.window.strain_curves import on_strain_curves_requested
-from echo_personal_tool.ui.strain_window import StrainWindow
 
 
 class WindowMeasurementActionsMixin:

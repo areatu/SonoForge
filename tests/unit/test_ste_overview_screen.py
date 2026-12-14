@@ -23,7 +23,7 @@ import pytest
 
 if TYPE_CHECKING:
     from echo_personal_tool.domain.models.ste_analysis import StrainAnalysis
-    from echo_personal_tool.ui.ste.overview_screen import ViewSnapshot
+    from echo_personal_tool.presentation.ste.overview_screen import ViewSnapshot
 
 pytestmark = pytest.mark.gui
 
@@ -89,7 +89,7 @@ def rng_int_frame(shape):
 
 def _make_snapshot(view: str, *, frame_size=(120, 100), n_frames: int = 30) -> ViewSnapshot:
     """Build a :class:`ViewSnapshot` with a synthetic ED frame and a contour."""
-    from echo_personal_tool.ui.ste.overview_screen import ViewSnapshot
+    from echo_personal_tool.presentation.ste.overview_screen import ViewSnapshot
 
     h, w = frame_size
     rng = np.random.default_rng(42)
@@ -120,7 +120,7 @@ def _make_snapshot(view: str, *, frame_size=(120, 100), n_frames: int = 30) -> V
 
 class TestOverviewScreen:
     def _make_widget(self):
-        from echo_personal_tool.ui.ste.overview_screen import OverviewScreen
+        from echo_personal_tool.presentation.ste.overview_screen import OverviewScreen
 
         return OverviewScreen()
 
@@ -245,7 +245,7 @@ class TestOverviewScreen:
         is missing.)
         """
         from echo_personal_tool.domain.models.ste_analysis import StrainStudy
-        from echo_personal_tool.ui.ste.overview_screen import _STATUS_MARK
+        from echo_personal_tool.presentation.ste.overview_screen import _STATUS_MARK
 
         a4c = _make_analysis("A4C", gls=-20.0, qc_status="valid")
         a2c = _make_analysis("A2C", gls=-14.0, qc_status="review")
@@ -265,7 +265,7 @@ class TestOverviewScreen:
         frame and the strain window never opened, although the status line
         and the kernel overlay had already been painted.
         """
-        from echo_personal_tool.ui.ste.overview_screen import _frame_to_qimage
+        from echo_personal_tool.presentation.ste.overview_screen import _frame_to_qimage
 
         gray = rng_int_frame((64, 48))
         img = _frame_to_qimage(gray)
@@ -320,7 +320,7 @@ class TestCardStabilityFeedback:
         """The QLabel pixmap fed its own sizeHint back into the next scale()
         call; the card inched taller on every set_analysis until it pushed
         the row off the screen."""
-        from echo_personal_tool.ui.ste.overview_screen import _ViewCard
+        from echo_personal_tool.presentation.ste.overview_screen import _ViewCard
 
         card = _ViewCard("A4C")
         self._show_card(card)
@@ -340,7 +340,7 @@ class TestCardStabilityFeedback:
         """Empty card → strip hidden (no outlined box); trace → strip shown."""
         from PySide6.QtWidgets import QApplication
 
-        from echo_personal_tool.ui.ste.overview_screen import _ViewCard
+        from echo_personal_tool.presentation.ste.overview_screen import _ViewCard
 
         card = _ViewCard("A4C")
         self._show_card(card)

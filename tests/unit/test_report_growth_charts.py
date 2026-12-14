@@ -66,7 +66,7 @@ class TestPatientHeaderGestationalAge:
 class TestGrowthChartEntries:
     def test_entries_come_from_the_document_z_rows(self) -> None:
         from echo_personal_tool.domain.services.pediatric_norms import cached_norms
-        from echo_personal_tool.ui.growth_chart_widget import _chart_entries
+        from echo_personal_tool.presentation.growth_chart_widget import _chart_entries
 
         entries = _chart_entries(_paediatric_document(research=True), cached_norms())
         assert [entry.parameter_id for entry in entries] == ["lv.lvedd"]
@@ -75,7 +75,7 @@ class TestGrowthChartEntries:
 
     def test_a_document_without_z_rows_has_no_entries(self) -> None:
         from echo_personal_tool.domain.services.pediatric_norms import cached_norms
-        from echo_personal_tool.ui.growth_chart_widget import _chart_entries
+        from echo_personal_tool.presentation.growth_chart_widget import _chart_entries
 
         snapshot = MeasurementSnapshot(
             spacing_calibrated=True,
@@ -86,14 +86,14 @@ class TestGrowthChartEntries:
 
     def test_the_dialog_refuses_to_open_without_rows(self, _qapp) -> None:
         from echo_personal_tool.domain.services.report_document import ReportDocument
-        from echo_personal_tool.ui.growth_chart_widget import show_growth_chart_dialog
+        from echo_personal_tool.presentation.growth_chart_widget import show_growth_chart_dialog
 
         assert show_growth_chart_dialog(ReportDocument()) is False
 
     def test_the_dialog_draws_the_paediatric_sheet(self, _qapp, monkeypatch) -> None:
         from PySide6.QtWidgets import QDialog
 
-        from echo_personal_tool.ui.growth_chart_widget import show_growth_chart_dialog
+        from echo_personal_tool.presentation.growth_chart_widget import show_growth_chart_dialog
 
         opened: list = []
 
@@ -105,7 +105,7 @@ class TestGrowthChartEntries:
             def exec(self) -> None:
                 pass  # no modal loop in tests
 
-        monkeypatch.setattr("echo_personal_tool.ui.growth_chart_widget.QDialog", _Dialog)
+        monkeypatch.setattr("echo_personal_tool.presentation.growth_chart_widget.QDialog", _Dialog)
         assert show_growth_chart_dialog(_paediatric_document(research=True)) is True
         assert opened
 

@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QFormLayout, QLabel, QVBoxLayout, QWidget
 
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.domain.models.speckle import StrainResult
-from echo_personal_tool.ui.strain_curves_view import _OK_COLOR, _PLOT_BACKGROUND, _TITLE_COLOR, _VALUE_COLOR
+from echo_personal_tool.presentation.strain_curves_view import _OK_COLOR, _PLOT_BACKGROUND, _TITLE_COLOR, _VALUE_COLOR
 
 _ED_ES_SOURCE_LABELS = {
     "manual": "manual",

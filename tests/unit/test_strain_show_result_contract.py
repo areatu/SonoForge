@@ -25,7 +25,7 @@ from echo_personal_tool.domain.models.speckle import StrainResult
 from echo_personal_tool.domain.models.ste_analysis import StrainAnalysis, StrainStudy
 from echo_personal_tool.domain.services.layered_strain import transmural_gradient_pp
 
-SOURCE = Path("src/echo_personal_tool/ui/strain_window.py")
+SOURCE = Path("src/echo_personal_tool/presentation/strain_window.py")
 
 COLLABORATORS = (
     "_control",

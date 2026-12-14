@@ -25,13 +25,13 @@
     "presentation/view_badge_widget.py": 1,
     "presentation/viewer/overlay_styles.py": 4,
     "presentation/viewer/user_preferences.py": 2,
-    "ui/bullseye_widget.py": 1,
-    "ui/cine_panel.py": 14,
-    "ui/control_panel.py": 5,
-    "ui/growth_chart_widget.py": 2,
-    "ui/ste/overview_screen.py": 32,
-    "ui/strain_curves_view.py": 8,
-    "ui/strain_window.py": 6,
-    "ui/summary_table.py": 4
+    "presentation/bullseye_widget.py": 1,
+    "presentation/cine_panel.py": 14,
+    "presentation/control_panel.py": 5,
+    "presentation/growth_chart_widget.py": 2,
+    "presentation/ste/overview_screen.py": 32,
+    "presentation/strain_curves_view.py": 8,
+    "presentation/strain_window.py": 6,
+    "presentation/summary_table.py": 4
   }
 }

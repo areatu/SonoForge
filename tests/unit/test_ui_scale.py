@@ -287,7 +287,7 @@ from unittest.mock import patch
 from echo_personal_tool.infrastructure.user_preferences import UserPreferences
 from echo_personal_tool.presentation.dark_theme import apply_clinical_theme
 from echo_personal_tool.presentation.tool_buttons.rail import ToolButtonRail
-from echo_personal_tool.ui.ste.overview_screen import OverviewScreen
+from echo_personal_tool.presentation.ste.overview_screen import OverviewScreen
 from echo_personal_tool.presentation.tool_panel import ToolPanel
 from echo_personal_tool.presentation.user_preferences_dialog import UserPreferencesDialog
 from echo_personal_tool.resources.bundled_fonts import ensure_bundled_fonts_loaded, ui_font

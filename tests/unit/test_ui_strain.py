@@ -13,21 +13,21 @@ pytestmark = pytest.mark.gui
 
 class TestSmoothContour:
     def test_too_few_points(self) -> None:
-        from echo_personal_tool.ui.strain_window import _smooth_contour
+        from echo_personal_tool.presentation.strain_window import _smooth_contour
 
         pts = np.array([[0, 0], [10, 10]])
         result = _smooth_contour(pts)
         np.testing.assert_array_equal(result, pts)
 
     def test_single_point(self) -> None:
-        from echo_personal_tool.ui.strain_window import _smooth_contour
+        from echo_personal_tool.presentation.strain_window import _smooth_contour
 
         pts = np.array([[5, 5]])
         result = _smooth_contour(pts)
         np.testing.assert_array_equal(result, pts)
 
     def test_normal_case(self) -> None:
-        from echo_personal_tool.ui.strain_window import _smooth_contour
+        from echo_personal_tool.presentation.strain_window import _smooth_contour
 
         angles = np.linspace(0, 2 * np.pi, 20, endpoint=False)
         pts = np.column_stack([np.cos(angles) * 10, np.sin(angles) * 10])
@@ -35,7 +35,7 @@ class TestSmoothContour:
         assert result.shape == (32, 2)
 
     def test_custom_output(self) -> None:
-        from echo_personal_tool.ui.strain_window import _smooth_contour
+        from echo_personal_tool.presentation.strain_window import _smooth_contour
 
         angles = np.linspace(0, 2 * np.pi, 20, endpoint=False)
         pts = np.column_stack([np.cos(angles) * 10, np.sin(angles) * 10])
@@ -45,18 +45,18 @@ class TestSmoothContour:
 
 class TestAhaSegmentNames:
     def test_has_6_segments(self) -> None:
-        from echo_personal_tool.ui.strain_window import AHA_SEGMENT_NAMES_RU
+        from echo_personal_tool.presentation.strain_window import AHA_SEGMENT_NAMES_RU
 
         assert len(AHA_SEGMENT_NAMES_RU) == 6
 
     def test_ids_are_standard_aha_ids(self) -> None:
-        from echo_personal_tool.ui.strain_window import AHA_SEGMENT_NAMES_RU
+        from echo_personal_tool.presentation.strain_window import AHA_SEGMENT_NAMES_RU
 
         # A4C names its own wall pair in the standard 18-segment numbering.
         assert set(AHA_SEGMENT_NAMES_RU) == {3, 6, 9, 12, 15, 18}
 
     def test_keys_are_integers(self) -> None:
-        from echo_personal_tool.ui.strain_window import AHA_SEGMENT_NAMES_RU
+        from echo_personal_tool.presentation.strain_window import AHA_SEGMENT_NAMES_RU
 
         for key in AHA_SEGMENT_NAMES_RU:
             assert isinstance(key, int)
@@ -67,7 +67,7 @@ class TestAhaSegmentNames:
 
 class TestCinePanel:
     def test_creation(self, qtbot) -> None:
-        from echo_personal_tool.ui.strain_window import CinePanel
+        from echo_personal_tool.presentation.strain_window import CinePanel
 
         panel = CinePanel("Test Panel")
         qtbot.addWidget(panel)
@@ -77,14 +77,14 @@ class TestCinePanel:
 
 class TestBullseyeWidget:
     def test_creation(self, qtbot) -> None:
-        from echo_personal_tool.ui.strain_window import BullseyeWidget
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget
 
         widget = BullseyeWidget()
         qtbot.addWidget(widget)
         assert widget._segment_strains == {}
 
     def test_segment_geometry_covers_all_18_segments(self) -> None:
-        from echo_personal_tool.ui.strain_window import BullseyeWidget
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget
 
         # Standard 18-segment AHA model: every id has exactly one position and
         # the apex cap carries no segment (issue #C11).
@@ -93,7 +93,7 @@ class TestBullseyeWidget:
         assert len(set(positions)) == len(positions)
 
     def test_geometry_places_each_segment_on_its_own_ring(self) -> None:
-        from echo_personal_tool.ui.strain_window import BullseyeWidget
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget
 
         geometry = BullseyeWidget.SEGMENT_GEOMETRY
         # Ring 1 = apical (13..18), ring 2 = mid (7..12), ring 3 = basal (1..6)
@@ -108,7 +108,7 @@ class TestBullseyeWidget:
 
 class TestSummaryTable:
     def test_creation(self, qtbot) -> None:
-        from echo_personal_tool.ui.strain_window import SummaryTable
+        from echo_personal_tool.presentation.strain_window import SummaryTable
 
         table = SummaryTable()
         qtbot.addWidget(table)
@@ -117,7 +117,7 @@ class TestSummaryTable:
 
 class TestControlPanel:
     def test_creation(self, qtbot) -> None:
-        from echo_personal_tool.ui.strain_window import ControlPanel
+        from echo_personal_tool.presentation.strain_window import ControlPanel
 
         panel = ControlPanel()
         qtbot.addWidget(panel)
@@ -126,7 +126,7 @@ class TestControlPanel:
 
 class TestStrainWindow:
     def test_creation(self, qtbot) -> None:
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         window = StrainWindow()
         qtbot.addWidget(window)
@@ -134,7 +134,7 @@ class TestStrainWindow:
 
     def test_palette_combo_drives_the_bullseye(self, qtbot) -> None:
         """The panel combo and the map must never disagree (plan §6.5)."""
-        from echo_personal_tool.ui.strain_window import BullseyeWidget, StrainWindow
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget, StrainWindow
 
         window = StrainWindow()
         qtbot.addWidget(window)
@@ -144,7 +144,7 @@ class TestStrainWindow:
         assert window._panel_bullseye.palette_key == str(combo.itemData(1))
 
     def test_palette_shortcut_cycles_and_syncs_the_combo(self, qtbot) -> None:
-        from echo_personal_tool.ui.strain_window import BullseyeWidget, StrainWindow
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget, StrainWindow
 
         window = StrainWindow()
         qtbot.addWidget(window)
@@ -165,7 +165,7 @@ class TestStrainWindow:
 
 class TestSegmentCurvePanel:
     def test_creation(self, qtbot) -> None:
-        from echo_personal_tool.ui.strain_curves_view import SegmentCurvePanel
+        from echo_personal_tool.presentation.strain_curves_view import SegmentCurvePanel
 
         panel = SegmentCurvePanel("Test View")
         qtbot.addWidget(panel)
@@ -174,7 +174,7 @@ class TestSegmentCurvePanel:
 
 class TestStrainCurvesView:
     def test_creation(self, qtbot) -> None:
-        from echo_personal_tool.ui.strain_curves_view import StrainCurvesView
+        from echo_personal_tool.presentation.strain_curves_view import StrainCurvesView
 
         view = StrainCurvesView()
         qtbot.addWidget(view)
@@ -183,7 +183,7 @@ class TestStrainCurvesView:
 
 class TestSegmentConstants:
     def test_segment_colors(self) -> None:
-        from echo_personal_tool.ui.strain_curves_view import SEGMENT_COLORS
+        from echo_personal_tool.presentation.strain_curves_view import SEGMENT_COLORS
 
         assert len(SEGMENT_COLORS) == 18
         for key, val in SEGMENT_COLORS.items():
@@ -191,12 +191,12 @@ class TestSegmentConstants:
             assert len(val) == 3
 
     def test_segment_names_ru(self) -> None:
-        from echo_personal_tool.ui.strain_curves_view import SEGMENT_NAMES_RU
+        from echo_personal_tool.presentation.strain_curves_view import SEGMENT_NAMES_RU
 
         assert len(SEGMENT_NAMES_RU) == 6
 
     def test_view_segments(self) -> None:
-        from echo_personal_tool.ui.strain_curves_view import VIEW_SEGMENTS
+        from echo_personal_tool.presentation.strain_curves_view import VIEW_SEGMENTS
 
         assert "A4C" in VIEW_SEGMENTS
         assert "A2C" in VIEW_SEGMENTS
@@ -214,7 +214,7 @@ class TestPhaseMarkers:
     """
 
     def test_the_strip_is_a_placeholder_without_a_detector(self, qtbot) -> None:
-        from echo_personal_tool.ui.cine_panel import CinePanel
+        from echo_personal_tool.presentation.cine_panel import CinePanel
 
         panel = CinePanel("A4C")
         qtbot.addWidget(panel)
@@ -224,7 +224,7 @@ class TestPhaseMarkers:
         assert bar._total == 20
 
     def test_a_supplied_frame_moves_the_marker(self, qtbot) -> None:
-        from echo_personal_tool.ui.cine_panel import CinePanel
+        from echo_personal_tool.presentation.cine_panel import CinePanel
 
         panel = CinePanel("A4C")
         qtbot.addWidget(panel)
@@ -242,7 +242,7 @@ class TestPhaseMarkers:
         assert right >= bar.width() - bar._SLIDER_INSET - 0.5
 
     def test_clearing_restores_the_placeholders(self, qtbot) -> None:
-        from echo_personal_tool.ui.cine_panel import CinePanel
+        from echo_personal_tool.presentation.cine_panel import CinePanel
 
         panel = CinePanel("A4C")
         qtbot.addWidget(panel)
@@ -254,7 +254,7 @@ class TestPhaseMarkers:
 
     def test_the_strip_sits_above_the_scrubber(self, qtbot) -> None:
         """Placement is the point of task 3: above the scroll bar, not below."""
-        from echo_personal_tool.ui.cine_panel import CinePanel
+        from echo_personal_tool.presentation.cine_panel import CinePanel
 
         panel = CinePanel("A4C")
         qtbot.addWidget(panel)
@@ -270,8 +270,8 @@ class TestPhaseMarkers:
 def test_research_controls_and_summary_rows_are_visible(qtbot):
     from PySide6.QtWidgets import QGroupBox
 
-    from echo_personal_tool.ui.control_panel import ControlPanel
-    from echo_personal_tool.ui.summary_table import SummaryTable
+    from echo_personal_tool.presentation.control_panel import ControlPanel
+    from echo_personal_tool.presentation.summary_table import SummaryTable
 
     panel = ControlPanel()
     summary = SummaryTable()

@@ -13,7 +13,8 @@ map is `docs/reviews/2026-10-25-s1-05-dead-code-inventory-ru.md`. As of 2026-10-
 `presentation/theme_tokens.py` facade, standalone `presentation/doppler_widget.py`,
 and obsolete `presentation/strain_curve_widget.py` were removed; use
 `presentation/theme/`, `presentation/doppler_overlay.py`, and active strain curves
-in `ui/strain_curves_view.py`.
+in `presentation/strain_curves_view.py` (the `ui/` package was merged into
+`presentation/`, audit rec. 2).
 
 ## The three layers
 
@@ -56,7 +57,7 @@ heights 28/32, icons 16/18, font sizes 11.5/12.5/13.5/15/24.
 ## The rules
 
 1. **No raw colours outside the palette module.** `scripts/check_ui_colors.py`
-   counts the hex literals in `presentation/`, `ui/` and `constructor/` and
+   counts the hex literals in `presentation/` and `constructor/` and
    compares the number with `scripts/ui_colors_baseline.json`. The number may
    only fall; a new literal fails the build.
 2. **The contrast is checked.** `scripts/check_contrast.py` verifies the

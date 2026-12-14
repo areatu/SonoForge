@@ -116,7 +116,7 @@ class TestCurvesViewUsesModelNumbers:
 
     def test_model_curves_win_over_local_recomputation(self) -> None:
         pytest.importorskip("PySide6")
-        from echo_personal_tool.ui.strain_curves_view import StrainCurvesView
+        from echo_personal_tool.presentation.strain_curves_view import StrainCurvesView
 
         model_curves = {3: np.array([0.0, -1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0])}
         view = StrainCurvesView()
@@ -144,7 +144,7 @@ class TestCurvesViewUsesModelNumbers:
 
     def test_fallback_uses_arc_order_not_raster_order(self) -> None:
         pytest.importorskip("PySide6")
-        from echo_personal_tool.ui.strain_curves_view import StrainCurvesView
+        from echo_personal_tool.presentation.strain_curves_view import StrainCurvesView
 
         view = StrainCurvesView()
         # Kernels of one segment but ordered so that raster sorting (x, y) would

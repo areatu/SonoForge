@@ -323,7 +323,7 @@ class TestCrossSurfaceAgreement:
             assert expected_mutated in pdf_text
 
     def test_mutating_gls_decimals_propagates_to_status_summary_table_report_and_pdf(self, qapp) -> None:
-        from echo_personal_tool.ui.summary_table import SummaryTable
+        from echo_personal_tool.presentation.summary_table import SummaryTable
 
         snapshot, projection = _rich_snapshot_and_projection()
         provider = ToolStatusProvider(linear_unit="mm")
@@ -405,7 +405,7 @@ class TestDisplayFormatsHelpers:
 def test_cuff_fields_keep_a_minimum_width() -> None:
     """User feedback: in the narrow summary column the «АД по манжете» fields
     collapsed to «1…» — the two QLineEdit floors keep them typable."""
-    from echo_personal_tool.ui.summary_table import SummaryTable
+    from echo_personal_tool.presentation.summary_table import SummaryTable
 
     table = SummaryTable()
     assert table._sbp_edit.minimumWidth() >= 40

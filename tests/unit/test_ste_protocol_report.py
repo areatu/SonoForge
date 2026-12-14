@@ -200,7 +200,7 @@ class TestUiAndReportAgree:
         from echo_personal_tool.domain.services.nomenclature import strain_label
         from echo_personal_tool.domain.services.report_builder import GROUP_LEFT_VENTRICLE, build_report_document
         from echo_personal_tool.infrastructure.i18n import tr
-        from echo_personal_tool.ui.strain_window import SummaryTable
+        from echo_personal_tool.presentation.strain_window import SummaryTable
 
         results = [_result("A4C", -19.0), _result("A2C", -21.0), _result("A3C", -14.5, "review")]
         study = _study(*results)
@@ -321,7 +321,7 @@ class TestWindowAdoptsTheStudy:
     pytestmark = pytest.mark.gui
 
     def test_adopted_study_drives_the_per_view_rows(self, qapp) -> None:
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         study = _study(_result("A2C", -21.0))
         window = StrainWindow()
@@ -338,7 +338,7 @@ class TestWindowAdoptsTheStudy:
 
     def test_set_study_ignores_none(self, qapp) -> None:
         """No study yet (first run) must not wipe what the window already has."""
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         window = StrainWindow()
         try:
@@ -360,7 +360,7 @@ class TestWindowAdoptsTheStudy:
         """
         from unittest.mock import MagicMock
 
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         window = StrainWindow()
         try:
@@ -418,7 +418,7 @@ class TestMyocardialWorkWindow:
     """А.9: the strain window previews the loop from a typed cuff BP."""
 
     def test_bp_produces_mw_rows_and_loop(self, qapp) -> None:
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         window = StrainWindow()
         try:
@@ -439,7 +439,7 @@ class TestMyocardialWorkWindow:
             window.close()
 
     def test_junk_bp_clears_the_rows(self, qapp) -> None:
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         window = StrainWindow()
         try:
@@ -453,7 +453,7 @@ class TestMyocardialWorkWindow:
             window.close()
 
     def test_refused_beat_marks_a_warning_instead_of_a_number(self, qapp) -> None:
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         flat = replace(_result("A4C", -18.0), longitudinal=np.zeros(12), gls=0.0)
         window = StrainWindow()

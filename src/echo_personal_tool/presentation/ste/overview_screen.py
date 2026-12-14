@@ -28,9 +28,9 @@ from PySide6.QtWidgets import (
 )
 
 from echo_personal_tool.application.localization import tr
+from echo_personal_tool.presentation.bullseye_widget import BullseyeWidget
+from echo_personal_tool.presentation.strain_helpers import _smooth_contour
 from echo_personal_tool.resources.bundled_fonts import ui_font
-from echo_personal_tool.ui.bullseye_widget import BullseyeWidget
-from echo_personal_tool.ui.strain_helpers import _smooth_contour
 
 if TYPE_CHECKING:
     from echo_personal_tool.domain.models.ste_analysis import StrainAnalysis, StrainStudy

@@ -9,7 +9,7 @@ import pathlib
 import numpy as np
 import pytest
 
-from echo_personal_tool.ui.ste import gold_contour as gc
+from echo_personal_tool.presentation.ste import gold_contour as gc
 
 
 class _K:
