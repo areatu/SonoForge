@@ -170,6 +170,51 @@ def test_application_does_not_import_presentation_or_ui() -> None:
     )
 
 
+def test_ui_package_is_retired_and_never_imported() -> None:
+    """Audit rec. 2: ``ui/`` was merged into ``presentation`` and must stay gone.
+
+    Two halves of one promise: the directory may not reappear, and no
+    production module may import ``echo_personal_tool.ui`` — by absolute name,
+    ``from echo_personal_tool import ui``, or a relative ``..ui`` edge. The
+    companion ratchet for the ``presentation -> ui`` direction itself lives in
+    ``scripts/check_layer_directions.py`` (zero-baseline allowlist entry).
+    """
+    package_root = _SRC_ROOT / "echo_personal_tool"
+    assert not (package_root / "ui").exists(), (
+        "src/echo_personal_tool/ui must not reappear; leaf widgets are owned by presentation/"
+    )
+
+    offenders: list[tuple[str, int]] = []
+    for path in sorted(package_root.rglob("*.py")):
+        relative_parts = path.relative_to(package_root).parts
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            modules: list[str] = []
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                if node.module:
+                    modules = [node.module]
+                    if node.module == "echo_personal_tool":
+                        modules.extend(f"echo_personal_tool.{alias.name}" for alias in node.names)
+                elif node.level:
+                    # Resolve the relative anchor against the package path.
+                    anchor = relative_parts[:-1][: len(relative_parts) - 1 - (node.level - 1)]
+                    base = ".".join(("echo_personal_tool", *anchor))
+                    if node.module:
+                        modules.append(f"{base}.{node.module}")
+                    else:
+                        modules.extend(f"{base}.{alias.name}" for alias in node.names)
+            for module in modules:
+                if module == "echo_personal_tool.ui" or module.startswith("echo_personal_tool.ui."):
+                    offenders.append((path.relative_to(_SRC_ROOT).as_posix(), node.lineno))
+                    break
+
+    assert offenders == [], "the retired ui package must not be imported:\n" + "\n".join(
+        f"{source}:{line}" for source, line in offenders
+    )
+
+
 def test_application_io_facades_have_no_qt_imports() -> None:
     """Application I/O facades stay importable without pulling Qt into application."""
     sources = tuple(

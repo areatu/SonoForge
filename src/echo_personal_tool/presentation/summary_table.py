@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidg
 
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.domain.measurement_catalog import format_measurement
-from echo_personal_tool.ui.ui_metrics import font_pixel_size, text_width
+from echo_personal_tool.presentation.ui_metrics import font_pixel_size, text_width
 
 # UI colour literals live once per module: the colour ratchet counts
 # occurrences, so every repeat references the constant instead.

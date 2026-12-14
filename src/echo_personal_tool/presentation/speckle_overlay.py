@@ -15,9 +15,9 @@ from echo_personal_tool.domain.models.speckle import (
     TrackingKernel,
 )
 from echo_personal_tool.presentation import dark_theme
+from echo_personal_tool.presentation.segment_label_anchors import segment_label_anchors
+from echo_personal_tool.presentation.segment_labels import short_segment_label
 from echo_personal_tool.resources.bundled_fonts import overlay_label_font, overlay_legend_font
-from echo_personal_tool.ui.segment_label_anchors import segment_label_anchors
-from echo_personal_tool.ui.segment_labels import short_segment_label
 
 
 class SpeckleOverlay(QWidget):

@@ -28,6 +28,7 @@
 
 ## Unreleased
 
+- `refactor(arch)`: аудит 2026-12-14, рекомендация №2 — пакет `ui/` упразднён и слит в `presentation/` (17 модулей strain/STE + `ste/`, четыре реэкспорт-шима удалены), направление `presentation>ui` теперь запрещено с нулевым базлайном и закреплено архитектурными тестами. ([полностью](changelog.d/033-refactor-arch-ui-package-merge.md))
 - `refactor(arch)`: аудит 2026-12-06 — хвост CC ≥ 40 исчерпан: `loads`/`_decode` 43/40 → 5/10, `summary` 43 → 2, `try_parse_from_dataset` 43 → 9, `detect_samsung_doppler_scales` 43 → 1, `parse_annotation` 41 → 1, `show_result` 53 → 2, `update_from_snapshot` 39 → 6, `refresh_start_page_recents` 38 → 3; блоков ≥ 40 в `src` 10 → 0. ([полностью](changelog.d/032-refactor-audit-cc-exhausted.md))
 - `refactor(arch)`: аудит 2026-12-06 — первые два участка хвоста CC ≥ 40: `resolve_study_views` 42 → 4, `format_study_details` 45 → 8, блоков ≥ 40 в `src` 10 → 8, поведение подтверждено дифференциальной сверкой и мутациями. ([полностью](changelog.d/031-refactor-audit-cc-tail.md))
 - `docs(audit)`: аудит 2026-12-06 — независимая сверка Definition of Done после #780: подтверждённые пункты, фактические отклонения (10 блоков CC ≥ 40, 121 блок D/F, три класса >120 методов, mixin-декомпозиция вместо суб-координаторов) и объём оставшегося хвоста по функциям. ([полностью](changelog.d/030-docs-audit-dod-status.md))

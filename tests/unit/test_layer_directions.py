@@ -42,6 +42,7 @@ def test_the_committed_inventory_matches_the_reviewed_baseline() -> None:
     assert {edge.direction for edge in edges} <= set(cld.FORBIDDEN)
     assert [edge for edge in edges if edge.direction == "ui>presentation"] == []
     assert [edge for edge in edges if edge.direction == "ui>infrastructure"] == []
+    assert [edge for edge in edges if edge.direction == "presentation>ui"] == []
     assert [edge for edge in edges if edge.direction == "constructor>infrastructure"] == []
     assert len([edge for edge in edges if edge.direction == "constructor>presentation"]) == 14
     assert len(edges) == 27, "the AST inventory must match the exact reviewed baseline"
@@ -56,13 +57,35 @@ def test_allowed_directions_are_not_gated(tmp_path: Path) -> None:
     root = _write_package(
         tmp_path,
         {
-            "presentation/shell.py": "from echo_personal_tool.ui.strain_window import StrainWindow\n",
+            "presentation/shell.py": "from echo_personal_tool.application.localization import tr\n",
             "application/facade.py": "from echo_personal_tool.infrastructure.dimse_client import DimseClient\n",
             "infrastructure/adapter.py": "from echo_personal_tool.domain.models import Frame\n",
         },
     )
 
     assert cld.inventory(root) == []
+
+
+def test_presentation_import_of_the_retired_ui_package_is_reported(tmp_path: Path) -> None:
+    """The ``ui/`` package is merged into ``presentation`` (audit rec. 2).
+
+    ``presentation -> ui`` used to be the allowed composition edge; it is now a
+    forbidden direction with a zero baseline, so a reintroduced ``ui`` package
+    cannot attract imports again.
+    """
+    root = _write_package(
+        tmp_path,
+        {"presentation/shell.py": "from echo_personal_tool.ui.strain_window import StrainWindow\n"},
+    )
+
+    edges = cld.inventory(root)
+    assert [(edge.direction, edge.line, edge.dest_module) for edge in edges] == [
+        ("presentation>ui", 1, "echo_personal_tool.ui.strain_window")
+    ]
+    problems = cld.check(edges, _baseline([]), [])
+    assert any(
+        "NEW forbidden edge presentation>ui" in problem and "presentation/shell.py:1" in problem for problem in problems
+    )
 
 
 def test_new_forbidden_edge_is_reported_with_file_and_line(tmp_path: Path) -> None:
@@ -167,7 +190,7 @@ def test_an_allowlist_entry_without_a_reason_is_invalid(tmp_path: Path) -> None:
             {
                 "origin_issue": 419,
                 "decisions": {name: "forbidden" for name in cld.FORBIDDEN}
-                | {"presentation>ui": "allowed composition", "application>infrastructure": "allowed facade"},
+                | {"application>infrastructure": "allowed facade"},
                 "entries": [
                     {
                         "direction": "ui>presentation",
@@ -282,7 +305,6 @@ def test_not_decided_marker_in_decisions_is_rejected(tmp_path: Path) -> None:
     """#481: allowlist decisions may not regress back to ``NOT DECIDED``."""
     path = tmp_path / "allowlist.json"
     decisions = {name: "forbidden" for name in cld.FORBIDDEN} | {
-        "presentation>ui": "allowed",
         "application>infrastructure": "allowed",
         "constructor": "NOT DECIDED yet",
     }

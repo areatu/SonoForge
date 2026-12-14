@@ -47,15 +47,38 @@ def _setup_fake_repo(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 
 def test_committed_baseline_and_pyproject_coverage_are_consistent() -> None:
-    """#476: ui, constructor, and >=58 presentation modules are in [tool.mypy].files; baseline is valid."""
+    """#476: constructor and the merged strain/STE modules are in [tool.mypy].files; baseline is valid."""
     pyproject_path = _REPO_ROOT / "pyproject.toml"
     baseline_path = _REPO_ROOT / "scripts" / "mypy_presentation_baseline.json"
     pres_root = _REPO_ROOT / "src" / "echo_personal_tool" / "presentation"
 
     config = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
     mypy_files: list[str] = config["tool"]["mypy"]["files"]
-    assert "src/echo_personal_tool/ui" in mypy_files
     assert "src/echo_personal_tool/constructor" in mypy_files
+    # The retired ui/ package merged into presentation (audit rec. 2): every
+    # moved module must stay strict-covered one by one — the old
+    # "src/echo_personal_tool/ui" directory entry is gone.
+    merged_ui_modules = (
+        "arc_strain_window",
+        "bullseye_widget",
+        "cine_panel",
+        "cine_phase_geometry",
+        "cine_phase_strip",
+        "control_panel",
+        "growth_chart_widget",
+        "segment_label_anchors",
+        "segment_labels",
+        "strain_curves_view",
+        "strain_helpers",
+        "strain_window",
+        "summary_table",
+        "ui_metrics",
+    )
+    for name in merged_ui_modules:
+        assert f"src/echo_personal_tool/presentation/{name}.py" in mypy_files, name
+    for name in ("__init__", "gold_contour", "overview_screen"):
+        assert f"src/echo_personal_tool/presentation/ste/{name}.py" in mypy_files, name
+    assert "src/echo_personal_tool/ui" not in mypy_files
 
     all_pres = ratchet.presentation_files(pres_root)
     strict_covered = ratchet.strict_presentation_files(pyproject_path, all_pres)

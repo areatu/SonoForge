@@ -202,7 +202,7 @@ class ReportModePage(QWidget):
         document = self._preview.document
         if document is None:
             return
-        from echo_personal_tool.ui.growth_chart_widget import show_growth_chart_dialog
+        from echo_personal_tool.presentation.growth_chart_widget import show_growth_chart_dialog
 
         show_growth_chart_dialog(document, self)
 

@@ -11,8 +11,11 @@ adapter symbol that ``application`` happened to pull into module scope (#477).
 This scanner inventories both:
 
 1. **Direct forbidden-direction imports** (`infrastructure -> application`,
-   `ui -> presentation`, `ui -> infrastructure`), classified as module-level,
-   lazy or `TYPE_CHECKING`, and compared against the exact allowlist.
+   `presentation -> ui`, `ui -> presentation`, `ui -> infrastructure`),
+   classified as module-level, lazy or `TYPE_CHECKING`, and compared against
+   the exact allowlist. ``presentation -> ui`` is the ratchet on the retired
+   ``ui/`` package: the leaf widgets were merged into ``presentation`` and no
+   module may grow a dependency on a reintroduced ``ui`` package.
 2. **Facade re-exports and indirect `presentation`/`ui` -> `infrastructure`
    uses via `application` (#477)**:
    - any public `application` binding (`__all__` entry or non-private
@@ -55,6 +58,7 @@ UI_CONSUMER_LAYERS = ("presentation", "ui", "constructor")
 #: source layer -> destination layer. Only these directions are forbidden.
 FORBIDDEN: dict[str, tuple[str, str]] = {
     "infrastructure>application": ("infrastructure", "application"),
+    "presentation>ui": ("presentation", "ui"),
     "ui>presentation": ("ui", "presentation"),
     "ui>infrastructure": ("ui", "infrastructure"),
     "constructor>infrastructure": ("constructor", "infrastructure"),

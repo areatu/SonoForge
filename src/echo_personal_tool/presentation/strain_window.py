@@ -45,17 +45,17 @@ from echo_personal_tool.domain.services.myocardial_work import (
 )
 from echo_personal_tool.domain.services.segment_map import normalise_view
 from echo_personal_tool.domain.services.stress_workflow import suggest_scoring_from_strain
-from echo_personal_tool.ui.arc_strain_window import ArcStrainWindow
-from echo_personal_tool.ui.bullseye_widget import BullseyeWidget  # re-exported
-from echo_personal_tool.ui.cine_panel import CinePanel  # re-exported
-from echo_personal_tool.ui.control_panel import ControlPanel  # re-exported
-from echo_personal_tool.ui.segment_labels import full_segment_label
-from echo_personal_tool.ui.ste import OverviewScreen, ViewSnapshot
-from echo_personal_tool.ui.ste.gold_contour import contour_from_result, default_path_for, load_for
-from echo_personal_tool.ui.strain_curves_view import StrainCurvesView
+from echo_personal_tool.presentation.arc_strain_window import ArcStrainWindow
+from echo_personal_tool.presentation.bullseye_widget import BullseyeWidget  # re-exported
+from echo_personal_tool.presentation.cine_panel import CinePanel  # re-exported
+from echo_personal_tool.presentation.control_panel import ControlPanel  # re-exported
+from echo_personal_tool.presentation.segment_labels import full_segment_label
+from echo_personal_tool.presentation.ste import OverviewScreen, ViewSnapshot
+from echo_personal_tool.presentation.ste.gold_contour import contour_from_result, default_path_for, load_for
+from echo_personal_tool.presentation.strain_curves_view import StrainCurvesView
 
 # --- Extracted submodules (step 1 of decomposition) ---
-from echo_personal_tool.ui.strain_helpers import (  # noqa: F401 — re-exported for backward compat
+from echo_personal_tool.presentation.strain_helpers import (  # noqa: F401 — re-exported for backward compat
     AHA_SEGMENT_NAMES_RU,
     DEFORMATION_PLUS_RAMP,
     MONOCHROME_RAMP,
@@ -65,7 +65,7 @@ from echo_personal_tool.ui.strain_helpers import (  # noqa: F401 — re-exported
     _smooth_contour,
     segment_name,
 )
-from echo_personal_tool.ui.summary_table import SummaryTable  # re-exported
+from echo_personal_tool.presentation.summary_table import SummaryTable  # re-exported
 
 logger = logging.getLogger(__name__)
 

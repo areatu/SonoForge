@@ -37,7 +37,7 @@
     "echo_personal_tool/scripts/train_samsung_calibration.py": {
       "file:T201": 1
     },
-    "echo_personal_tool/ui/strain_window.py": {
+    "echo_personal_tool/presentation/strain_window.py": {
       "line:F401": 1
     }
   }

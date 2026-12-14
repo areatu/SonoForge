@@ -21,7 +21,7 @@ def _setup_qapp():
 
 class TestSegmentCurvePanel:
     def _make_panel(self):
-        from echo_personal_tool.ui.strain_curves_view import SegmentCurvePanel
+        from echo_personal_tool.presentation.strain_curves_view import SegmentCurvePanel
 
         return SegmentCurvePanel("TestPanel")
 
@@ -123,7 +123,7 @@ class TestSegmentCurvePanel:
 
 class TestStrainCurvesView:
     def _make_view(self):
-        from echo_personal_tool.ui.strain_curves_view import StrainCurvesView
+        from echo_personal_tool.presentation.strain_curves_view import StrainCurvesView
 
         return StrainCurvesView()
 
@@ -232,18 +232,18 @@ class TestStrainCurvesView:
 
 class TestConstants:
     def test_segment_colors_cover_all_18_segments(self):
-        from echo_personal_tool.ui.strain_curves_view import SEGMENT_COLORS
+        from echo_personal_tool.presentation.strain_curves_view import SEGMENT_COLORS
 
         assert set(SEGMENT_COLORS.keys()) == set(range(1, 19))
 
     def test_segment_names_ru_keys(self):
-        from echo_personal_tool.ui.strain_curves_view import SEGMENT_NAMES_RU
+        from echo_personal_tool.presentation.strain_curves_view import SEGMENT_NAMES_RU
 
         # Names are keyed by the standard AHA ids of the A4C wall pair.
         assert set(SEGMENT_NAMES_RU.keys()) == {3, 6, 9, 12, 15, 18}
 
     def test_view_segments(self):
-        from echo_personal_tool.ui.strain_curves_view import VIEW_SEGMENTS
+        from echo_personal_tool.presentation.strain_curves_view import VIEW_SEGMENTS
 
         # Standard 18-segment numbering: each view names its own wall pair and
         # no view may reuse the ids of another one (issue #C2).
@@ -260,7 +260,7 @@ class TestCurveAxesAndColorsFeedback:
     """User feedback 2026-11-21: оси по окну анализа, различимые цвета, честный GLS."""
 
     def _windowed_curves(self) -> dict[int, np.ndarray]:
-        from echo_personal_tool.ui.strain_curves_view import VIEW_SEGMENTS
+        from echo_personal_tool.presentation.strain_curves_view import VIEW_SEGMENTS
 
         curves = {}
         for seg in VIEW_SEGMENTS["A4C"]:
@@ -270,7 +270,7 @@ class TestCurveAxesAndColorsFeedback:
         return curves
 
     def test_a4c_curves_get_six_distinct_colours(self):
-        from echo_personal_tool.ui.strain_curves_view import VIEW_CURVE_COLORS
+        from echo_personal_tool.presentation.strain_curves_view import VIEW_CURVE_COLORS
 
         colors = list(VIEW_CURVE_COLORS["A4C"].values())
         assert len(colors) == len(set(colors)) == 6
@@ -282,7 +282,7 @@ class TestCurveAxesAndColorsFeedback:
     def test_x_range_covers_the_analysis_window_not_the_whole_clip(self, qtbot):
         """156-frame results carry NaN outside the analysis window; the axis
         used to scale to the full clip, squeezing the curves into a band."""
-        from echo_personal_tool.ui.strain_curves_view import SegmentCurvePanel
+        from echo_personal_tool.presentation.strain_curves_view import SegmentCurvePanel
 
         panel = SegmentCurvePanel("A4C")
         qtbot.addWidget(panel)
@@ -295,7 +295,7 @@ class TestCurveAxesAndColorsFeedback:
         """The header number must match the meta bar (0.0% gated), not the
         raw mean of segment peaks the gate rejected."""
         from echo_personal_tool.domain.models.speckle import StrainResult
-        from echo_personal_tool.ui.strain_curves_view import StrainCurvesView
+        from echo_personal_tool.presentation.strain_curves_view import StrainCurvesView
 
         curves = self._windowed_curves()
         result = StrainResult(
@@ -320,7 +320,7 @@ class TestLayeredCurvesView:
 
     def _layered_result(self):
         from echo_personal_tool.domain.models.speckle import StrainResult
-        from echo_personal_tool.ui.strain_curves_view import VIEW_SEGMENTS
+        from echo_personal_tool.presentation.strain_curves_view import VIEW_SEGMENTS
 
         n = 30
         segs = VIEW_SEGMENTS["A4C"]
@@ -343,7 +343,7 @@ class TestLayeredCurvesView:
         )
 
     def test_default_layer_plots_the_endocardial_curves(self, qtbot):
-        from echo_personal_tool.ui.strain_curves_view import StrainCurvesView
+        from echo_personal_tool.presentation.strain_curves_view import StrainCurvesView
 
         view = StrainCurvesView()
         qtbot.addWidget(view)
@@ -352,7 +352,7 @@ class TestLayeredCurvesView:
         assert view._panel_a4c._gls_label.text() == "GLS -18.0%"
 
     def test_switching_to_mid_plots_the_mid_curves_and_gls(self, qtbot):
-        from echo_personal_tool.ui.strain_curves_view import VIEW_SEGMENTS, StrainCurvesView
+        from echo_personal_tool.presentation.strain_curves_view import VIEW_SEGMENTS, StrainCurvesView
 
         view = StrainCurvesView()
         qtbot.addWidget(view)
@@ -368,7 +368,7 @@ class TestLayeredCurvesView:
     def test_a_layer_without_curves_falls_back_to_endo_with_a_note(self, qtbot):
         from dataclasses import replace
 
-        from echo_personal_tool.ui.strain_curves_view import StrainCurvesView
+        from echo_personal_tool.presentation.strain_curves_view import StrainCurvesView
 
         view = StrainCurvesView()
         qtbot.addWidget(view)
@@ -388,7 +388,7 @@ class TestLayeredCurvesView:
         assert view._panel_a4c._gls_label.text() == "GLS -18.0%"
 
     def test_switching_before_any_result_remembers_the_layer(self, qtbot):
-        from echo_personal_tool.ui.strain_curves_view import StrainCurvesView
+        from echo_personal_tool.presentation.strain_curves_view import StrainCurvesView
 
         view = StrainCurvesView()
         qtbot.addWidget(view)

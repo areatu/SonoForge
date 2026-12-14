@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QPainter, QP
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from echo_personal_tool.application.localization import tr
-from echo_personal_tool.ui.strain_helpers import (
+from echo_personal_tool.presentation.strain_helpers import (
     DEFORMATION_PLUS_RAMP,
     MONOCHROME_RAMP,
     PALETTES,

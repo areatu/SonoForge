@@ -231,7 +231,7 @@ class TestSummaryAndCurve:
     """The strain window shows the RV row and overlays the wall curve."""
 
     def test_summary_row_fills_and_blanks(self, qtbot) -> None:
-        from echo_personal_tool.ui.summary_table import SummaryTable
+        from echo_personal_tool.presentation.summary_table import SummaryTable
 
         table = SummaryTable()
         qtbot.addWidget(table)
@@ -241,7 +241,7 @@ class TestSummaryAndCurve:
         assert table._rows["rv_gls"][1].text() == "--"
 
     def test_curve_panel_overlays_and_clears(self, qtbot) -> None:
-        from echo_personal_tool.ui.strain_curves_view import SegmentCurvePanel
+        from echo_personal_tool.presentation.strain_curves_view import SegmentCurvePanel
 
         panel = SegmentCurvePanel("A4C")
         qtbot.addWidget(panel)

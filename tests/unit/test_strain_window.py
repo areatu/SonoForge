@@ -29,14 +29,14 @@ def _make_segment_kernel(x: float, y: float, segment: int, layer: str = "endo"):
 
 class TestSmoothContour:
     def test_smooth_contour_fewer_than_4_points(self):
-        from echo_personal_tool.ui.strain_window import _smooth_contour
+        from echo_personal_tool.presentation.strain_window import _smooth_contour
 
         pts = np.array([[0, 0], [1, 0], [0, 1]])
         result = _smooth_contour(pts, n_output=64)
         np.testing.assert_array_equal(result, pts)
 
     def test_smooth_contour_normal(self):
-        from echo_personal_tool.ui.strain_window import _smooth_contour
+        from echo_personal_tool.presentation.strain_window import _smooth_contour
 
         # 4+ distinct points needed for CubicSpline periodic BC
         pts = np.array([[0, 0], [5, 0], [5, 5], [0, 5]], dtype=float)
@@ -44,7 +44,7 @@ class TestSmoothContour:
         assert result.shape == (32, 2)
 
     def test_smooth_contour_degenerate_all_same(self):
-        from echo_personal_tool.ui.strain_window import _smooth_contour
+        from echo_personal_tool.presentation.strain_window import _smooth_contour
 
         pts = np.array([[0, 0], [0, 0], [0, 0], [0, 0]], dtype=float)
         result = _smooth_contour(pts, n_output=32)
@@ -54,7 +54,7 @@ class TestSmoothContour:
 
 class TestCinePanel:
     def _make_panel(self, title: str = "A4C"):
-        from echo_personal_tool.ui.strain_window import CinePanel
+        from echo_personal_tool.presentation.strain_window import CinePanel
 
         return CinePanel(title)
 
@@ -335,7 +335,7 @@ class TestCinePanel:
 
 class TestBullseyeWidget:
     def _make_widget(self):
-        from echo_personal_tool.ui.strain_window import BullseyeWidget
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget
 
         return BullseyeWidget()
 
@@ -400,7 +400,7 @@ class TestBullseyeWidget:
 
     def test_segment_geometry_covers_the_aha_model(self):
         from echo_personal_tool.domain.services.segment_map import view_segment_ids
-        from echo_personal_tool.ui.strain_window import BullseyeWidget
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget
 
         geometry = BullseyeWidget.SEGMENT_GEOMETRY
         assert len(geometry) == 18
@@ -409,14 +409,14 @@ class TestBullseyeWidget:
 
     # ── bull's-eye v2 (plan §6.5): palettes, colourbar, hover ──────────────
     def test_default_palette_is_ge(self):
-        from echo_personal_tool.ui.strain_window import BullseyeWidget
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget
 
         w = self._make_widget()
         assert w.palette_key == "palette.ge"
         assert BullseyeWidget.PALETTES[0][0] == "palette.ge"
 
     def test_cycle_palette_walks_all_ramps_and_wraps(self):
-        from echo_personal_tool.ui.strain_window import BullseyeWidget
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget
 
         w = self._make_widget()
         seen = [w.palette_key]
@@ -537,7 +537,7 @@ class TestBullseyeWidget:
         anterior wall on 12 o'clock, not merely start there)."""
         from PySide6.QtGui import QImage
 
-        from echo_personal_tool.ui.strain_window import BullseyeWidget
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget
 
         w = self._make_widget()
         w.resize(400, 400)
@@ -567,7 +567,7 @@ class TestBullseyeWidget:
 
 class TestSummaryTable:
     def _make_table(self):
-        from echo_personal_tool.ui.strain_window import SummaryTable
+        from echo_personal_tool.presentation.strain_window import SummaryTable
 
         return SummaryTable()
 
@@ -647,7 +647,7 @@ class TestSummaryTable:
 
 class TestControlPanel:
     def _make_panel(self):
-        from echo_personal_tool.ui.strain_window import ControlPanel
+        from echo_personal_tool.presentation.strain_window import ControlPanel
 
         return ControlPanel()
 
@@ -692,7 +692,7 @@ class TestControlPanel:
 
 class TestStrainWindow:
     def _make_window(self):
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         return StrainWindow()
 
@@ -875,7 +875,7 @@ class TestStrainWindowLayoutFeedback:
     """User feedback 2026-11-21: окантовка окна, перенос мета-строки, скролл панели."""
 
     def _make_window(self):
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         return StrainWindow()
 
@@ -916,7 +916,7 @@ class TestBullseyeSmallWidgetGeometry:
     """The bull's-eye must stay a map on small cards (user feedback 4a/N7)."""
 
     def test_small_widget_keeps_a_readable_radius_and_shows_labels(self):
-        from echo_personal_tool.ui.strain_window import BullseyeWidget
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget
 
         radius, labels = BullseyeWidget._radius_and_labels(250.0, 250.0, 56.0, 14.0)
         # The old full-side reserve collapsed the disc to ~27 px radius.
@@ -924,14 +924,14 @@ class TestBullseyeSmallWidgetGeometry:
         assert labels
 
     def test_tiny_widget_hides_the_wall_labels(self):
-        from echo_personal_tool.ui.strain_window import BullseyeWidget
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget
 
         _radius, labels = BullseyeWidget._radius_and_labels(150.0, 150.0, 56.0, 14.0)
         # Overlapping Cyrillic wall names read worse than no names at all.
         assert not labels
 
     def test_the_widget_claims_the_grid_cell(self):
-        from echo_personal_tool.ui.strain_window import BullseyeWidget
+        from echo_personal_tool.presentation.strain_window import BullseyeWidget
 
         widget = BullseyeWidget()
         assert widget.sizePolicy().horizontalPolicy() == widget.sizePolicy().horizontalPolicy().Expanding
@@ -942,7 +942,7 @@ class TestStrainWindowLayerSelection:
     """Plan А.8 (issue #646): the myocardial layer selector drives the curves view."""
 
     def _make_window(self):
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         return StrainWindow()
 
@@ -967,7 +967,7 @@ class TestStrainWindowLayerSelection:
         assert w._curves_view._active_layer == "endo"
 
     def test_the_summary_table_has_layer_rows(self):
-        from echo_personal_tool.ui.summary_table import SummaryTable
+        from echo_personal_tool.presentation.summary_table import SummaryTable
 
         table = SummaryTable()
         table.set_layer_values(-14.0, -10.0, 4.0)
@@ -983,7 +983,7 @@ class TestStrainWindowStressEcho:
     """Plan А.11 (issue #649): the WMSI scoring panel and its honest wiring."""
 
     def _make_window(self):
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         return StrainWindow()
 
@@ -1076,7 +1076,7 @@ class TestArcStrainWindow:
     """The dedicated LA/RV results window (user feedback: not the LV window)."""
 
     def _window(self):
-        from echo_personal_tool.ui.arc_strain_window import ArcStrainWindow
+        from echo_personal_tool.presentation.arc_strain_window import ArcStrainWindow
 
         return ArcStrainWindow()
 
@@ -1141,7 +1141,7 @@ class TestArcStrainWindow:
 
     def test_strain_window_opens_and_closes_the_arc_window(self):
         """The combined window's owner asked for a SEPARATE results window."""
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         w = StrainWindow()
         with patch.object(w, "_update_panel_a4c"):
@@ -1153,7 +1153,7 @@ class TestArcStrainWindow:
         assert w._arc_window is None and not arc.isVisible()
 
     def test_strain_window_survives_manual_arc_close(self):
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         w = StrainWindow()
         with patch.object(w, "_update_panel_a4c"):
@@ -1172,7 +1172,7 @@ class TestBurnedEcgVisibility:
     """The burned-ECG trim must be visible (user feedback: «не видно, как работает»)."""
 
     def _panel(self):
-        from echo_personal_tool.ui.strain_window import CinePanel
+        from echo_personal_tool.presentation.strain_window import CinePanel
 
         return CinePanel("A4C")
 
@@ -1206,7 +1206,7 @@ class TestBurnedEcgVisibility:
 
     def test_show_result_passes_the_strip_to_the_panel(self):
         from echo_personal_tool.domain.models.speckle import StrainResult
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         result = StrainResult(
             longitudinal=np.linspace(0.0, -18.0, 12),
@@ -1227,7 +1227,7 @@ class TestBurnedEcgVisibility:
     def test_meta_line_carries_the_detection_confidence(self):
         """А.3 evidence: the source travels with its confidence."""
         from echo_personal_tool.domain.models.speckle import StrainResult
-        from echo_personal_tool.ui.strain_window import StrainWindow
+        from echo_personal_tool.presentation.strain_window import StrainWindow
 
         result = StrainResult(
             longitudinal=np.linspace(0.0, -18.0, 12),
@@ -1253,7 +1253,7 @@ def test_strain_json_export_includes_layer_values_and_kernels(tmp_path, monkeypa
 
     from echo_personal_tool.domain.models.speckle import StrainResult
     from echo_personal_tool.domain.models.ste_analysis import StrainAnalysis, StrainStudy
-    from echo_personal_tool.ui.strain_window import StrainWindow
+    from echo_personal_tool.presentation.strain_window import StrainWindow
 
     result = StrainResult(
         longitudinal=np.zeros(3),
@@ -1283,7 +1283,7 @@ def test_strain_json_export_includes_layer_values_and_kernels(tmp_path, monkeypa
 
 def test_restored_layered_result_displays_all_layer_kernels():
     from echo_personal_tool.domain.models.speckle import StrainResult
-    from echo_personal_tool.ui.strain_window import StrainWindow
+    from echo_personal_tool.presentation.strain_window import StrainWindow
 
     positions = np.array([[[1.0, 2.0], [3.0, 4.0]]] * 3)
     result = StrainResult(

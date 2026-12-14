@@ -245,7 +245,7 @@ class TestSummaryAndCurve:
     """The strain window shows the LA rows and overlays the LA curve."""
 
     def test_summary_rows_fill_and_blank(self, qtbot) -> None:
-        from echo_personal_tool.ui.summary_table import SummaryTable
+        from echo_personal_tool.presentation.summary_table import SummaryTable
 
         table = SummaryTable()
         qtbot.addWidget(table)
@@ -258,7 +258,7 @@ class TestSummaryAndCurve:
         assert all(table._rows[key][1].text() == "--" for key in ("la_lasr", "la_lascd", "la_lasct"))
 
     def test_curve_panel_overlays_and_clears(self, qtbot) -> None:
-        from echo_personal_tool.ui.strain_curves_view import SegmentCurvePanel
+        from echo_personal_tool.presentation.strain_curves_view import SegmentCurvePanel
 
         panel = SegmentCurvePanel("A4C")
         qtbot.addWidget(panel)

@@ -59,6 +59,7 @@ from echo_personal_tool.presentation.focus_widgets import FocusHeader, FocusLaye
 from echo_personal_tool.presentation.mmode_widget import MModeWidget
 from echo_personal_tool.presentation.presenter_view import PresenterMode
 from echo_personal_tool.presentation.start_page import StartPage
+from echo_personal_tool.presentation.strain_window import StrainWindow
 from echo_personal_tool.presentation.study_loading_overlay import StudyLoadingOverlay
 from echo_personal_tool.presentation.system_bar import SystemBar
 from echo_personal_tool.presentation.tab_bar import EmptyTabPlaceholder, TabStrip
@@ -108,7 +109,6 @@ from echo_personal_tool.presentation.window_chrome import (
     start_system_resize,
     zone_to_qt_edges,
 )
-from echo_personal_tool.ui.strain_window import StrainWindow
 
 logger = logging.getLogger(__name__)
 

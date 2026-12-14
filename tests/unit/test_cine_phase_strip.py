@@ -105,7 +105,7 @@ class TestStrip:
 
 class TestCinePanelIntegration:
     def test_panel_accepts_a_timeline_and_applies_manual_edits(self, qtbot) -> None:
-        from echo_personal_tool.ui.cine_panel import CinePanel
+        from echo_personal_tool.presentation.cine_panel import CinePanel
 
         panel = CinePanel("A4C")
         qtbot.addWidget(panel)
@@ -122,7 +122,7 @@ class TestCinePanelIntegration:
         assert panel._phase_timeline.cycles[0].es_frame == 15
 
     def test_clicking_the_strip_moves_the_scrubber(self, qtbot) -> None:
-        from echo_personal_tool.ui.cine_panel import CinePanel
+        from echo_personal_tool.presentation.cine_panel import CinePanel
 
         panel = CinePanel("A4C")
         qtbot.addWidget(panel)
@@ -193,13 +193,13 @@ class TestViewerIntegration:
 
 def test_ui_strip_paints_with_palette_fallback_when_no_shell_theme_registered(qtbot) -> None:
     """#481: ``ui.cine_phase_strip.CinePhaseStrip`` renders without ``presentation.dark_theme``."""
-    from echo_personal_tool.presentation.dark_theme import get_theme_tokens
-    from echo_personal_tool.ui.cine_phase_strip import (
+    from echo_personal_tool.presentation.cine_phase_strip import (
         CinePhaseStrip as UiCinePhaseStrip,
     )
-    from echo_personal_tool.ui.cine_phase_strip import (
+    from echo_personal_tool.presentation.cine_phase_strip import (
         set_default_theme_tokens_provider,
     )
+    from echo_personal_tool.presentation.dark_theme import get_theme_tokens
 
     set_default_theme_tokens_provider(None)
     try:
