@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import struct
 import time
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -36,7 +37,7 @@ from echo_personal_tool.infrastructure.dicom_metadata_mapper import (
     map_instance_metadata,
     parse_study_datetime,
 )
-from echo_personal_tool.infrastructure.dicom_validator import validate_dicom_header
+from echo_personal_tool.infrastructure.dicom_validator import InvalidDicomError, validate_dicom_header
 from echo_personal_tool.infrastructure.fake_dicom_web_client import FakeDicomWebClient
 from echo_personal_tool.infrastructure.orthanc_cache import OrthancCacheQuotaExceeded
 from echo_personal_tool.infrastructure.orthanc_client import (
@@ -645,6 +646,7 @@ class OrthancDownloadWorker(QRunnable):
     def _build_studies_metadata(self) -> list[StudyMetadata]:
         """Parse DICOM headers from saved files to build StudyMetadata."""
         import pydicom
+        from pydicom.errors import InvalidDicomError as PydicomInvalidDicomError
 
         study_dirs = tuple(
             path
@@ -676,7 +678,15 @@ class OrthancDownloadWorker(QRunnable):
                         validate_dicom_header(dcm_path)
                         ds = pydicom.dcmread(str(dcm_path), stop_before_pixels=True, force=True)
                         instance = map_instance_metadata(ds, path=dcm_path)
-                    except Exception as exc:  # noqa: BLE001
+                    except (
+                        InvalidDicomError,
+                        PydicomInvalidDicomError,
+                        EOFError,
+                        OSError,
+                        ValueError,
+                        TypeError,
+                        struct.error,
+                    ) as exc:
                         log_boundary_failure(logger, "orthanc.download", exc, code="io")
                         continue
                     if instance.sop_instance_uid in seen_instance_uids:

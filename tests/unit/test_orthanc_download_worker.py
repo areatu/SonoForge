@@ -597,6 +597,24 @@ def test_metadata_datetime_recovery_only_swallows_invalid_date_value_errors(tmp_
             worker._build_studies_metadata()
 
 
+def test_metadata_scan_does_not_hide_unexpected_mapper_defects(tmp_path: Path) -> None:
+    import pytest
+
+    from echo_personal_tool.application.workers import orthanc_download_worker as worker_module
+
+    client = FakeDicomWebClient(FIXTURES)
+    cache = OrthancSessionCache(tmp_path)
+    session_id = cache.create_session()
+    worker = OrthancDownloadWorker(client, cache, session_id, STUDY_UID, [SERIES_UID])
+    study_dir = cache.study_path(session_id, STUDY_UID)
+    study_dir.mkdir(parents=True, exist_ok=True)
+    (study_dir / "sample.dcm").write_bytes((FIXTURES / "sample.dcm").read_bytes())
+
+    with patch.object(worker_module, "map_instance_metadata", side_effect=RuntimeError("mapper defect")):
+        with pytest.raises(RuntimeError, match="mapper defect"):
+            worker._build_studies_metadata()
+
+
 def test_run_deduplicates_instances_across_series_and_orders_completion(tmp_path: Path) -> None:
     """The first series owns a duplicate SOP; metadata precedes the done signal."""
     second_series = "1.2.3.4"
