@@ -1400,7 +1400,24 @@ LEGACY_ALIASES: Mapping[str, str] = MappingProxyType(
 
 def tools_in_section(section_id: str) -> tuple[ToolSpec, ...]:
     """Tools of a built-in section, in the default order."""
-    return tuple(tool for tool in _TOOL_LIST if tool.section == section_id)
+    tools = [tool for tool in _TOOL_LIST if tool.section == section_id]
+    if section_id in {"mv_av", "tv_pv"}:
+        # Present Doppler measures by metric across anatomy: manual VTI, auto
+        # VTI, Vmax, then the remaining intervals/distances/actions.
+        def doppler_order(tool: ToolSpec) -> int:
+            tool_id = tool.id
+            if tool_id.endswith(".vti"):
+                group = 0
+            elif ".vti.auto" in tool_id:
+                group = 1
+            elif tool_id.endswith(".vmax"):
+                group = 2
+            else:
+                group = 3
+            return group
+
+        tools.sort(key=doppler_order)
+    return tuple(tools)
 
 
 def catalog_id_for_legacy(legacy_id: str) -> str | None:

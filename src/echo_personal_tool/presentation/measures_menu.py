@@ -465,7 +465,28 @@ def tool_menu_catalog() -> tuple[tuple[str, tuple[_MenuButton, ...]], ...]:
     customization dialog stays stable across toggles; they are still gated at
     render time by :func:`_filter_experimental`.
     """
-    return _filter_profile(_MENU)
+    menu = _filter_profile(_MENU)
+    ordered: list[tuple[str, tuple[_MenuButton, ...]]] = []
+    for section, buttons in menu:
+        if section in {"menu.mv_group", "menu.tv_group"}:
+
+            def doppler_order(button: _MenuButton) -> int:
+                if button.doppler_trace and button.action is None:
+                    group = 0
+                elif button.doppler_trace and button.action in {
+                    MeasurementAction.DOPPLER_TRACE_AUTO,
+                    MeasurementAction.DOPPLER_TRACE_AUTO_REGION,
+                }:
+                    group = 1
+                elif button.doppler_peak:
+                    group = 2
+                else:
+                    group = 3
+                return group
+
+            buttons = tuple(sorted(buttons, key=doppler_order))
+        ordered.append((section, buttons))
+    return tuple(ordered)
 
 
 def is_custom_section_key(key: str) -> bool:
