@@ -28,6 +28,7 @@
 
 ## Unreleased
 
+- `fix(ci)`: capacity healer с часовым sweep и `RETRY_CAP=8` переживает длительные провалы macOS arm64 capacity: недавние красные прогоны CI/Build с «not acquired by Runner» добираются и повторяются, пока не исчерпан лимит попыток. ([полностью](changelog.d/046-fix-ci-capacity-healer-sweep.md))
 - `feat(orthanc)`: поиск по локальным комментариям (заметкам) в диалоге загрузки с сервера: строка поиска сравнивает полные и неполные слова и с ФИО, и с заметками, совпавшие исследования дозапрашиваются по Study UID. ([полностью](changelog.d/045-feat-orthanc-notes-search.md))
 - `fix(ci)`: PR #790 — согласованы допплеровский порядок и миграция layout; внесены per-file BLE001 waivers, allowlist диагностики обновлён для local scanner. ([полностью](changelog.d/044-fix-ci-pr790-ratchets.md))
 - `refactor(dicom)`: LocalMediaDirectoryScanner ловит типизированные ошибки DICOM/file I/O при чтении заголовка и fallback чтении пикселей; неожиданные reader-дефекты пробрасываются. ([полностью](changelog.d/043-refactor-scanner-dicom-read-errors.md))

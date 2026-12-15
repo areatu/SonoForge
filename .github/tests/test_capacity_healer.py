@@ -22,7 +22,7 @@ query = args[args.index("--jq") + 1] if "--jq" in args else ""
 if "POST" in args:
     print("{}")
 elif query == ".run_attempt":
-    print("3" if scenario == "cap" else "2" if scenario == "attempt" else "1")
+    print("9" if scenario == "exhausted" else "3" if scenario == "cap" else "2" if scenario == "attempt" else "1")
 elif query == ".status":
     print("in_progress" if scenario == "running" else "completed")
 elif query == ".sha":
@@ -31,6 +31,10 @@ elif query == ".sha":
     print("new-sha" if scenario == "stale" else "head-sha")
 elif "workflow_runs[0]" in query:
     print("101" if scenario == "newer_run" else "100")
+elif "[.id," in query:
+    if scenario in ("sweep", "sweep_fork") and any("ci.yml/runs?status=failure" in a for a in args):
+        repo = "fork/repo" if scenario == "sweep_fork" else "owner/repo"
+        print("100\t1\thead-sha\tfeature/branch\t" + repo + "\t42")
 elif "select(.conclusion" in query:
     print("11\n12")
 elif query == ".[].message":
@@ -42,7 +46,7 @@ else:
 
 
 class CapacityHealerTests(unittest.TestCase):
-    def run_step(self, scenario: str, repository: str = "owner/repo"):
+    def run_step(self, scenario: str, repository: str = "owner/repo", **env_overrides):
         workflow = (ROOT / ".github/workflows/capacity-healer.yml").read_text(encoding="utf-8")
         script = textwrap.dedent(workflow.split("        run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as temporary:
@@ -63,6 +67,7 @@ class CapacityHealerTests(unittest.TestCase):
                 "RUN_BRANCH": "feature/branch",
                 "RUN_SHA": "head-sha",
                 "WORKFLOW_ID": "42",
+                **env_overrides,
             }
             result = subprocess.run(["bash", "-c", script], env=env, text=True, capture_output=True)
             invocations = [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
@@ -74,6 +79,26 @@ class CapacityHealerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(posts), 1)
         self.assertIn("repos/owner/repo/actions/runs/100/rerun-failed-jobs", posts[0])
+
+    def test_sweep_heals_recent_capacity_losses_without_an_event(self):
+        result, posts = self.run_step("sweep", RUN_ID="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(posts), 1)
+        self.assertIn("repos/owner/repo/actions/runs/100/rerun-failed-jobs", posts[0])
+
+    def test_sweep_skips_fork_runs(self):
+        result, posts = self.run_step("sweep_fork", RUN_ID="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(posts, [])
+
+    def test_retry_cap_allows_several_attempts_but_stops_exhausted_runs(self):
+        result, posts = self.run_step("cap", RUN_ATTEMPT="3")  # attempt 3 == observed, within RETRY_CAP
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(posts), 1)
+
+        result, posts = self.run_step("exhausted", RUN_ATTEMPT="9")  # attempt 9 == observed, over RETRY_CAP
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(posts, [])
 
     def test_stale_superseded_or_ineligible_runs_are_not_retried(self):
         for scenario in ("stale", "newer_run", "running", "attempt", "cap", "no_capacity"):
