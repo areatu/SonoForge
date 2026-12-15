@@ -6,12 +6,12 @@ import logging
 import os
 import time
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
 from threading import Event, Lock, local
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, TypeVar
 
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
@@ -89,6 +89,8 @@ _MAX_UNIQUE_ERRORS = 3
 _MAX_ERROR_REASON = 80
 _MAX_ERROR_TEXT = 160
 
+_T = TypeVar("_T")
+
 
 @dataclass(frozen=True)
 class DownloadFailure:
@@ -133,6 +135,24 @@ def aggregate_error_messages(
     if len(text) > max_total:
         text = text[: max_total - 1].rstrip() + "…"
     return text
+
+
+class _DownloadStageError(Exception):
+    """Safe typed failure retaining the original exception for boundary handling."""
+
+    def __init__(self, stage: str, original: Exception) -> None:
+        super().__init__(f"Orthanc download {stage} failed")
+        self.stage = stage
+        self.original = original
+
+
+@dataclass(frozen=True)
+class _DownloadResults:
+    saved_count: int
+    failed_count: int
+    errors: list[str]
+    total_payload_bytes: int
+    max_payload_bytes: int
 
 
 class OrthancDownloadSignals(QObject):
@@ -213,206 +233,248 @@ class OrthancDownloadWorker(QRunnable):
 
     @Slot()
     def run(self) -> None:
-        _client: DicomWebClient = self._client
-        if self._server_settings is not None or self._base_url:
-            _client = self._make_thread_client()
-            self._thread_client = _client
+        try:
+            self._run_stage("workflow", self._run_pipeline)
+        except DownloadCancelled:
+            self._finish_cancelled()
+        except _DownloadStageError as exc:
+            self._handle_run_failure(exc.original)
+        finally:
+            self._close_thread_clients()
 
+    def _run_stage(self, stage: str, action: Callable[[], _T]) -> _T:
+        """Log the original error once and propagate a typed stage failure."""
+        try:
+            return action()
+        except (DownloadCancelled, _DownloadStageError):
+            raise
+        except Exception as exc:
+            if not self._cancelled.is_set():
+                code = "blocked" if isinstance(exc, TransportPolicyError) else "unexpected"
+                log_boundary_failure(logger, "orthanc.download", exc, code=code)
+            raise _DownloadStageError(stage, exc) from exc
+
+    def _connect(self) -> DicomWebClient:
+        if self._server_settings is not None or self._base_url:
+            client = self._make_thread_client()
+            self._thread_client = client
+            return client
+        return self._client
+
+    def _run_pipeline(self) -> None:
+        client = self._run_stage("connection", self._connect)
         logger.info(
             "[DIAG] worker run study=%s series_uids=%s client_type=%s",
             self._study_uid[:16],
             [s[:16] for s in self._series_uids],
-            type(_client).__name__,
+            type(client).__name__,
         )
+        if self._retrieve_service is not None:
+            self._retrieve_service.set_cancel_check(lambda: self._cancelled.is_set())
+        t_start = time.monotonic()
+        instances = self._run_stage("query", lambda: self._query_instances(client))
+        if instances is None:
+            return
+        if not instances:
+            self.signals.studies_ready.emit([])
+            self.signals.done.emit(self._session_id, self._study_uid)
+            return
+        if not self._run_stage("prefetch", self._prefetch_series):
+            return
+        result = self._run_stage("download", lambda: self._download_instances(instances))
+        if self._cancelled.is_set():
+            self._finish_cancelled()
+            return
+        self._run_stage("commit", lambda: self._complete_download(result, len(instances), t_start))
 
-        try:
-            if self._retrieve_service is not None:
-                self._retrieve_service.set_cancel_check(lambda: self._cancelled.is_set())
+    def _query_instances(self, client: DicomWebClient) -> list[tuple[str, str]] | None:
+        """Query each series and keep the first occurrence of every SOP UID."""
+        all_instances: list[tuple[str, str]] = []
 
-            t_start = time.monotonic()
-            all_instances: list[tuple[str, str]] = []
+        for series_uid in self._series_uids:
+            if self._cancelled.is_set():
+                self._finish_cancelled()
+                return None
+            from echo_personal_tool.infrastructure.i18n import tr
 
+            self.signals.status.emit(tr("orthanc.querying_instances", uid=series_uid[:12]))
+            t_q = time.monotonic()
+            instances = client.query_instances(self._study_uid, series_uid)
+            logger.info(
+                "[DIAG] worker query series=%s found=%d elapsed_s=%.2f",
+                series_uid[:16],
+                len(instances),
+                time.monotonic() - t_q,
+            )
+            for inst in instances:
+                all_instances.append((series_uid, inst.sop_instance_uid))
+
+        # Deduplicate by SOP instance UID — server may return duplicates.
+        seen: set[str] = set()
+        unique_instances: list[tuple[str, str]] = []
+        for series_uid, inst_uid in all_instances:
+            if inst_uid not in seen:
+                seen.add(inst_uid)
+                unique_instances.append((series_uid, inst_uid))
+        all_instances = unique_instances
+        return all_instances
+
+    def _prefetch_series(self) -> bool:
+        """Optionally prefetch C-MOVE series; failure remains non-fatal."""
+        if self._retrieve_service is not None and self._retrieve_service.default_source == "cmove":
             for series_uid in self._series_uids:
                 if self._cancelled.is_set():
                     self._finish_cancelled()
-                    return
-                from echo_personal_tool.infrastructure.i18n import tr
+                    return False
+                self.signals.status.emit(f"C-MOVE prefetch series {series_uid[:12]}…")
+                try:
+                    self._retrieve_service.prefetch_series(self._study_uid, series_uid)
+                except Exception as exc:  # prefetch is optional; keep diagnostics structured
+                    log_boundary_failure(logger, "orthanc.download", exc, code="unexpected")
+        return True
 
-                self.signals.status.emit(tr("orthanc.querying_instances", uid=series_uid[:12]))
-                t_q = time.monotonic()
-                instances = _client.query_instances(self._study_uid, series_uid)
-                logger.info(
-                    "[DIAG] worker query series=%s found=%d elapsed_s=%.2f",
-                    series_uid[:16],
-                    len(instances),
-                    time.monotonic() - t_q,
+    def _download_instances(self, all_instances: list[tuple[str, str]]) -> _DownloadResults:
+        """Download in parallel, joining all workers before returning."""
+        total = len(all_instances)
+        logger.info(
+            "[DIAG] worker start download study=%s total_instances=%d concurrency=%d",
+            self._study_uid[:16],
+            total,
+            _MAX_CONCURRENT_DOWNLOADS,
+        )
+
+        self.signals.progress.emit(0, total, self._series_uids[0])
+        from echo_personal_tool.infrastructure.i18n import tr_plural
+
+        self.signals.status.emit(tr_plural("orthanc.downloading_count", total))
+
+        saved_count = 0
+        failed_count = 0
+        errors: list[str] = []
+        total_payload_bytes = 0
+        max_payload_bytes = 0
+
+        pool = ThreadPoolExecutor(max_workers=_MAX_CONCURRENT_DOWNLOADS)
+        try:
+            futures = {}
+            for series_uid, instance_uid in all_instances:
+                if self._cancelled.is_set():
+                    break
+                future = pool.submit(
+                    self._download_one,
+                    self._study_uid,
+                    series_uid,
+                    instance_uid,
                 )
-                for inst in instances:
-                    all_instances.append((series_uid, inst.sop_instance_uid))
+                futures[future] = (series_uid, instance_uid)
 
-            # Deduplicate by SOP instance UID — server may return duplicates.
-            seen: set[str] = set()
-            unique_instances: list[tuple[str, str]] = []
-            for series_uid, inst_uid in all_instances:
-                if inst_uid not in seen:
-                    seen.add(inst_uid)
-                    unique_instances.append((series_uid, inst_uid))
-            all_instances = unique_instances
+            for future in as_completed(futures):
+                if self._cancelled.is_set():
+                    break
 
-            total = len(all_instances)
-            if total == 0:
-                self.signals.studies_ready.emit([])
-                self.signals.done.emit(self._session_id, self._study_uid)
-                return
-
-            if self._retrieve_service is not None and self._retrieve_service.default_source == "cmove":
-                for series_uid in self._series_uids:
-                    if self._cancelled.is_set():
-                        self._finish_cancelled()
-                        return
-                    self.signals.status.emit(f"C-MOVE prefetch series {series_uid[:12]}…")
-                    try:
-                        self._retrieve_service.prefetch_series(self._study_uid, series_uid)
-                    except Exception as exc:  # prefetch is optional; keep diagnostics structured
-                        log_boundary_failure(logger, "orthanc.download", exc, code="unexpected")
-
-            logger.info(
-                "[DIAG] worker start download study=%s total_instances=%d concurrency=%d",
-                self._study_uid[:16],
-                total,
-                _MAX_CONCURRENT_DOWNLOADS,
-            )
-
-            self.signals.progress.emit(0, total, self._series_uids[0])
-            from echo_personal_tool.infrastructure.i18n import tr_plural
-
-            self.signals.status.emit(tr_plural("orthanc.downloading_count", total))
-
-            saved_count = 0
-            failed_count = 0
-            errors: list[str] = []
-            total_payload_bytes = 0
-            max_payload_bytes = 0
-
-            pool = ThreadPoolExecutor(max_workers=_MAX_CONCURRENT_DOWNLOADS)
-            try:
-                futures = {}
-                for series_uid, instance_uid in all_instances:
-                    if self._cancelled.is_set():
-                        break
-                    future = pool.submit(
-                        self._download_one,
-                        self._study_uid,
-                        series_uid,
-                        instance_uid,
-                    )
-                    futures[future] = (series_uid, instance_uid)
-
-                for future in as_completed(futures):
-                    if self._cancelled.is_set():
-                        break
-
-                    series_uid, instance_uid = futures[future]
-                    try:
-                        result = future.result()
-                        if isinstance(result, bytes):
-                            payload_size = len(result)
-                            with self._lock:
-                                saved_count += 1
-                                total_payload_bytes += payload_size
-                                max_payload_bytes = max(max_payload_bytes, payload_size)
-                        else:
-                            reason = (
-                                result.reason if isinstance(result, DownloadFailure) else "Instance download failed"
-                            )
-                            with self._lock:
-                                failed_count += 1
-                                errors.append(reason)
-                    except DownloadCancelled:
-                        break
-                    except Exception:  # reviewed boundary
-                        # never aggregate raw exception text (URLs,
-                        # paths, server replies) into the dialog error list.
+                series_uid, instance_uid = futures[future]
+                try:
+                    result = future.result()
+                    if isinstance(result, bytes):
+                        payload_size = len(result)
+                        with self._lock:
+                            saved_count += 1
+                            total_payload_bytes += payload_size
+                            max_payload_bytes = max(max_payload_bytes, payload_size)
+                    else:
+                        reason = result.reason if isinstance(result, DownloadFailure) else "Instance download failed"
                         with self._lock:
                             failed_count += 1
-                            errors.append("Instance download failed")
-
+                            errors.append(reason)
+                except DownloadCancelled:
+                    break
+                except Exception as exc:  # worker boundary: report a safe per-instance failure
+                    log_boundary_failure(logger, "orthanc.download", exc, code="unexpected")
+                    # never aggregate raw exception text (URLs,
+                    # paths, server replies) into the dialog error list.
                     with self._lock:
-                        done = saved_count + failed_count
-                    self.signals.progress.emit(done, total, series_uid)
-                    from echo_personal_tool.infrastructure.i18n import tr
+                        failed_count += 1
+                        errors.append("Instance download failed")
 
-                    self.signals.status.emit(tr("orthanc.downloaded", done=str(done), total=str(total)))
-            finally:
-                # Join all running downloads *before* touching the session cache:
-                # on cancel, clear_session() must never race with a worker thread
-                # that is still saving an instance (which would recreate the dir).
-                pool.shutdown(wait=True, cancel_futures=self._cancelled.is_set())
+                with self._lock:
+                    done = saved_count + failed_count
+                self.signals.progress.emit(done, total, series_uid)
+                from echo_personal_tool.infrastructure.i18n import tr
 
-            if self._cancelled.is_set():
-                self._finish_cancelled()
-                return
+                self.signals.status.emit(tr("orthanc.downloaded", done=str(done), total=str(total)))
+        finally:
+            # Join all running downloads *before* touching the session cache:
+            # on cancel, clear_session() must never race with a worker thread
+            # that is still saving an instance (which would recreate the dir).
+            pool.shutdown(wait=True, cancel_futures=self._cancelled.is_set())
+        return _DownloadResults(saved_count, failed_count, errors, total_payload_bytes, max_payload_bytes)
 
-            elapsed_total = time.monotonic() - t_start
-            avg_payload_kb = total_payload_bytes / saved_count / 1024.0 if saved_count else 0.0
-            logger.info(
-                "[DIAG] worker finished study=%s saved=%d failed=%d elapsed_s=%.1f avg_kb=%.0f max_kb=%.0f mbit_s=%.1f",
-                self._study_uid[:16],
-                saved_count,
-                failed_count,
-                elapsed_total,
-                avg_payload_kb,
-                max_payload_bytes / 1024.0,
-                (total_payload_bytes * 8 / 1e6) / elapsed_total if elapsed_total > 0 else 0.0,
-            )
+    def _complete_download(self, result: _DownloadResults, total: int, t_start: float) -> None:
+        """Publish the final metadata and success or partial-failure signals."""
+        saved_count = result.saved_count
+        failed_count = result.failed_count
+        errors = result.errors
+        total_payload_bytes = result.total_payload_bytes
+        max_payload_bytes = result.max_payload_bytes
+        from echo_personal_tool.infrastructure.i18n import tr
 
-            if failed_count == 0:
-                self.signals.progress.emit(total, total, self._series_uids[-1])
+        elapsed_total = time.monotonic() - t_start
+        avg_payload_kb = total_payload_bytes / saved_count / 1024.0 if saved_count else 0.0
+        logger.info(
+            "[DIAG] worker finished study=%s saved=%d failed=%d elapsed_s=%.1f avg_kb=%.0f max_kb=%.0f mbit_s=%.1f",
+            self._study_uid[:16],
+            saved_count,
+            failed_count,
+            elapsed_total,
+            avg_payload_kb,
+            max_payload_bytes / 1024.0,
+            (total_payload_bytes * 8 / 1e6) / elapsed_total if elapsed_total > 0 else 0.0,
+        )
+
+        if failed_count == 0:
+            self.signals.progress.emit(total, total, self._series_uids[-1])
+            self.signals.studies_ready.emit(self._build_studies_metadata())
+            self.signals.done.emit(self._session_id, self._study_uid)
+        else:
+            detail = aggregate_error_messages(errors)
+            message = tr("orthanc.downloaded", done=str(saved_count), total=str(total))
+            if detail:
+                message = tr("orthanc.downloaded_with_errors", saved=str(saved_count), total=str(total), detail=detail)
+            if saved_count > 0:
+                self.signals.partial_failed.emit(self._study_uid, message)
                 self.signals.studies_ready.emit(self._build_studies_metadata())
                 self.signals.done.emit(self._session_id, self._study_uid)
             else:
-                detail = aggregate_error_messages(errors)
-                message = tr("orthanc.downloaded", done=str(saved_count), total=str(total))
-                if detail:
-                    message = tr(
-                        "orthanc.downloaded_with_errors", saved=str(saved_count), total=str(total), detail=detail
-                    )
-                if saved_count > 0:
-                    self.signals.partial_failed.emit(self._study_uid, message)
-                    self.signals.studies_ready.emit(self._build_studies_metadata())
-                    self.signals.done.emit(self._session_id, self._study_uid)
-                else:
-                    self.signals.failed.emit(self._study_uid, message)
+                self.signals.failed.emit(self._study_uid, message)
 
-        except DownloadCancelled:
+    def _handle_run_failure(self, exc: Exception) -> None:
+        """Translate failures to safe messages at the worker/UI boundary."""
+        if self._cancelled.is_set():
             self._finish_cancelled()
-        except Exception as exc:
-            if self._cancelled.is_set():
-                self._finish_cancelled()
-                return
-            if isinstance(exc, TransportPolicyError):
-                # Do not forward even a typed exception's formatted details:
-                # messages can gain endpoint data as policy diagnostics evolve.
-                log_boundary_failure(logger, "orthanc.download", exc, code="blocked")
-                from echo_personal_tool.infrastructure.i18n import tr
+            return
+        if isinstance(exc, TransportPolicyError):
+            # Do not forward even a typed exception's formatted details:
+            # messages can gain endpoint data as policy diagnostics evolve.
+            from echo_personal_tool.infrastructure.i18n import tr
 
-                self.signals.failed.emit(self._study_uid, tr("orthanc.transport_policy_blocked"))
-                return
-            # No traceback or exception text crosses the UI/log boundary.
-            log_boundary_failure(logger, "orthanc.download", exc, code="unexpected")
-            self.signals.failed.emit(self._study_uid, "Study download failed")
-        finally:
-            if self._thread_client is not None:
-                self._thread_client.close()
-                self._thread_client = None
-            with self._lock:
-                clients = list(self._thread_local_clients)
-                self._thread_local_clients.clear()
-            for c in clients:
-                try:
-                    c.close()
-                except Exception as exc:
-                    log_boundary_failure(logger, "orthanc.download", exc, code="cleanup", level=logging.DEBUG)
+            self.signals.failed.emit(self._study_uid, tr("orthanc.transport_policy_blocked"))
+            return
+        # No traceback or exception text crosses the UI/log boundary.
+        self.signals.failed.emit(self._study_uid, "Study download failed")
+
+    def _close_thread_clients(self) -> None:
+        """Close owned query and per-thread download clients."""
+        if self._thread_client is not None:
+            self._thread_client.close()
+            self._thread_client = None
+        with self._lock:
+            clients = list(self._thread_local_clients)
+            self._thread_local_clients.clear()
+        for c in clients:
+            try:
+                c.close()
+            except Exception as exc:
+                log_boundary_failure(logger, "orthanc.download", exc, code="cleanup", level=logging.DEBUG)
 
     def _make_thread_client(self) -> _ThreadOwnedWebClient:
         if self._server_settings is not None:

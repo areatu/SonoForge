@@ -1,6 +1,5 @@
 {
   "functions": {
-    "application/workers/orthanc_download_worker.py::OrthancDownloadWorker.run": 201,
     "presentation/user_preferences_dialog.py::UserPreferencesDialog._build_pages": 328,
     "presentation/bullseye_widget.py::BullseyeWidget.paintEvent": 221
   },

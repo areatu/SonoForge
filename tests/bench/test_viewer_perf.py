@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
+from statistics import median
 
 import numpy as np
 import pytest
@@ -92,14 +94,13 @@ def test_bench_frame_cache_evict(benchmark, tmp_path: Path) -> None:
 
 
 def test_wl_lut_faster_than_legacy_sanity(uint16_frame: np.ndarray) -> None:
-    """Quick sanity (runs in default suite): LUT not slower than legacy on tiny frame."""
+    """Compare warmed-up paths across alternating samples to limit scheduling noise."""
     small = uint16_frame[:64, :64]
-    t0 = time.perf_counter()
-    for _ in range(5):
+
+    def legacy() -> None:
         _legacy_wl_path(small)
-    legacy_ms = (time.perf_counter() - t0) * 1000
-    t0 = time.perf_counter()
-    for _ in range(5):
+
+    def lut() -> None:
         apply_wl_lut(
             small,
             dr_low_pct=0.0,
@@ -107,5 +108,24 @@ def test_wl_lut_faster_than_legacy_sanity(uint16_frame: np.ndarray) -> None:
             window_scale=0.8,
             level_offset=0.0,
         )
-    lut_ms = (time.perf_counter() - t0) * 1000
-    assert lut_ms <= legacy_ms * 1.5 + 1.0
+
+    def measure(path: Callable[[], None]) -> float:
+        start = time.perf_counter()
+        for _ in range(5):
+            path()
+        return (time.perf_counter() - start) * 1000
+
+    # Exclude one-off setup and interleave the samples so a brief scheduler
+    # pause cannot by itself decide the comparison between sub-ms operations.
+    legacy()
+    lut()
+    legacy_samples: list[float] = []
+    lut_samples: list[float] = []
+    for index in range(7):
+        if index % 2:
+            lut_samples.append(measure(lut))
+            legacy_samples.append(measure(legacy))
+        else:
+            legacy_samples.append(measure(legacy))
+            lut_samples.append(measure(lut))
+    assert median(lut_samples) <= median(legacy_samples) * 1.5 + 1.0

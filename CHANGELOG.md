@@ -28,6 +28,10 @@
 
 ## Unreleased
 
+- `refactor(arch)`: первые два среза рекомендации №1 аудита — загрузка Orthanc и валидация импорта разделены на этапы; CC 37 → 3 и 38 → 3. ([полностью](changelog.d/035-refactor-arch-audit-complexity.md))
+
+- `docs(audit)`: опубликован комплексный аудит 2026-12-14 с уточнениями и статусом рекомендаций. ([полностью](changelog.d/034-docs-audit-2026-12-14.md))
+
 - `refactor(arch)`: аудит 2026-12-14, рекомендация №2 — пакет `ui/` упразднён и слит в `presentation/` (17 модулей strain/STE + `ste/`, четыре реэкспорт-шима удалены), направление `presentation>ui` теперь запрещено с нулевым базлайном и закреплено архитектурными тестами. ([полностью](changelog.d/033-refactor-arch-ui-package-merge.md))
 - `refactor(arch)`: аудит 2026-12-06 — хвост CC ≥ 40 исчерпан: `loads`/`_decode` 43/40 → 5/10, `summary` 43 → 2, `try_parse_from_dataset` 43 → 9, `detect_samsung_doppler_scales` 43 → 1, `parse_annotation` 41 → 1, `show_result` 53 → 2, `update_from_snapshot` 39 → 6, `refresh_start_page_recents` 38 → 3; блоков ≥ 40 в `src` 10 → 0. ([полностью](changelog.d/032-refactor-audit-cc-exhausted.md))
 - `refactor(arch)`: аудит 2026-12-06 — первые два участка хвоста CC ≥ 40: `resolve_study_views` 42 → 4, `format_study_details` 45 → 8, блоков ≥ 40 в `src` 10 → 8, поведение подтверждено дифференциальной сверкой и мутациями. ([полностью](changelog.d/031-refactor-audit-cc-tail.md))
