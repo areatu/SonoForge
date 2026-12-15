@@ -176,6 +176,50 @@ def test_local_scanner_builds_dicom_study_tree(tmp_path: Path) -> None:
     assert sum(len(s.instances) for s in studies[0].series) == 2
 
 
+def test_malformed_study_date_is_recovered_but_parser_bugs_propagate(tmp_path: Path, monkeypatch) -> None:
+    from echo_personal_tool.infrastructure import local_scanner as scanner_module
+
+    path = tmp_path / "a.dcm"
+    write_synthetic_dicom(path)
+    scanner = LocalMediaDirectoryScanner()
+
+    def invalid_date(_dataset):
+        raise ValueError("invalid DICOM date")
+
+    monkeypatch.setattr(scanner_module, "parse_study_datetime", invalid_date)
+    dataset, info = scanner._parse_header(path)
+    assert dataset is not None
+    assert info is not None and info.study_datetime is None
+
+    scanner._header_info.clear()
+
+    def parser_bug(_dataset):
+        raise RuntimeError("unexpected parser defect")
+
+    monkeypatch.setattr(scanner_module, "parse_study_datetime", parser_bug)
+    import pytest
+
+    with pytest.raises(RuntimeError, match="unexpected parser defect"):
+        scanner._parse_header(path)
+
+
+def test_unexpected_header_reader_failure_propagates(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+
+    from echo_personal_tool.infrastructure import local_scanner as scanner_module
+
+    path = tmp_path / "a.dcm"
+    write_synthetic_dicom(path)
+    scanner = LocalMediaDirectoryScanner()
+
+    def broken_reader(*_args, **_kwargs):
+        raise RuntimeError("unexpected reader defect")
+
+    monkeypatch.setattr(scanner_module.pydicom, "dcmread", broken_reader)
+    with pytest.raises(RuntimeError, match="unexpected reader defect"):
+        scanner._parse_header(path)
+
+
 def test_each_dicom_is_parsed_once_per_scan(tmp_path: Path, monkeypatch) -> None:
     """Э3/П.4: one header parse per file.
 

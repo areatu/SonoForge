@@ -44,7 +44,7 @@ def current_simpson_basis(
         method = lvef.method if lvef and lvef.method else ""
         calibration = session.active_calibration
         return simpson_basis_from_contours(session.contours, pixel_spacing, method=method, calibration=calibration)
-    except Exception as exc:  # a stale contour set must not break the record
+    except Exception as exc:  # a stale contour set must not break the record  # noqa: BLE001
         log_boundary_failure(logger, "simpson.basis", exc, code="invalid", level=logging.DEBUG)
         return None
 
@@ -80,7 +80,7 @@ def current_doppler_basis(v: Any, session: StudyMeasurementData) -> DopplerBasis
                     calibration = cal
                     break
         return doppler_basis_from_dto(dto, calibration, instance_uid)
-    except Exception as exc:  # a stale DTO must not break the record
+    except Exception as exc:  # a stale DTO must not break the record  # noqa: BLE001
         log_boundary_failure(logger, "doppler.basis", exc, code="invalid", level=logging.DEBUG)
         return None
 

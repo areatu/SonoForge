@@ -136,7 +136,7 @@ class StrainWindow(QMainWindow):
             geo = settings_store_for("SonoForge", "StrainWindow").read("geometry")
             if isinstance(geo, QByteArray):
                 self.restoreGeometry(geo)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "strain.window", exc, code="unexpected", level=logging.DEBUG)
 
         # Central widget. The window floats over the dark main viewer and used
@@ -428,7 +428,7 @@ class StrainWindow(QMainWindow):
                 ps = getattr(result, "pixel_spacing_mm", None)
                 if ps is not None and len(ps) == 2:
                     self._pixel_spacing_mm = (float(ps[0]), float(ps[1]))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log_boundary_failure(logger, "strain.window", exc, code="invalid", level=logging.DEBUG)
 
         # Record this view in the study; the newest run of a view wins.
@@ -1448,7 +1448,7 @@ class StrainWindow(QMainWindow):
 
             settings = settings_store_for("SonoForge", "StrainWindow")
             settings.write("geometry", self.saveGeometry())
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "strain.window", exc, code="cleanup", level=logging.DEBUG)
         self.closed.emit()
         super().closeEvent(event)

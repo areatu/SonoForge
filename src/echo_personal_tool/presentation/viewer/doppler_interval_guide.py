@@ -192,7 +192,7 @@ class DopplerIntervalGuide:
             return
         try:
             self._plot.removeItem(item)
-        except Exception as exc:  # plot teardown boundary
+        except Exception as exc:  # plot teardown boundary  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
 
     # -- geometry -------------------------------------------------------------

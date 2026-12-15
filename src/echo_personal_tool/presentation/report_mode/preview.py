@@ -83,7 +83,7 @@ def _growth_norm_ids() -> frozenset[str]:
 
     try:
         return frozenset(cached_norms().measurement_ids())
-    except Exception:  # a broken norms table must not kill the sheet
+    except Exception:  # a broken norms table must not kill the sheet  # noqa: BLE001
         return frozenset()
 
 
@@ -391,7 +391,7 @@ class ReportPreview(QWidget):
             return False
         try:
             document = self._provider()
-        except Exception as exc:  # a broken snapshot must not kill the mode
+        except Exception as exc:  # a broken snapshot must not kill the mode  # noqa: BLE001
             log_boundary_failure(logger, "report.render", exc, code="unexpected", level=logging.WARNING)
             self._show_status("report_mode.render_failed")
             return False

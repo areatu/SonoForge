@@ -698,7 +698,7 @@ def notify_listener_settings_changed() -> None:
     for callback in list(_listener_settings_callbacks):
         try:
             callback()
-        except Exception:  # a broken listener callback must not block saving
+        except Exception:  # a broken listener callback must not block saving  # noqa: BLE001
             logging.getLogger(__name__).warning("listener settings callback failed")
 
 
@@ -782,5 +782,5 @@ class _DimseEchoTask(QRunnable):
                 self._signals.result.emit(True, "")
             else:
                 self._signals.result.emit(False, "no response")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._signals.result.emit(False, str(exc))

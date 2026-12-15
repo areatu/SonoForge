@@ -77,7 +77,7 @@ class EchoTemplateWorker(QRunnable):
         except multiprocessing.TimeoutError:
             self.signals.timed_out.emit()
             return
-        except Exception:  # hard boundary: never expose paths/PHI in worker failures
+        except Exception:  # hard boundary: never expose paths/PHI in worker failures  # noqa: BLE001
             self.signals.failed.emit("template_inference")
             return
         self.signals.finished.emit(prediction)

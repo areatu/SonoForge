@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import struct
 import time
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -36,7 +37,7 @@ from echo_personal_tool.infrastructure.dicom_metadata_mapper import (
     map_instance_metadata,
     parse_study_datetime,
 )
-from echo_personal_tool.infrastructure.dicom_validator import validate_dicom_header
+from echo_personal_tool.infrastructure.dicom_validator import InvalidDicomError, validate_dicom_header
 from echo_personal_tool.infrastructure.fake_dicom_web_client import FakeDicomWebClient
 from echo_personal_tool.infrastructure.orthanc_cache import OrthancCacheQuotaExceeded
 from echo_personal_tool.infrastructure.orthanc_client import (
@@ -218,7 +219,7 @@ class OrthancDownloadWorker(QRunnable):
         if self._retrieve_service is not None:
             try:
                 self._retrieve_service.cancel_inflight()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log_boundary_failure(logger, "orthanc.download", exc, code="unexpected", level=logging.DEBUG)
         thread_client = self._thread_client
         if thread_client is not None:
@@ -228,7 +229,7 @@ class OrthancDownloadWorker(QRunnable):
         for c in clients:
             try:
                 c.cancel_inflight()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log_boundary_failure(logger, "orthanc.download", exc, code="unexpected", level=logging.DEBUG)
 
     @Slot()
@@ -329,7 +330,7 @@ class OrthancDownloadWorker(QRunnable):
                 self.signals.status.emit(f"C-MOVE prefetch series {series_uid[:12]}…")
                 try:
                     self._retrieve_service.prefetch_series(self._study_uid, series_uid)
-                except Exception as exc:  # prefetch is optional; keep diagnostics structured
+                except Exception as exc:  # prefetch is optional; keep diagnostics structured  # noqa: BLE001
                     log_boundary_failure(logger, "orthanc.download", exc, code="unexpected")
         return True
 
@@ -388,7 +389,7 @@ class OrthancDownloadWorker(QRunnable):
                             errors.append(reason)
                 except DownloadCancelled:
                     break
-                except Exception as exc:  # worker boundary: report a safe per-instance failure
+                except Exception as exc:  # worker boundary: report a safe per-instance failure  # noqa: BLE001
                     log_boundary_failure(logger, "orthanc.download", exc, code="unexpected")
                     # never aggregate raw exception text (URLs,
                     # paths, server replies) into the dialog error list.
@@ -473,7 +474,7 @@ class OrthancDownloadWorker(QRunnable):
         for c in clients:
             try:
                 c.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log_boundary_failure(logger, "orthanc.download", exc, code="cleanup", level=logging.DEBUG)
 
     def _make_thread_client(self) -> _ThreadOwnedWebClient:
@@ -580,7 +581,7 @@ class OrthancDownloadWorker(QRunnable):
                 data = self._retrieve_service.retrieve_instance(study_uid, series_uid, instance_uid)
             except DownloadCancelled:
                 raise
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 return self._download_failed(instance_uid, "retrieve", exc, retryable=True)
             return self._store_instance(study_uid, series_uid, instance_uid, data)
 
@@ -595,7 +596,7 @@ class OrthancDownloadWorker(QRunnable):
             data = client.download_instance(study_uid, series_uid, instance_uid)
         except DownloadCancelled:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             return self._download_failed(instance_uid, "download", exc, retryable=True)
         return self._store_instance(study_uid, series_uid, instance_uid, data)
 
@@ -634,7 +635,7 @@ class OrthancDownloadWorker(QRunnable):
 
             logger.warning("[DIAG] cache quota reached instance=%s", instance_uid[:16])
             return DownloadFailure(tr("orthanc.cache_quota_exceeded"), retryable=False)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             return self._download_failed(instance_uid, "cache write", exc, retryable=False)
         return data
 
@@ -645,6 +646,7 @@ class OrthancDownloadWorker(QRunnable):
     def _build_studies_metadata(self) -> list[StudyMetadata]:
         """Parse DICOM headers from saved files to build StudyMetadata."""
         import pydicom
+        from pydicom.errors import InvalidDicomError as PydicomInvalidDicomError
 
         study_dirs = tuple(
             path
@@ -676,7 +678,15 @@ class OrthancDownloadWorker(QRunnable):
                         validate_dicom_header(dcm_path)
                         ds = pydicom.dcmread(str(dcm_path), stop_before_pixels=True, force=True)
                         instance = map_instance_metadata(ds, path=dcm_path)
-                    except Exception as exc:
+                    except (
+                        InvalidDicomError,
+                        PydicomInvalidDicomError,
+                        EOFError,
+                        OSError,
+                        ValueError,
+                        TypeError,
+                        struct.error,
+                    ) as exc:
                         log_boundary_failure(logger, "orthanc.download", exc, code="io")
                         continue
                     if instance.sop_instance_uid in seen_instance_uids:
@@ -686,10 +696,8 @@ class OrthancDownloadWorker(QRunnable):
                     if study_datetime is None:
                         try:
                             study_datetime = parse_study_datetime(ds)
-                        except Exception as exc:
-                            log_boundary_failure(
-                                logger, "orthanc.download", exc, code="unexpected", level=logging.DEBUG
-                            )
+                        except ValueError as exc:
+                            log_boundary_failure(logger, "orthanc.download", exc, code="invalid", level=logging.DEBUG)
 
         if not instances_by_series:
             return []

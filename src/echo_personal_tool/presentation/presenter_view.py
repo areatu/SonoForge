@@ -440,7 +440,7 @@ class PresenterWindow(QWidget):
             return None
         try:
             return qimage_brightness(viewport.grabFramebuffer())
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(
                 logger, "presenter_view.framebuffer_brightness", exc, code="invalid", level=logging.DEBUG
             )
@@ -570,11 +570,11 @@ class PresenterWindow(QWidget):
         ):
             try:
                 self._viewer._view.removeItem(item)
-            except Exception as exc:  # teardown-safe
+            except Exception as exc:  # teardown-safe  # noqa: BLE001
                 log_boundary_failure(logger, "presenter.sync", exc, code="cleanup", level=logging.DEBUG)
         try:
             self._viewer.disconnect_display_controls()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "presenter.sync", exc, code="cleanup", level=logging.DEBUG)
         self.close()
 
@@ -598,7 +598,7 @@ class PresenterWindow(QWidget):
             image_pos = speaker._view.mapSceneToView(scene)
             scene_here = self._viewer._view.mapViewToScene(image_pos)
             return self._viewer._graphics.mapFromScene(scene_here)
-        except Exception as exc:  # a stale scene must not break hit-testing
+        except Exception as exc:  # a stale scene must not break hit-testing  # noqa: BLE001
             log_boundary_failure(logger, "presenter_view.hit_test", exc, code="invalid", level=logging.DEBUG)
             return None
 
@@ -959,14 +959,14 @@ class PresenterMode(QObject):
             logger.debug("Presenter viewer has no controller reference hook")
         try:
             viewer.set_scroll_debounce_ms(self._host._controller.playback_config.scroll_debounce_ms)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "presenter.sync", exc, code="unexpected", level=logging.DEBUG)
         # The same W/L/DR sliders drive both viewers — live tone
         # adjustments reach the audience immediately.
         try:
             controls = self._host._tool_panel.controls
             viewer.bind_display_controls(controls.window_slider, controls.level_slider, controls.dr_slider)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "presenter.sync", exc, code="unexpected", level=logging.DEBUG)
         self._window = window
         window.start()
@@ -1000,7 +1000,7 @@ class PresenterMode(QObject):
 
             pg_version = str(getattr(pg, "__version__", "?"))
             use_opengl = bool(pg.getConfigOption("useOpenGL"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             pg_version, use_opengl = "?", None
         try:
             from PySide6.QtCore import qVersion
@@ -1008,7 +1008,7 @@ class PresenterMode(QObject):
 
             qt_version = qVersion()
             platform_name = QGuiApplication.platformName()
-        except Exception:
+        except Exception:  # noqa: BLE001
             qt_version, platform_name = "?", "?"
         app = QApplication.instance()
         screens = [
@@ -1127,7 +1127,7 @@ class PresenterMode(QObject):
             source = getattr(host_doppler, host_attr, None) if host_doppler is not None else None
             try:
                 mirrored = self._mirror_plot_item(source, live_item)
-            except Exception:  # probe is best effort
+            except Exception:  # probe is best effort  # noqa: BLE001
                 mirrored = False
             if mirrored:
                 live_item.show()
@@ -1153,7 +1153,7 @@ class PresenterMode(QObject):
                 if source_points is not None
                 else []
             )
-        except Exception:  # probe is best effort
+        except Exception:  # probe is best effort  # noqa: BLE001
             spots = []
         if spots:
             window._live_vessel_points.setData(spots)
@@ -1172,7 +1172,7 @@ class PresenterMode(QObject):
                 window._live_vessel_text.textItem.setHtml(source_text.textItem.toHtml())
                 window._live_vessel_text.setPos(source_text.pos())
                 mirrored = True
-            except Exception:  # probe is best effort
+            except Exception:  # probe is best effort  # noqa: BLE001
                 mirrored = False
         if mirrored:
             window._live_vessel_text.show()
@@ -1202,7 +1202,7 @@ class PresenterMode(QObject):
         except (RuntimeError, AttributeError) as exc:
             self._diag.exception("live_preview", exc)
             return
-        except Exception as exc:  # preview must never fatal
+        except Exception as exc:  # preview must never fatal  # noqa: BLE001
             self._diag.exception("live_preview", exc)
 
     def _record_forward_ms(self, ms: float) -> None:
@@ -1246,7 +1246,7 @@ class PresenterMode(QObject):
         try:
             viewer.set_state(self._host._controller.state_manager.snapshot)
             pushed["initial_state"] = True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._diag.exception("sync_initial_state", exc)
         try:
             text = self._host._viewer._results_overlay_label.text()
@@ -1312,7 +1312,7 @@ class PresenterMode(QObject):
                 diag.counter("frames_skipped")
                 return
             snapshot = self._render_forward_frame(window, image, playing=playing)
-        except Exception as exc:  # recorded, never fatal
+        except Exception as exc:  # recorded, never fatal  # noqa: BLE001
             diag.counter("forward_errors")
             diag.exception("forward_frame", exc)
             return
@@ -1334,7 +1334,7 @@ class PresenterMode(QObject):
             if self._teaching_display_index != state.current_frame_index:
                 window.teaching_layer.clear()
                 self._teaching_display_index = None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._diag.counter("forward_errors")
             self._diag.exception("forward_state", exc)
             return
@@ -1347,7 +1347,7 @@ class PresenterMode(QObject):
             return
         try:
             window.viewer().set_results_overlay(text)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._diag.counter("forward_errors")
             self._diag.exception("forward_results_overlay", exc)
             return
@@ -1360,7 +1360,7 @@ class PresenterMode(QObject):
             return
         try:
             window.set_pane_badges(left, right)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._diag.counter("forward_errors")
             self._diag.exception("forward_pane_badges", exc)
 
@@ -1393,7 +1393,7 @@ class PresenterMode(QObject):
             viewer.apply_contours(fresh)
             viewer._refresh_frame_overlays()
             window._live_contour_item.hide()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._diag.counter("forward_errors")
             self._diag.exception("forward_contours", exc)
             return
@@ -1412,7 +1412,7 @@ class PresenterMode(QObject):
         try:
             snapshot = self._host._controller.state_manager.snapshot
             window.viewer().set_state(replace(snapshot, linear_measurements=tuple(measurements)))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._diag.counter("forward_errors")
             self._diag.exception("forward_linear_measurements", exc)
             return
@@ -1425,7 +1425,7 @@ class PresenterMode(QObject):
             return
         try:
             window.viewer().set_results_overlay_position(float(x_ratio), float(y_ratio))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._diag.counter("forward_errors")
             self._diag.exception("forward_overlay_position", exc)
             return
@@ -1458,7 +1458,7 @@ class PresenterMode(QObject):
                 audience.doppler.apply_calibration_state(calibration, persist=False)
             # Vessel results (PSV/EDV dots + results text) are mirrored
             # WYSIWYG by the 30 Hz live tick — see _sync_live_overlays.
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._diag.counter("forward_errors")
             self._diag.exception("forward_doppler", exc)
             return
@@ -1499,7 +1499,7 @@ class PresenterMode(QObject):
     def _notify_active(self) -> None:
         try:
             self._host._presenter_active_changed(self.active)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "presenter.sync", exc, code="cleanup", level=logging.DEBUG)
 
     def _on_window_destroyed(self, *args) -> None:
@@ -1542,7 +1542,7 @@ class PresenterMode(QObject):
                 value = getattr(current, name)
                 if value != getattr(snapshot, name):
                     setattr(base, name, value)
-            except Exception as exc:  # one bad field must not abort the merge
+            except Exception as exc:  # one bad field must not abort the merge  # noqa: BLE001
                 log_boundary_failure(
                     logger, "presenter_view.preference_merge", exc, code="invalid", level=logging.DEBUG
                 )
@@ -1642,11 +1642,11 @@ class PresenterMode(QObject):
             )
 
             save_user_preferences(preferences)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "presenter.sync", exc, code="io", level=logging.WARNING)
 
     def _show_status(self, message: str) -> None:
         try:
             self._host._show_status(message)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "presenter.sync", exc, code="cleanup", level=logging.DEBUG)

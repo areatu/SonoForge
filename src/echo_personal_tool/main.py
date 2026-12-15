@@ -144,7 +144,7 @@ def _cleanup_winmm() -> None:
             import ctypes
 
             ctypes.windll.winmm.timeEndPeriod(1)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(_LOG, "runtime.startup", exc, code="cleanup", level=logging.DEBUG)
 
 
@@ -271,7 +271,7 @@ def _maybe_show_measurement_persistence_notice(window: MainWindow) -> None:
         box.exec()
         if box.clickedButton() is settings_button:
             window._show_user_preferences()
-    except Exception as exc:  # a notice must never break startup
+    except Exception as exc:  # a notice must never break startup  # noqa: BLE001
         log_boundary_failure(_LOG, "runtime.startup", exc, code="unexpected", level=logging.DEBUG)
 
 
@@ -300,7 +300,7 @@ def _maybe_show_ui_scale_hint(window: MainWindow) -> None:
         box.exec()
         if box.clickedButton() is open_button:
             window._show_user_preferences()
-    except Exception as exc:  # a hint must never break startup
+    except Exception as exc:  # a hint must never break startup  # noqa: BLE001
         log_boundary_failure(_LOG, "runtime.startup", exc, code="unexpected", level=logging.DEBUG)
 
 
@@ -377,7 +377,7 @@ def _run_application(app: QApplication, services: AppServices) -> int:
 
         use_opengl, _reason = detect_opengl_capability()
         pg.setConfigOptions(useOpenGL=use_opengl)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log_boundary_failure(_LOG, "runtime.opengl", exc, code="unexpected", level=logging.WARNING)
 
     # Set application icon (window icon + taskbar)
@@ -406,7 +406,7 @@ def _run_application(app: QApplication, services: AppServices) -> int:
 
             if not check_models():
                 show_setup_dialog()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(_LOG, "runtime.setup", exc, code="unexpected", level=logging.WARNING)
     ensure_bundled_fonts_loaded()
     from echo_personal_tool.infrastructure.i18n import set_language

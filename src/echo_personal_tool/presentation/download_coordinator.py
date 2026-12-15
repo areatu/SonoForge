@@ -249,7 +249,7 @@ class DownloadCoordinator:
         window = self._window
         try:
             close_dicom_web_client(client)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "dicom.orthanc", exc, code="cleanup", level=logging.DEBUG)
         result = dialog.result_data()
         downloaded = dialog.downloaded_studies()
@@ -360,6 +360,6 @@ def _collect_annotations(viewer: ViewerWidget | None) -> dict:
             uid = shape.sop_instance_uid or ""
             if uid:
                 annotations.setdefault(uid, []).append(shape)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log_boundary_failure(logger, "dicom.upload", exc, code="unexpected", level=logging.WARNING)
     return annotations

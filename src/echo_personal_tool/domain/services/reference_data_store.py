@@ -416,7 +416,7 @@ class ReferenceDataStore:
                     pass
                 raise
             log.info("Saved reference data")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("Failed to save reference data (%s)", type(exc).__name__)
             return
         _invalidate_reference_caches()

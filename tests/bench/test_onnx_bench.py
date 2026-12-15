@@ -22,7 +22,7 @@ def _has_onnx_model() -> bool:
     try:
         engine = OnnxInferenceEngine()
         return engine.is_available()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 

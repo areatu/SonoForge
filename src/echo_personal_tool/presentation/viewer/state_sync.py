@@ -102,7 +102,7 @@ def apply_viewer_state(v: Any, viewer_state: ViewerState) -> None:
         bump = previous_instance is not None and previous_instance != viewer_state.instance
         try:
             v._sync_viewer_context(bump_generation=bool(bump))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "viewer.context_sync", exc, code="ui", level=logging.DEBUG)
         pending = v._pending_viewer_state
         v._pending_viewer_state = None

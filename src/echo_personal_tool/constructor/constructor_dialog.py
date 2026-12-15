@@ -51,7 +51,7 @@ def show_constructor_dialog(parent: QWidget | None = None) -> None:
     """Entry point: open the reference constructor."""
     try:
         dialog = ConstructorDialog(parent)
-    except Exception as exc:  # reviewed boundary
+    except Exception as exc:  # reviewed boundary  # noqa: BLE001
         QMessageBox.critical(
             parent,
             tr("constructor.load_error"),
@@ -294,7 +294,7 @@ class ConstructorDialog(QDialog):
                         # the dialog open so the user can fix the problem.
                         event.ignore()
                         return
-                except Exception as exc:  # a write failure must not crash the app
+                except Exception as exc:  # a write failure must not crash the app  # noqa: BLE001
                     from echo_personal_tool.application.diagnostics import safe_error_category
 
                     QMessageBox.critical(

@@ -102,7 +102,7 @@ def show_autovti_region_start(t: Any, x_px: float) -> None:
     if t._autovti_region_item is not None:
         try:
             t._plot.removeItem(t._autovti_region_item)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
     mapping: DopplerAxisMapping = t._axis_mapping
     x_plot = float(x_px)
@@ -122,7 +122,7 @@ def show_autovti_region_band(t: Any, start_ms: float, end_ms: float) -> None:
     if t._autovti_band_item is not None:
         try:
             t._plot.removeItem(t._autovti_band_item)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
     mapping: DopplerAxisMapping = t._axis_mapping
     x_start = mapping.x_from_time_ms(start_ms)
@@ -144,13 +144,13 @@ def clear_autovti_region(t: Any) -> None:
     if t._autovti_region_item is not None:
         try:
             t._plot.removeItem(t._autovti_region_item)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
         t._autovti_region_item = None
     if t._autovti_band_item is not None:
         try:
             t._plot.removeItem(t._autovti_band_item)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
         t._autovti_band_item = None
     t._autovti_start_ms = None

@@ -81,7 +81,7 @@ if __name__ == "__main__":
     try:
         test_with_real_dicom()
         sys.exit(0)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"\n=== FAILED: {e} ===")
         import traceback
 

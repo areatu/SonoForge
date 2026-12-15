@@ -100,7 +100,7 @@ class Mp4ExportWorker(QRunnable):
                 self._export_from_mp4()
             else:
                 self._export_from_dicom()
-        except Exception as exc:  # worker boundary delivers failure to the UI
+        except Exception as exc:  # worker boundary delivers failure to the UI  # noqa: BLE001
             log_boundary_failure(logger, "mp4.export", exc, code="unexpected", level=logging.ERROR)
             self.signals.failed.emit(MP4_EXPORT_FAILURE_CODE)
 

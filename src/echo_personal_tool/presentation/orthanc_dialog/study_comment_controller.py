@@ -6,7 +6,7 @@ import logging
 import sqlite3
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QPlainTextEdit, QPushButton
 
 from echo_personal_tool.application.localization import tr
@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 
 class StudyCommentController:
-    """Debounced local comment persistence, kept outside the large browser dialog."""
+    """Explicit local comment saving, kept outside the large browser dialog."""
 
     def __init__(
         self,
@@ -31,15 +31,10 @@ class StudyCommentController:
         self._study_uid = ""
         self._loading = False
         self._dirty = False
-        self._timer = QTimer(parent)
-        self._timer.setSingleShot(True)
-        self._timer.setInterval(500)
-        self._timer.timeout.connect(self.save)
         self._editor.textChanged.connect(self._on_text_changed)
         self._save_button.clicked.connect(self.save)
 
     def load(self, study_uid: str) -> None:
-        self._timer.stop()
         self._study_uid = study_uid
         self._dirty = False
         self._loading = True
@@ -54,7 +49,6 @@ class StudyCommentController:
         self._editor.setEnabled(True)
 
     def save(self) -> None:
-        self._timer.stop()
         if not self._dirty or not self._study_uid:
             return
         try:
@@ -71,4 +65,3 @@ class StudyCommentController:
             return
         self._dirty = True
         self._save_button.setEnabled(True)
-        self._timer.start()

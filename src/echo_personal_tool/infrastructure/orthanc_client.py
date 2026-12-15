@@ -543,7 +543,7 @@ class OrthancDicomWebClient:
             self._orthanc_client.close()
             if self._stow_client is not None:
                 self._stow_client.close()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "dicom.orthanc", exc, code="cleanup", level=logging.DEBUG)
 
     def ping(self) -> bool:
@@ -641,7 +641,7 @@ class OrthancDicomWebClient:
             if on_batch is not None:
                 try:
                     on_batch(batch)
-                except Exception as exc:  # UI callback must not kill the scan
+                except Exception as exc:  # UI callback must not kill the scan  # noqa: BLE001
                     log_boundary_failure(logger, "dicom.orthanc", exc, code="callback", level=logging.DEBUG)
             if len(page) < _ENRICHMENT_PAGE_SIZE:
                 break
@@ -906,7 +906,7 @@ class OrthancDicomWebClient:
             self._orthanc_client.close()
             if self._stow_client is not None:
                 self._stow_client.close()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "dicom.orthanc", exc, code="cleanup", level=logging.DEBUG)
 
     def _stow_http_client(self) -> httpx.Client:

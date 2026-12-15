@@ -1534,7 +1534,7 @@ class UserPreferencesDialog(QDialog):
 
         try:
             preserve = set(self._protected_cache_sessions() if self._protected_cache_sessions else ())
-        except Exception:
+        except Exception:  # noqa: BLE001
             QMessageBox.warning(
                 self,
                 tr("preferences.cache_clear_title"),
@@ -1626,7 +1626,7 @@ class UserPreferencesDialog(QDialog):
             return
         try:
             saved_path = create_diagnostic_bundle(Path(destination), app=QApplication.instance())
-        except Exception as exc:  # report a failed support export to the user
+        except Exception as exc:  # report a failed support export to the user  # noqa: BLE001
             log_boundary_failure(logger, "diagnostics.bundle", exc, code="io", level=logging.WARNING)
             QMessageBox.warning(
                 self,

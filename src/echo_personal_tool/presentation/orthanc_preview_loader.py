@@ -140,7 +140,7 @@ class _PreviewTask(QRunnable):
                 retry = self._fetch(middle_frame=True)
                 if retry is not None and is_informative_image(retry):
                     image = retry
-        except Exception as exc:  # a preview must never break the list
+        except Exception as exc:  # a preview must never break the list  # noqa: BLE001
             from echo_personal_tool.application.diagnostics import log_boundary_failure
 
             log_boundary_failure(log, "orthanc.preview", exc, code="network", level=logging.DEBUG)

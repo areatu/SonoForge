@@ -134,7 +134,7 @@ def summarize_array(arr: Any) -> dict[str, Any]:
             "min": int(a.min()),
             "max": int(a.max()),
         }
-    except Exception as exc:  # probe must never raise
+    except Exception as exc:  # probe must never raise  # noqa: BLE001
         return {"frame": f"error:{exc!r}"}
 
 
@@ -152,6 +152,6 @@ def qimage_brightness(image: Any) -> float | None:
         grid = np.frombuffer(buf, dtype=np.uint8).reshape(small.height(), small.bytesPerLine())
         cropped = grid[:, : small.width() * 4]
         return float(cropped.mean())
-    except Exception as exc:  # probe must never raise
+    except Exception as exc:  # probe must never raise  # noqa: BLE001
         log_boundary_failure(logger, "presenter_diagnostics.brightness", exc, code="invalid", level=logging.DEBUG)
         return None

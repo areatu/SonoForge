@@ -376,6 +376,29 @@ _MENU: tuple[tuple[str, tuple[_MenuButton, ...]], ...] = (
     ),
 )
 
+
+# Keep the catalog, legacy menu and layout migration on the same Doppler order.
+def _doppler_button_order(button: _MenuButton) -> int:
+    if button.doppler_trace and button.action is None:
+        return 0
+    if button.doppler_trace and button.action in {
+        MeasurementAction.DOPPLER_TRACE_AUTO,
+        MeasurementAction.DOPPLER_TRACE_AUTO_REGION,
+    }:
+        return 1
+    if button.doppler_peak:
+        return 2
+    return 3
+
+
+_MENU = tuple(
+    (
+        section,
+        tuple(sorted(buttons, key=_doppler_button_order)) if section in {"menu.mv_group", "menu.tv_group"} else buttons,
+    )
+    for section, buttons in _MENU
+)
+
 # Keys of every built-in section, including ones a build may hide (see _filter_profile).
 _BUILTIN_SECTION_ORDER: dict[str, int] = {key: index for index, (key, _buttons) in enumerate(_MENU)}
 

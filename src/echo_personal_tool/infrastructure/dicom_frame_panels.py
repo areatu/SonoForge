@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 def try_parse_from_path(path: Path) -> FramePanelLayout | None:
     try:
         dataset = pydicom.dcmread(path, stop_before_pixels=True, force=True)
-    except Exception as exc:  # an unreadable file has no panel layout
+    except Exception as exc:  # an unreadable file has no panel layout  # noqa: BLE001
         log_boundary_failure(logger, "frame_panels.read", exc, code="unreadable", level=logging.DEBUG)
         return None
     return parse_panels_from_dataset(dataset)

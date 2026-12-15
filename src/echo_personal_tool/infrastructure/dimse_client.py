@@ -255,7 +255,7 @@ class PynetdimseClient:
                 ae_title=self._called_ae,
                 tls_args=effective_tls,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._raise_association_error(effective_tls, exc)
         if not assoc.is_established:
             self._raise_association_error(effective_tls)
@@ -276,7 +276,7 @@ class PynetdimseClient:
             raise
         except DimseAssociationError:
             return False
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "dicom.dimse", exc, code="io", level=logging.DEBUG)
             return False
 
@@ -377,7 +377,7 @@ class PynetdimseClient:
             raise
         except DimseAssociationError:
             return False
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "dicom.dimse", exc, code="io", level=logging.WARNING)
             return False
 
@@ -433,7 +433,7 @@ class PynetdimseClient:
                 evt_handlers=[(evt.EVT_C_STORE, _handle_store)],
                 tls_args=effective_tls,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._raise_association_error(effective_tls, exc)
         if not assoc.is_established:
             self._raise_association_error(effective_tls)
@@ -493,7 +493,7 @@ class PynetdimseClient:
                 ae_title=self._called_ae,
                 tls_args=effective_tls,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._raise_association_error(effective_tls, exc)
         if not assoc.is_established:
             self._raise_association_error(effective_tls)
@@ -574,7 +574,7 @@ class PynetdimseClient:
                 ae_title=self._called_ae,
                 tls_args=effective_tls,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._raise_association_error(effective_tls, exc)
         if not assoc.is_established:
             self._raise_association_error(effective_tls)

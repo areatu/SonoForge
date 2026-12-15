@@ -429,7 +429,7 @@ def _transfer_syntax_is_compressed(ds: Dataset) -> bool:
         return False
     try:
         return UID(syntax).is_compressed
-    except Exception as exc:  # an invalid UID must not stop the export
+    except Exception as exc:  # an invalid UID must not stop the export  # noqa: BLE001
         log_boundary_failure(logger, "deidentify.transfer_syntax", exc, code="invalid", level=logging.DEBUG)
         return False
 
@@ -444,7 +444,7 @@ def _decoded_frames(source: Path) -> np.ndarray | None:
         if session.frame_count <= 1:
             return np.array([session.decode_first_frame()], copy=True)
         return np.array(session.decode_all_frames(), copy=True)
-    except Exception as exc:  # report and fall back to tag-only export
+    except Exception as exc:  # report and fall back to tag-only export  # noqa: BLE001
         log_boundary_failure(logger, "dicom.deidentify", exc, code="io", level=logging.WARNING)
         return None
 
@@ -513,7 +513,7 @@ def deidentify_file(
 
     try:
         pixels = mask_pixel_data(ds, options, frames=frames, context=context)
-    except Exception as exc:  # a pixel problem must not lose the tag cleanup
+    except Exception as exc:  # a pixel problem must not lose the tag cleanup  # noqa: BLE001
         log_boundary_failure(logger, "dicom.deidentify", exc, code="unexpected", level=logging.WARNING)
         pixels = PixelMaskOutcome(applied=False, reason="masking-failed")
 

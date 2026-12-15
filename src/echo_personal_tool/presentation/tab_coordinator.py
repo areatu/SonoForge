@@ -302,7 +302,7 @@ class TabCoordinator:
             viewer_state["window"] = int(controls.window_slider.slider().value())
             viewer_state["level"] = int(controls.level_slider.slider().value())
             viewer_state["dr"] = int(controls.dr_slider.slider().value())
-        except Exception as exc:  # view state is best effort, never blocks a switch
+        except Exception as exc:  # view state is best effort, never blocks a switch  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)
         return viewer_state
 
@@ -320,7 +320,7 @@ class TabCoordinator:
         if isinstance(overlay, (list, tuple)) and len(overlay) == 2:
             try:
                 window._viewer.set_results_overlay_position(float(overlay[0]), float(overlay[1]))
-            except Exception as exc:  # never block the restore on overlay math
+            except Exception as exc:  # never block the restore on overlay math  # noqa: BLE001
                 log_boundary_failure(logger, "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)
         if all(key in viewer_state for key in ("window", "level", "dr")):
             try:
@@ -328,7 +328,7 @@ class TabCoordinator:
                 controls.window_slider.slider().setValue(int(viewer_state["window"]))
                 controls.level_slider.slider().setValue(int(viewer_state["level"]))
                 controls.dr_slider.slider().setValue(int(viewer_state["dr"]))
-            except Exception as exc:  # never block the restore on W/L
+            except Exception as exc:  # never block the restore on W/L  # noqa: BLE001
                 log_boundary_failure(logger, "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)
         if frame_index and frame_index != state.current_frame_index and 0 <= frame_index < state.total_frames:
             try:

@@ -513,7 +513,7 @@ class MeasurementPersistence(QObject):
                 code = safe_failure_code(exc.code, fallback="io")
                 log_boundary_failure(logger, context, exc, code=code)
                 value, error = None, code
-            except Exception as exc:  # reviewed boundary
+            except Exception as exc:  # reviewed boundary  # noqa: BLE001
                 # This is the asynchronous operation boundary: unknown worker
                 # failures must complete the callback as a safe refusal rather
                 # than strand the UI. Diagnostics project only allowlisted data.

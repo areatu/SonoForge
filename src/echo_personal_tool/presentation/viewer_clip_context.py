@@ -64,7 +64,7 @@ def clip_view(viewer: Any) -> str:
         return ""
     try:
         return (reader() or "").strip().upper()
-    except Exception as exc:  # a viewer hiccup must not break the projection
+    except Exception as exc:  # a viewer hiccup must not break the projection  # noqa: BLE001
         log_boundary_failure(logger, "viewer_clip_context.read", exc, code="invalid", level=logging.DEBUG)
         return ""
 

@@ -136,7 +136,7 @@ def _atomic_pdf_export(
             exporter(payload, temporary, *args, **kwargs)
             os.replace(temporary, output_path)
             return output_path
-        except Exception:  # reportlab and filesystem boundary
+        except Exception:  # reportlab and filesystem boundary  # noqa: BLE001
             raise PdfExportError("pdf_export_failed") from None
         finally:
             if temporary is not None:
@@ -489,7 +489,7 @@ def render_report(
         )
         pdf.build(story)
         return RenderedReport(pdf=buffer.getvalue(), anchors=dict(anchors))
-    except Exception:  # reportlab and in-memory buffer boundary
+    except Exception:  # reportlab and in-memory buffer boundary  # noqa: BLE001
         raise PdfExportError("pdf_export_failed") from None
 
 

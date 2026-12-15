@@ -49,6 +49,7 @@ _OPERATIONS = frozenset(
         "dicom.query",
         "dicom.retrieve",
         "dicom.session",
+        "local_scan.study_datetime",
         "dicom.upload",
         "dicom.waveform",
         "frame.load",

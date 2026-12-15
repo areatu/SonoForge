@@ -201,7 +201,7 @@ class FrameLoaderWorker(QRunnable):
                 self.signals.failed.emit(frame_geometry_failure_message(exc))
             except RuntimeError:
                 pass
-        except Exception as exc:  # safe event only, never to the UI
+        except Exception as exc:  # safe event only, never to the UI  # noqa: BLE001
             log_boundary_failure(logger, "frame.load", exc, code="unexpected")
             try:
                 self.signals.failed.emit(FRAME_LOADER_FAILURE_MESSAGE)

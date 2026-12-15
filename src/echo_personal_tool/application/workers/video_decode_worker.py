@@ -109,7 +109,7 @@ class VideoDecodeWorker(QRunnable):
                 self._path,
                 final,
             )
-        except Exception:  # the traceback goes to the log, never to the UI
+        except Exception:  # the traceback goes to the log, never to the UI  # noqa: BLE001
             self.signals.failed.emit(self._request_id, VIDEO_DECODE_FAILURE_MESSAGE)
         finally:
             if cap is not None:

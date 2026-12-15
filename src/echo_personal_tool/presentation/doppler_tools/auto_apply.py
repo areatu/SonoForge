@@ -84,13 +84,13 @@ def clear_auto_envelope(t: Any) -> None:
     if t._auto_envelope_item is not None:
         try:
             t._plot.removeItem(t._auto_envelope_item)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
         t._auto_envelope_item = None
     if t._auto_peak_guide_item is not None:
         try:
             t._plot.removeItem(t._auto_peak_guide_item)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
         t._auto_peak_guide_item = None
 
