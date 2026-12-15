@@ -35,8 +35,10 @@ def test_changed_comment_is_saved_and_button_resets(qtbot, monkeypatch) -> None:
     controller = comments.StudyCommentController(host, editor, save_button, lambda _message: None)
     controller.load("1.2.3")
     editor.setPlainText("reviewed images")
+    qtbot.wait(600)  # typing alone must not auto-save and disable the explicit Save action
 
     assert save_button.isEnabled()
+    assert saved == []
     controller.save()
     assert saved == [("1.2.3", "reviewed images")]
     assert not save_button.isEnabled()
