@@ -143,13 +143,13 @@ def clear_vessel_cycle_graphics(t: Any) -> None:
     if t._vessel_cycle_band is not None:
         try:
             t._plot.removeItem(t._vessel_cycle_band)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
         t._vessel_cycle_band = None
     if t._vessel_cycle_text is not None:
         try:
             t._plot.removeItem(t._vessel_cycle_text)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
         t._vessel_cycle_text = None
 

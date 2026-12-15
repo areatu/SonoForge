@@ -418,7 +418,7 @@ def _cached_store(language: str) -> ReferenceDataStore | None:
     """The parsed handbook of one language, cached like the card's own copy."""
     try:
         return ReferenceDataStore(language="ru" if language == "ru" else "en").load()
-    except Exception as exc:  # a broken handbook must not break the palette
+    except Exception as exc:  # a broken handbook must not break the palette  # noqa: BLE001
         # Cached per language, so this is logged once — and a missing norm is explained (#474).
         _log.warning("reference handbook (%s) could not be loaded: %s", language, type(exc).__name__)
         return None

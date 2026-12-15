@@ -71,7 +71,7 @@ class OpticalFlowRefineWorker(QRunnable):
 
             self.signals.finished.emit(refined)
 
-        except Exception as exc:  # fallback keeps original points
+        except Exception as exc:  # fallback keeps original points  # noqa: BLE001
             log_boundary_failure(logger, "optical_flow.refine", exc, code="blocked", level=logging.DEBUG)
             # On failure, return original points unchanged
             self.signals.finished.emit(self._contour_points)

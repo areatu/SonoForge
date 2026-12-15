@@ -586,7 +586,7 @@ class CtMrStackViewer(QWidget):
         if service is not None and hasattr(service, "close"):
             try:
                 service.close()
-            except Exception as exc:  # closing is best-effort
+            except Exception as exc:  # closing is best-effort  # noqa: BLE001
                 logger.debug("ctmr slice service close failed: %s", type(exc).__name__)
         self._poll.stop()
 

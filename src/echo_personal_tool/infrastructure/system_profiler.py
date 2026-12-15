@@ -113,7 +113,7 @@ def _is_remote_windows_session() -> bool:
 
         sm_remotesession = 0x1000
         return bool(ctypes.windll.user32.GetSystemMetrics(sm_remotesession))
-    except Exception as exc:  # never let a probe decide whether the app starts
+    except Exception as exc:  # never let a probe decide whether the app starts  # noqa: BLE001
         log_boundary_failure(logger, "system_profiler.remote_session", exc, code="unavailable", level=logging.DEBUG)
         return False
 
@@ -127,7 +127,7 @@ def _probe_gl_renderer() -> str | None:
     """
     try:
         from PySide6.QtGui import QOffscreenSurface, QOpenGLContext
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log_boundary_failure(logger, "system_profiler.gl_import", exc, code="unavailable", level=logging.DEBUG)
         return None
     context = None
@@ -146,7 +146,7 @@ def _probe_gl_renderer() -> str | None:
         if isinstance(value, (bytes, bytearray)):
             value = value.decode("utf-8", "replace")
         return str(value).strip() or None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log_boundary_failure(logger, "system_profiler.gl_renderer", exc, code="unavailable", level=logging.DEBUG)
         return None
     finally:
@@ -159,7 +159,7 @@ def _probe_gl_renderer() -> str | None:
                 # and never released anything (issue 325, attr-defined).
             if surface is not None:
                 surface.destroy()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(_LOG, "runtime.opengl", exc, code="cleanup", level=logging.DEBUG)
 
 

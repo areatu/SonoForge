@@ -414,7 +414,7 @@ class _PingWorker(QRunnable):
         try:
             ping = getattr(self._client, "ping", None)
             ok = bool(ping()) if callable(ping) else False
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(log, "dicom.query", exc, code="io", level=logging.DEBUG)
         try:
             self._signals.finished.emit(ok)
@@ -435,7 +435,7 @@ class _StudyQueryWorker(QRunnable):
         error = None
         try:
             studies = self._query_fn()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(log, "dicom.query", exc, code="io", level=logging.WARNING)
             studies = []
             error = safe_error_category(exc)
@@ -463,7 +463,7 @@ class _SeriesQueryWorker(QRunnable):
         try:
             series = self._query_fn(self._study_uid)
             error = None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(log, "dicom.query", exc, code="io", level=logging.WARNING)
             series = []
             error = safe_error_category(exc)
@@ -492,7 +492,7 @@ class _StudyDetailWorker(QRunnable):
     def run(self) -> None:
         try:
             stats = self._fetch_fn(self._study_uid)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(log, "dicom.orthanc", exc, code="io", level=logging.DEBUG)
             stats = StudyStatistics()
         if not isinstance(stats, StudyStatistics):
@@ -782,7 +782,7 @@ class OrthancStudyDialog(QDialog):
             store = self._ui_settings()
             value = store.read(_THUMBNAILS_KEY, True)
             enabled = value if isinstance(value, bool) else str(value).lower() not in {"false", "0", "no"}
-        except Exception:  # preferences must never block the dialog
+        except Exception:  # preferences must never block the dialog  # noqa: BLE001
             enabled = True
         self._thumbs_check.setChecked(enabled)
         self._preview_loader.set_enabled(enabled)
@@ -792,7 +792,7 @@ class OrthancStudyDialog(QDialog):
             store = self._ui_settings()
             store.write(_THUMBNAILS_KEY, bool(self._thumbs_check.isChecked()))
             store.sync()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(log, "ui.cleanup", exc, code="io", level=logging.DEBUG)
 
     def _on_thumbnails_toggled(self, checked: bool) -> None:
@@ -977,7 +977,7 @@ class OrthancStudyDialog(QDialog):
         log.info("[DLG] accept: result=%s downloaded=%d", self._result, len(self._downloaded_studies))
         try:
             self._release_client()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(log, "dicom.orthanc", exc, code="cleanup", level=logging.DEBUG)
         self._shutdown()
         hide_dialog_animated(self, on_done=super().accept)
@@ -1137,7 +1137,7 @@ class OrthancStudyDialog(QDialog):
                 store = self._ui_settings()
                 store.write("study_completion", json.dumps(self._completion_overrides))
                 store.sync()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log_boundary_failure(log, "ui.cleanup", exc, code="io", level=logging.WARNING)
 
     def _apply_preselected_study(self) -> None:
@@ -1871,7 +1871,7 @@ class OrthancStudyDialog(QDialog):
 
         try:
             return bool(load_user_preferences().phi_text_detector)
-        except Exception as exc:  # a preference must never block an export
+        except Exception as exc:  # a preference must never block an export  # noqa: BLE001
             log_boundary_failure(log, "orthanc.export", exc, code="unexpected", level=logging.DEBUG)
             return False
 
@@ -1884,7 +1884,7 @@ class OrthancStudyDialog(QDialog):
         """
         try:
             log.info("[DEID] %s", dialog.evaluation_record(accepted=accepted))  # type: ignore[attr-defined]  # mypy does not check this file (outside tool.mypy.files)
-        except Exception as exc:  # instrumentation must never block the export
+        except Exception as exc:  # instrumentation must never block the export  # noqa: BLE001
             log_boundary_failure(log, "orthanc.export", exc, code="unexpected", level=logging.DEBUG)
 
     def _start_export_worker(self, plan: list[tuple[Path, Path]], options: object) -> None:
@@ -1926,7 +1926,7 @@ class OrthancStudyDialog(QDialog):
 
         try:
             return read_sop_instance_uid(dcm_file)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(log, "orthanc.export", exc, code="io", level=logging.WARNING)
             return ""
 
@@ -1944,7 +1944,7 @@ class OrthancStudyDialog(QDialog):
             uid = read_series_instance_uid(dcm_file)
             if uid:
                 return uid
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(log, "orthanc.export", exc, code="io", level=logging.WARNING)
         return ""
 

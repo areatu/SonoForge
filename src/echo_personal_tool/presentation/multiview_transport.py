@@ -156,7 +156,7 @@ class MultiViewTransportBar(QWidget):
                 metrics.horizontalAdvance(self._tr("multiview.transport.pause")),
             )
             self._play_button.setMinimumWidth(int(width) + 28)
-        except Exception as exc:  # geometry must never break transport
+        except Exception as exc:  # geometry must never break transport  # noqa: BLE001
             from echo_personal_tool.application.diagnostics import log_boundary_failure
 
             log_boundary_failure(logging.getLogger(__name__), "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)

@@ -68,7 +68,7 @@ def _make_synthetic_dicom(tmp_path: Path, rows: int, cols: int, frame_count: int
 def _rss_mb() -> float:
     try:
         return psutil.Process().memory_info().rss / 1e6
-    except Exception:
+    except Exception:  # noqa: BLE001
         return 0.0
 
 

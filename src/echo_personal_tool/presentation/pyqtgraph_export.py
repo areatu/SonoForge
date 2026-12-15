@@ -63,7 +63,7 @@ def patch_pyqtgraph_export_dialog() -> None:
             return
         try:
             self.currentExporter.export()
-        except (TypeError, Exception) as exc:  # surface to user
+        except (TypeError, Exception) as exc:  # surface to user  # noqa: BLE001
             from echo_personal_tool.application.diagnostics import safe_error_category
 
             QMessageBox.warning(

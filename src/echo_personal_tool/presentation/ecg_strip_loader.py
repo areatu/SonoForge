@@ -68,7 +68,7 @@ def load_ecg_for_strip(view: Any) -> None:
         return
     try:
         ecg = read_ecg_waveform(instance.path)
-    except Exception as exc:  # missing/unreadable waveform skips the strip
+    except Exception as exc:  # missing/unreadable waveform skips the strip  # noqa: BLE001
         log_boundary_failure(logger, "dicom.waveform", exc, code="invalid", level=logging.DEBUG)
         ecg = None
     if ecg is None:

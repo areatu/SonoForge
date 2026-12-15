@@ -306,7 +306,7 @@ class DicomRetrieveService:
         if self._cancel_web_hook is not None:
             try:
                 self._cancel_web_hook()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log_boundary_failure(logger, "dicom.retrieve", exc, code="cleanup", level=logging.DEBUG)
 
     def prefetch_series(self, study_uid: str, series_uid: str) -> None:

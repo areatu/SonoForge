@@ -34,7 +34,7 @@ def parse_waveform_from_dicom(dataset: Any) -> EcgWaveform | None:
 
     try:
         return _parse_waveform_sequence(waveform_seq, dataset)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log_boundary_failure(logger, "dicom.waveform", exc, code="invalid", level=logging.DEBUG)
         return None
 

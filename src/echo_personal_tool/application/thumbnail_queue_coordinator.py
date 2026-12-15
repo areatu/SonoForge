@@ -133,7 +133,7 @@ class ThumbnailQueueCoordinator(QObject):
             return LEGACY_PREVIEW_BOX
         try:
             return max(LEGACY_PREVIEW_BOX, int(provider()))
-        except Exception as exc:  # a bad probe must not break thumbnails
+        except Exception as exc:  # a bad probe must not break thumbnails  # noqa: BLE001
             log_boundary_failure(logger, "thumbnail.size_probe", exc, code="invalid", level=logging.DEBUG)
             return LEGACY_PREVIEW_BOX
 

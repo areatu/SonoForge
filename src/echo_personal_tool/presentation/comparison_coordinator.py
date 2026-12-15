@@ -746,7 +746,7 @@ class ComparisonCoordinator:
                     return study.study_uid
         try:
             return self._window._controller.resolve_study_uid(instance)
-        except Exception as exc:  # unknown study must not break loading
+        except Exception as exc:  # unknown study must not break loading  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)
             return None
 

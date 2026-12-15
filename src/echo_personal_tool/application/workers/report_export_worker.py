@@ -102,7 +102,7 @@ class ReportExportWorker(QRunnable):
             log_boundary_failure(logger, "report.export", exc, code=exc.code, level=logging.WARNING)
             self.signals.failed.emit(REPORT_EXPORT_FAILURE_CODE)
             return
-        except Exception as exc:  # worker boundary delivers a stable code
+        except Exception as exc:  # worker boundary delivers a stable code  # noqa: BLE001
             log_boundary_failure(logger, "report.export", exc, code="unexpected", level=logging.ERROR)
             self.signals.failed.emit(REPORT_EXPORT_FAILURE_CODE)
             return
@@ -119,7 +119,7 @@ class ReportExportWorker(QRunnable):
             log_boundary_failure(logger, "report.export", exc, code=exc.code, level=logging.WARNING)
             self.signals.failed.emit(REPORT_EXPORT_FAILURE_CODE)
             return
-        except Exception as exc:  # worker boundary delivers a stable code
+        except Exception as exc:  # worker boundary delivers a stable code  # noqa: BLE001
             log_boundary_failure(logger, "report.export", exc, code="unexpected", level=logging.ERROR)
             self.signals.failed.emit(REPORT_EXPORT_FAILURE_CODE)
             return

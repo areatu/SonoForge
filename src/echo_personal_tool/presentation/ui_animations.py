@@ -44,7 +44,7 @@ def _reduce_motion_enabled() -> bool:
         from echo_personal_tool.application.user_preferences import load_user_preferences
 
         return load_user_preferences().reduce_motion
-    except Exception as exc:  # a missing preference means "no reduced motion"
+    except Exception as exc:  # a missing preference means "no reduced motion"  # noqa: BLE001
         log_boundary_failure(logger, "animations.reduce_motion", exc, code="invalid", level=logging.DEBUG)
         return False
 
@@ -95,7 +95,7 @@ def _init_time_source() -> Callable[[], int]:
         from PySide6.QtCore import QDateTime
 
         return lambda: int(QDateTime.currentMSecsSinceEpoch())
-    except Exception:  # reviewed boundary
+    except Exception:  # reviewed boundary  # noqa: BLE001
         import time
 
         return lambda: int(time.time() * 1000)

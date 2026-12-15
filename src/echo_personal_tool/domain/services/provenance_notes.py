@@ -175,7 +175,7 @@ def evaluate_derived_record_status(
         current_used = getattr(current, "used_inputs", lambda: ())()
         if not recorded_used and not current_used:
             return None
-    except Exception as exc:  # best-effort inputs check, the verdict below still applies
+    except Exception as exc:  # best-effort inputs check, the verdict below still applies  # noqa: BLE001
         _log.warning("derived provenance: used-inputs check failed (%s)", type(exc).__name__)
     # If fresh, no note
     if (

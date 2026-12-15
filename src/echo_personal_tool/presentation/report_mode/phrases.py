@@ -411,7 +411,7 @@ class ReportPhrasesPanel(QFrame):
             return
         try:
             result = self._conclusion_autofill_provider()
-        except Exception as exc:  # a failed draft must not edit the text
+        except Exception as exc:  # a failed draft must not edit the text  # noqa: BLE001
             log_boundary_failure(logger, "report.conclusion", exc, code="unexpected", level=logging.WARNING)
             self._set_autofill_status(tr("report.conclusion.status.failed"))
             return

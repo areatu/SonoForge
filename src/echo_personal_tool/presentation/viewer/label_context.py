@@ -27,5 +27,5 @@ def map_image_point_to_viewer(v: Any, point: tuple[float, float]) -> QPoint:
         graphics_pt = v._graphics.mapFromScene(scene_pt)
         mapped = v._graphics.mapTo(v, graphics_pt)
         return QPoint(int(mapped.x()), int(mapped.y()))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return QPoint(int(point[0]), int(point[1]))

@@ -474,7 +474,7 @@ class MainWindow(
         """
         try:
             return self._tabs.active
-        except Exception as exc:  # a missing tab means "no state to keep"
+        except Exception as exc:  # a missing tab means "no state to keep"  # noqa: BLE001
             log_boundary_failure(logger, "tabs.active_probe", exc, code="invalid", level=logging.DEBUG)
             return None
 
@@ -681,7 +681,7 @@ class MainWindow(
         # visible after the strain window closes (issue #1).
         try:
             self._viewer._ste_sensitivity.hide()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "ui.cleanup", exc, code="cleanup", level=logging.DEBUG)
 
     def eventFilter(self, watched: object, event: QEvent) -> bool:

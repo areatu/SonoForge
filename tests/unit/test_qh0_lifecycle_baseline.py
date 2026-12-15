@@ -37,7 +37,7 @@ def _qobject_inventory() -> int:
         return 0
     try:
         return len(app.allWidgets())
-    except Exception:
+    except Exception:  # noqa: BLE001
         return 0
 
 

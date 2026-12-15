@@ -278,7 +278,7 @@ class CinePanel(QWidget):
                 metrics.horizontalAdvance(tr("strain.pause")),
             )
             self._play_btn.setMinimumWidth(int(width) + 28)
-        except Exception as exc:  # geometry must never break panel
+        except Exception as exc:  # geometry must never break panel  # noqa: BLE001
             log_boundary_failure(logging.getLogger(__name__), "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)
 
     def _on_play_tick(self) -> None:

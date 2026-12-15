@@ -52,7 +52,7 @@ def _reduce_motion() -> bool:
         from echo_personal_tool.presentation.ui_animations import _reduce_motion_enabled
 
         return _reduce_motion_enabled()
-    except Exception as exc:  # a missing preference must not break a click
+    except Exception as exc:  # a missing preference must not break a click  # noqa: BLE001
         log_boundary_failure(logger, "theme.reduce_motion_probe", exc, code="invalid", level=logging.DEBUG)
         return False
 

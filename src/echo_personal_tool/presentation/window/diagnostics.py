@@ -35,7 +35,7 @@ def save_diagnostics(self: Any, *, QMessageBox: type[MessageBox]) -> None:
         saved_path = create_diagnostic_bundle(
             Path(destination), app=cast("QGuiApplication | None", QApplication.instance())
         )
-    except Exception as exc:  # report a failed support export to the user
+    except Exception as exc:  # report a failed support export to the user  # noqa: BLE001
         log_boundary_failure(logger, "diagnostics.bundle", exc, code="io", level=logging.WARNING)
         QMessageBox.warning(
             self,

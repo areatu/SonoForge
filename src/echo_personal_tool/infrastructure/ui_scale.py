@@ -151,7 +151,7 @@ def physical_screen_width(screen: QScreen) -> int:
     """Screen width in physical pixels (logical size × devicePixelRatio)."""
     try:
         return int(round(screen.geometry().width() * screen.devicePixelRatio()))
-    except Exception as exc:  # a probe must never break startup
+    except Exception as exc:  # a probe must never break startup  # noqa: BLE001
         log_boundary_failure(logger, "ui_scale.screen_width", exc, code="unavailable", level=logging.DEBUG)
         return 0
 
@@ -262,6 +262,6 @@ def restart_application() -> bool:
     program, args = restart_command()
     try:
         return _start_detached(program, args, restart_environment(_saved_ui_scale_percent()))
-    except Exception as exc:  # restart is best-effort, the setting is already saved
+    except Exception as exc:  # restart is best-effort, the setting is already saved  # noqa: BLE001
         log_boundary_failure(logger, "ui_scale.restart", exc, code="failed", level=logging.WARNING)
         return False

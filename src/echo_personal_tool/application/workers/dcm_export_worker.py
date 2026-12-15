@@ -100,7 +100,7 @@ class DcmRangeExportWorker(QRunnable):
     def run(self) -> None:
         try:
             self._export_frames()
-        except Exception as exc:  # worker boundary delivers failure to the UI
+        except Exception as exc:  # worker boundary delivers failure to the UI  # noqa: BLE001
             log_boundary_failure(logger, "dcm.export", exc, code="unexpected", level=logging.ERROR)
             self.signals.failed.emit(DCM_EXPORT_FAILURE_CODE)
 

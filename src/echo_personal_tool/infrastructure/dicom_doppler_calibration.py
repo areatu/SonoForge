@@ -208,7 +208,7 @@ def _vendor_calibration_state(
     try:
         frame_arr = np.asarray(frame) if frame is not None else None
         vendor_result = try_parse_with_vendor_profile(dataset, frame_arr, kind=kind)
-    except Exception as exc:  # a broken vendor profile must not lose the generic path
+    except Exception as exc:  # a broken vendor profile must not lose the generic path  # noqa: BLE001
         logger.debug("Vendor profile failed, falling back to generic: %s", type(exc).__name__)
         return None
     if vendor_result is None:
@@ -326,7 +326,7 @@ def _fallback_region_looks_like_doppler(
         if not spectral_band_is_dark(arr_gray, roi.y0 + roi.height):
             logger.debug("[ROI-TRACE] generic_parse: SKIPPED — fallback ROI is bright (B-mode-like)")
             return False
-    except Exception as exc:  # a refusal here must not reject an otherwise valid region
+    except Exception as exc:  # a refusal here must not reject an otherwise valid region  # noqa: BLE001
         logger.debug("spectral_band_is_dark failed: %s", type(exc).__name__)
     return True
 
@@ -370,7 +370,7 @@ def _baseline_y(frame: object | None, region: Dataset, roi: DopplerSpectrogramRo
         if arr.ndim >= 2:
             try:
                 line_baseline = detect_baseline_line_y(arr, roi)
-            except Exception:  # a failed detector falls through to the tag
+            except Exception:  # a failed detector falls through to the tag  # noqa: BLE001
                 logger.debug("detect_baseline_line_y failed, skipping")
             else:
                 if line_baseline is not None:
@@ -385,7 +385,7 @@ def _baseline_y(frame: object | None, region: Dataset, roi: DopplerSpectrogramRo
     if arr is not None and arr.ndim >= 2:
         try:
             return detect_baseline_y(arr, roi)
-        except Exception:  # the intensity fallback is the documented next step
+        except Exception:  # the intensity fallback is the documented next step  # noqa: BLE001
             logger.debug("detect_baseline_y failed, using intensity fallback")
             return _detect_baseline_fallback(arr, roi)
     return roi.y0 + roi.height / 2.0
@@ -400,7 +400,7 @@ def _samsung_tick_calibration_state(
     try:
         frame_arr = np.asarray(frame) if frame is not None else None
         tick_state = try_parse_samsung_tick_calibration(dataset, frame_arr, kind=kind)
-    except Exception as exc:  # an unusable frame must yield no calibration, not an error
+    except Exception as exc:  # an unusable frame must yield no calibration, not an error  # noqa: BLE001
         logger.debug("Samsung tick fallback failed: %s", type(exc).__name__)
         return None
     if tick_state is None:
@@ -418,7 +418,7 @@ def try_parse_from_path(
     """Load DICOM and attempt spectrogram region calibration from tags only."""
     try:
         dataset = pydicom.dcmread(path, stop_before_pixels=True, force=True)
-    except Exception as exc:  # an unreadable file yields no calibration
+    except Exception as exc:  # an unreadable file yields no calibration  # noqa: BLE001
         log_boundary_failure(logger, "doppler.calibration.read", exc, code="unreadable", level=logging.DEBUG)
         return None
 
@@ -426,7 +426,7 @@ def try_parse_from_path(
         try:
             reader = DicomReaderImpl()
             frame = reader.read_pixels(path, 0)
-        except Exception:  # reviewed boundary
+        except Exception:  # reviewed boundary  # noqa: BLE001
             frame = None
 
     return try_parse_from_dataset(dataset, frame, kind=kind)

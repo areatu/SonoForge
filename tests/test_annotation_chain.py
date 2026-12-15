@@ -80,7 +80,7 @@ if __name__ == "__main__":
     try:
         test_annotation_roundtrip()
         sys.exit(0)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"\n=== FAILED: {e} ===")
         import traceback
 

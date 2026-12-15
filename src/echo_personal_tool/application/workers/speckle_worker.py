@@ -415,7 +415,7 @@ def _check_ste_geometry(
             notes.append("LV contour is a straight line without an apex")
         if not notes and not 1.0 <= thickness <= 25.0:
             notes.append("myocardial wall thickness is implausible")
-    except Exception:  # geometry check must never break tracking
+    except Exception:  # geometry check must never break tracking  # noqa: BLE001
         notes.append("LV geometry could not be validated")
     return (not notes), tuple(notes)
 
@@ -592,7 +592,7 @@ class SpeckleTrackingWorker(QRunnable):
             self._run_quality_gate(state)
             self._run_quality_assessment(state)
             self._emit_tracking_result(state)
-        except Exception as exc:  # safe event only, never to the UI
+        except Exception as exc:  # safe event only, never to the UI  # noqa: BLE001
             log_boundary_failure(logger, "speckle.track", exc, code="unexpected")
             self.signals.error.emit(SPECKLE_FAILURE_CODE)
 
@@ -628,7 +628,7 @@ class SpeckleTrackingWorker(QRunnable):
                     )
 
                     self._ecg_waveform = read_ecg_waveform(state.ecg_path)
-                except Exception:  # no ECG is not fatal
+                except Exception:  # no ECG is not fatal  # noqa: BLE001
                     self._ecg_waveform = None
 
         state.lv_center = tuple(np.mean(self._zone.endo_points, axis=0).tolist())
@@ -724,7 +724,7 @@ class SpeckleTrackingWorker(QRunnable):
                     fps=1000.0 / self._frame_time_ms if self._frame_time_ms > 0 else 30.0,
                 )
             )
-        except Exception:  # HR is only a hint for the window length
+        except Exception:  # HR is only a hint for the window length  # noqa: BLE001
             state.heart_rate_for_cycle = 0.0
         state.cycle_frames = estimate_cycle_length_frames(
             state.global_ed,

@@ -51,7 +51,7 @@ def set_language(lang: str) -> None:
     for cb in tuple(_reload_callbacks):
         try:
             cb()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "i18n.reload", exc, code="unexpected", level=logging.WARNING)
 
 

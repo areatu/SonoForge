@@ -56,7 +56,7 @@ class OrthancEnrichmentWorker(QRunnable):
 
         try:
             result = self._fetch_fn(on_batch=_on_batch)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(log, "dicom.query", exc, code="io", level=logging.WARNING)
             error = safe_error_category(exc)
         if not isinstance(result, dict):

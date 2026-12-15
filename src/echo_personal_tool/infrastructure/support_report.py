@@ -76,7 +76,7 @@ def windows_build() -> int | None:
         return None
     try:
         return int(getter().build)
-    except Exception as exc:  # never fail a report because of a probe
+    except Exception as exc:  # never fail a report because of a probe  # noqa: BLE001
         log_boundary_failure(logger, "support.os_build_probe", exc, code="unavailable", level=logging.DEBUG)
         return None
 

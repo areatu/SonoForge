@@ -352,7 +352,7 @@ def _apply_open_folder_geometry(dialog: QFileDialog, screen: QScreen | None = No
         # 1920x1200) actually visible.
         try:
             dialog.setMinimumSize(width, height)
-        except Exception as exc:  # never block folder picking
+        except Exception as exc:  # never block folder picking  # noqa: BLE001
             import logging as _logging
 
             log_boundary_failure(
@@ -379,19 +379,19 @@ def _apply_open_folder_geometry(dialog: QFileDialog, screen: QScreen | None = No
                 # when available, else assume a small left margin.
                 try:
                     splitter_x = splitter.x()
-                except Exception:
+                except Exception:  # noqa: BLE001
                     splitter_x = 0
                 sidebar_width = divider - max(0, splitter_x) - handle_width // 2
                 sidebar_width = max(48, sidebar_width)
                 try:
                     total = splitter.width()
-                except Exception:
+                except Exception:  # noqa: BLE001
                     total = 0
                 if total <= 0:
                     total = width - 32
                 rest = max(64, total - sidebar_width - handle_width)
                 splitter.setSizes([sidebar_width, rest])
-            except Exception as exc:  # geometry must never block folder picking
+            except Exception as exc:  # geometry must never block folder picking  # noqa: BLE001
                 import logging
 
                 log_boundary_failure(
@@ -403,13 +403,13 @@ def _apply_open_folder_geometry(dialog: QFileDialog, screen: QScreen | None = No
         # Windows where widths are 0 before exec() shows the widget).
         try:
             QTimer.singleShot(0, _pin_divider)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             import logging as _logging2
 
             log_boundary_failure(
                 _logging2.getLogger(__name__), "ui.cleanup", exc, code="unexpected", level=_logging2.DEBUG
             )
-    except Exception as exc:  # geometry must never block folder picking
+    except Exception as exc:  # geometry must never block folder picking  # noqa: BLE001
         import logging
 
         log_boundary_failure(logging.getLogger(__name__), "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)
@@ -502,10 +502,10 @@ def _attach_recents_bar(dialog: QFileDialog, store: RecentFolderStore) -> None:
             # styles): still show recents instead of silently dropping them.
             try:
                 layout.addWidget(bar)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log_boundary_failure(logger, "styled_dialogs.recents_strip", exc, code="invalid", level=logging.DEBUG)
                 return
-    except Exception as exc:  # a missing strip must not break the dialog
+    except Exception as exc:  # a missing strip must not break the dialog  # noqa: BLE001
         log_boundary_failure(logging.getLogger(__name__), "ui.cleanup", exc, code="unexpected", level=logging.DEBUG)
 
 

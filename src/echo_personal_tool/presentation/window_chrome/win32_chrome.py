@@ -363,7 +363,7 @@ def _default_win32_api() -> Win32Api | None:
         return None
     try:
         return _CtypesWin32Api()
-    except Exception as exc:  # no Win32 API means default chrome
+    except Exception as exc:  # no Win32 API means default chrome  # noqa: BLE001
         log_boundary_failure(logger, "win32_chrome.api_probe", exc, code="unavailable", level=logging.DEBUG)
         return None
 

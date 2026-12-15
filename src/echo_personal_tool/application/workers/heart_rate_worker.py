@@ -113,7 +113,7 @@ class HeartRateWorker(QRunnable):
             else:
                 self.signals.failed.emit(HR_FAILURE_NO_ESTIMATE)
 
-        except Exception as exc:  # safe event only, never to the UI
+        except Exception as exc:  # safe event only, never to the UI  # noqa: BLE001
             log_boundary_failure(logger, "heart_rate.estimate", exc, code="unexpected")
             self.signals.failed.emit(HR_FAILURE_ERROR)
 
@@ -129,7 +129,7 @@ class HeartRateWorker(QRunnable):
             if waveform is None:
                 return None
             peaks = detect_r_peaks_from_waveform(waveform)
-        except Exception as exc:  # ECG is optional evidence
+        except Exception as exc:  # ECG is optional evidence  # noqa: BLE001
             log_boundary_failure(logger, "heart_rate.ecg", exc, code="source", level=logging.DEBUG)
             return None
         if peaks is None or not 40.0 <= peaks.heart_rate_bpm <= 200.0:
@@ -186,7 +186,7 @@ class HeartRateWorker(QRunnable):
             from echo_personal_tool.domain.services.cine_phase_timeline import burned_ecg_signal
 
             self._burned_peaks = burned_ecg_signal(color_frames, float(frame_time), len(color_frames))
-        except Exception as exc:  # ECG is optional evidence
+        except Exception as exc:  # ECG is optional evidence  # noqa: BLE001
             log_boundary_failure(logger, "heart_rate.ecg", exc, code="source", level=logging.DEBUG)
 
     def _load_frames_subsampled(self) -> list[np.ndarray]:

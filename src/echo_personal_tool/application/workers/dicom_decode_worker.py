@@ -126,6 +126,6 @@ class DicomDecodeWorker(QRunnable):
         except DicomFrameGeometryError as exc:
             log_boundary_failure(logger, "dicom.decode", exc, code=exc.code)
             self.signals.failed.emit(self._request_id, frame_geometry_failure_message(exc))
-        except Exception as exc:  # safe event only, never to the UI
+        except Exception as exc:  # safe event only, never to the UI  # noqa: BLE001
             log_boundary_failure(logger, "dicom.decode", exc, code="unexpected")
             self.signals.failed.emit(self._request_id, DICOM_DECODE_FAILURE_MESSAGE)

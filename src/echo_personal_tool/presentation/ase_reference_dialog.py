@@ -95,7 +95,7 @@ def show_ase_reference_dialog(
         try:
             with preparing_dialog(parent):
                 dialog = AseReferenceDialog(parent)
-        except Exception as exc:  # show load errors in UI
+        except Exception as exc:  # show load errors in UI  # noqa: BLE001
             log_boundary_failure(logger, "reference.dialog", exc, code="unexpected", level=logging.WARNING)
             QMessageBox.critical(
                 parent,
@@ -137,7 +137,7 @@ def preload_reference_dialog(parent: QWidget | None = None) -> None:
         return
     try:
         dialog = AseReferenceDialog(parent, _preload=True)
-    except Exception as exc:  # preload must never break startup
+    except Exception as exc:  # preload must never break startup  # noqa: BLE001
         log_boundary_failure(logger, "reference.dialog", exc, code="unexpected", level=logging.WARNING)
         return
     if isinstance(dialog, _REFERENCE_DIALOG_CLASS):
@@ -455,7 +455,7 @@ class AseReferenceDialog(QDialog):
             )
 
             self._web_ref_widget = WebReferenceWidget(ReferenceDataStore(language=get_language()).load())
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "reference.dialog", exc, code="unexpected", level=logging.WARNING)
             self._web_ref_widget = None
         if self._web_ref_widget is not None:
@@ -776,7 +776,7 @@ class AseReferenceDialog(QDialog):
         if kind == "pdf" and path in self._pdf_docs:
             try:
                 self._pdf_docs[path].close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log_boundary_failure(logger, "reference.dialog", exc, code="cleanup", level=logging.DEBUG)
             del self._pdf_docs[path]
 
@@ -1009,7 +1009,7 @@ class AseReferenceDialog(QDialog):
             from echo_personal_tool.application.localization import get_language
 
             self._structured_widget = StructuredReferenceWidget(ReferenceDataStore(language=get_language()).load())
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log_boundary_failure(logger, "reference.dialog", exc, code="unexpected", level=logging.WARNING)
             self._structured_widget = None
             return
@@ -1117,12 +1117,12 @@ class AseReferenceDialog(QDialog):
         if _CACHED_REFERENCE_DIALOG is not self and self._web_ref_widget is not None:
             try:
                 self._web_ref_widget.shutdown()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log_boundary_failure(logger, "reference.dialog", exc, code="cleanup", level=logging.DEBUG)
         for doc in self._pdf_docs.values():
             try:
                 doc.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log_boundary_failure(logger, "reference.dialog", exc, code="cleanup", level=logging.DEBUG)
         self._pdf_docs.clear()
         super().closeEvent(event)
