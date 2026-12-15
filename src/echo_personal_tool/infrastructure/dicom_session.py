@@ -300,7 +300,7 @@ def _scan_pixel_data_span(raw: bytes) -> tuple[int, int] | None:
                     "UR",
                     "UT",
                 )
-            except Exception:  # reviewed boundary  # noqa: BLE001
+            except UnicodeDecodeError:
                 is_explicit = False
 
             if is_explicit:
@@ -322,7 +322,7 @@ def _scan_pixel_data_span(raw: bytes) -> tuple[int, int] | None:
         try:
             vr = vr_bytes.decode("ascii")
             is_explicit = all(c.isalpha() for c in vr)
-        except Exception:  # reviewed boundary  # noqa: BLE001
+        except UnicodeDecodeError:
             is_explicit = False
 
         if is_explicit and group != 0x7FE0:

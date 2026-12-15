@@ -239,6 +239,15 @@ class TestRawDatasetReading:
         data = raw_image.read_bytes()
         assert _scan_pixel_data_span(data) == (len(data) - 40, 40)
 
+    def test_invalid_ascii_vr_uses_implicit_fallback(self) -> None:
+        import struct
+
+        from echo_personal_tool.infrastructure.dicom_session import _scan_pixel_data_span
+
+        pixel_data_tag = b"\xe0\x7f\x10\x00"
+        malformed = pixel_data_tag + b"\xff\xfe" + struct.pack("<I", 4) + b"data"
+        assert _scan_pixel_data_span(malformed) == (8, 0x0004FEFF)
+
     def test_scanner_binds_a_raw_file_to_its_uid_study(self, raw_image: Path) -> None:
         studies = LocalMediaDirectoryScanner().scan(raw_image.parent)
 
