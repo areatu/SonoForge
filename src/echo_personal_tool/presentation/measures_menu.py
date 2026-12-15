@@ -376,6 +376,29 @@ _MENU: tuple[tuple[str, tuple[_MenuButton, ...]], ...] = (
     ),
 )
 
+
+# Keep the catalog, legacy menu and layout migration on the same Doppler order.
+def _doppler_button_order(button: _MenuButton) -> int:
+    if button.doppler_trace and button.action is None:
+        return 0
+    if button.doppler_trace and button.action in {
+        MeasurementAction.DOPPLER_TRACE_AUTO,
+        MeasurementAction.DOPPLER_TRACE_AUTO_REGION,
+    }:
+        return 1
+    if button.doppler_peak:
+        return 2
+    return 3
+
+
+_MENU = tuple(
+    (
+        section,
+        tuple(sorted(buttons, key=_doppler_button_order)) if section in {"menu.mv_group", "menu.tv_group"} else buttons,
+    )
+    for section, buttons in _MENU
+)
+
 # Keys of every built-in section, including ones a build may hide (see _filter_profile).
 _BUILTIN_SECTION_ORDER: dict[str, int] = {key: index for index, (key, _buttons) in enumerate(_MENU)}
 
@@ -465,28 +488,7 @@ def tool_menu_catalog() -> tuple[tuple[str, tuple[_MenuButton, ...]], ...]:
     customization dialog stays stable across toggles; they are still gated at
     render time by :func:`_filter_experimental`.
     """
-    menu = _filter_profile(_MENU)
-    ordered: list[tuple[str, tuple[_MenuButton, ...]]] = []
-    for section, buttons in menu:
-        if section in {"menu.mv_group", "menu.tv_group"}:
-
-            def doppler_order(button: _MenuButton) -> int:
-                if button.doppler_trace and button.action is None:
-                    group = 0
-                elif button.doppler_trace and button.action in {
-                    MeasurementAction.DOPPLER_TRACE_AUTO,
-                    MeasurementAction.DOPPLER_TRACE_AUTO_REGION,
-                }:
-                    group = 1
-                elif button.doppler_peak:
-                    group = 2
-                else:
-                    group = 3
-                return group
-
-            buttons = tuple(sorted(buttons, key=doppler_order))
-        ordered.append((section, buttons))
-    return tuple(ordered)
+    return _filter_profile(_MENU)
 
 
 def is_custom_section_key(key: str) -> bool:

@@ -28,6 +28,7 @@
 
 ## Unreleased
 
+- `fix(ci)`: PR #790 — согласованы допплеровский порядок и миграция layout; внесены per-file BLE001 waivers, allowlist диагностики обновлён для local scanner. ([полностью](changelog.d/044-fix-ci-pr790-ratchets.md))
 - `refactor(dicom)`: LocalMediaDirectoryScanner ловит типизированные ошибки DICOM/file I/O при чтении заголовка и fallback чтении пикселей; неожиданные reader-дефекты пробрасываются. ([полностью](changelog.d/043-refactor-scanner-dicom-read-errors.md))
 - `refactor(dicom)`: в Orthanc metadata scan перечислены ожидаемые ошибки файла/структуры; ошибки mapper не маскируются. ([полностью](changelog.d/042-refactor-orthanc-metadata-read-catch.md))
 - `refactor(dicom)`: raw PixelData span parser ловит только `UnicodeDecodeError` для не-ASCII VR. ([полностью](changelog.d/041-refactor-dicom-vr-decode-catches.md))

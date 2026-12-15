@@ -4,41 +4,363 @@
     "echo_personal_tool/application/app_controller.py": {
       "line:F401": 1
     },
+    "echo_personal_tool/application/composition.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/controller/instance_loading.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/application/controller/record_provenance.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/application/dicom_io.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/dicom_query_service.py": {
+      "line:BLE001": 7
+    },
     "echo_personal_tool/application/ef_validation.py": {
       "line:T201": 3
+    },
+    "echo_personal_tool/application/measurement_persistence.py": {
+      "line:BLE001": 1
     },
     "echo_personal_tool/application/model_to_data.py": {
       "line:T201": 7
     },
+    "echo_personal_tool/application/package_smoke.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/saved_records.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/services/dicom_retrieve_service.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/thumbnail_queue_coordinator.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/cine_phase_worker.py": {
+      "line:BLE001": 3
+    },
+    "echo_personal_tool/application/workers/dcm_export_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/dicom_decode_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/dicom_deidentify_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/dicom_upload_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/echo_template_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/frame_loader_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/heart_rate_worker.py": {
+      "line:BLE001": 3
+    },
+    "echo_personal_tool/application/workers/mp4_export_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/onnx_worker.py": {
+      "line:BLE001": 3
+    },
+    "echo_personal_tool/application/workers/optical_flow_refine_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/orthanc_download_worker.py": {
+      "line:BLE001": 8
+    },
+    "echo_personal_tool/application/workers/orthanc_enrichment_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/report_export_worker.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/application/workers/scan_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/speckle_worker.py": {
+      "line:BLE001": 4
+    },
+    "echo_personal_tool/application/workers/thumbnail_loader_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/application/workers/video_decode_worker.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/constructor/constructor_dialog.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/constructor/constructor_widget.py": {
+      "line:BLE001": 3
+    },
+    "echo_personal_tool/constructor/editors/image_editor.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/domain/calculators/reference_hints.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/domain/services/doppler_baseline_evidence.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/domain/services/ecg_ed_es_mapper.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/domain/services/ecg_rpeak_detector.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/domain/services/measurement_results_formatter.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/domain/services/provenance_notes.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/domain/services/reference_card.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/domain/services/reference_data_store.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/domain/services/reference_topics.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/domain/services/report_builder.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/domain/services/segmentation_service.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/infrastructure/dicom_deidentifier.py": {
+      "line:BLE001": 3
+    },
+    "echo_personal_tool/infrastructure/dicom_doppler_calibration.py": {
+      "line:BLE001": 7
+    },
+    "echo_personal_tool/infrastructure/dicom_frame_panels.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/infrastructure/dicom_session.py": {
+      "line:BLE001": 6
+    },
+    "echo_personal_tool/infrastructure/dicom_waveform_parser.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/infrastructure/dimse_client.py": {
+      "line:BLE001": 6
+    },
+    "echo_personal_tool/infrastructure/i18n.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/infrastructure/local_scanner.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/infrastructure/measurement_codec.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/infrastructure/measurement_report_pdf.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/infrastructure/orthanc_client.py": {
+      "line:BLE001": 3
+    },
     "echo_personal_tool/infrastructure/paths.py": {
       "line:T201": 4
     },
+    "echo_personal_tool/infrastructure/phi_mask_profiles.py": {
+      "line:BLE001": 4
+    },
+    "echo_personal_tool/infrastructure/playback_diagnostics.py": {
+      "line:BLE001": 5
+    },
     "echo_personal_tool/infrastructure/runtime_setup.py": {
+      "line:BLE001": 2,
       "line:T201": 1
+    },
+    "echo_personal_tool/infrastructure/samsung_calibration_builder.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/infrastructure/server_settings.py": {
+      "line:BLE001": 4
+    },
+    "echo_personal_tool/infrastructure/support_report.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/infrastructure/system_profiler.py": {
+      "line:BLE001": 4
+    },
+    "echo_personal_tool/infrastructure/ui_scale.py": {
+      "line:BLE001": 2
     },
     "echo_personal_tool/infrastructure/user_preferences.py": {
       "line:F401": 2
     },
+    "echo_personal_tool/infrastructure/vendor_calibration_bridge.py": {
+      "line:BLE001": 4
+    },
+    "echo_personal_tool/infrastructure/video_reader.py": {
+      "line:BLE001": 2
+    },
     "echo_personal_tool/main.py": {
+      "line:BLE001": 5,
       "line:T201": 3
+    },
+    "echo_personal_tool/presentation/ase_reference_dialog.py": {
+      "line:BLE001": 7
+    },
+    "echo_personal_tool/presentation/cine_panel.py": {
+      "line:BLE001": 1
     },
     "echo_personal_tool/presentation/cine_phase_strip.py": {
       "line:F401": 1
     },
+    "echo_personal_tool/presentation/comparison_coordinator.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/coordinators/report_coordinator.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/ctmr_stack_viewer.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/dicom_tag_inspector_widget.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/doppler_tools/auto_apply.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/doppler_tools/autovti_click.py": {
+      "line:BLE001": 4
+    },
+    "echo_personal_tool/presentation/doppler_tools/graphics_redraw.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/download_coordinator.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/ecg_strip_loader.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/magnifier_cursor.py": {
+      "line:BLE001": 1
+    },
     "echo_personal_tool/presentation/main_window.py": {
+      "line:BLE001": 2,
       "line:F401": 1
+    },
+    "echo_personal_tool/presentation/multiview_controller.py": {
+      "line:BLE001": 4
+    },
+    "echo_personal_tool/presentation/multiview_transport.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/orthanc_preview_loader.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/orthanc_study_dialog.py": {
+      "line:BLE001": 12
+    },
+    "echo_personal_tool/presentation/presenter_diagnostics.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/presenter_view.py": {
+      "line:BLE001": 25
+    },
+    "echo_personal_tool/presentation/pyqtgraph_export.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/report_mode/phrases.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/report_mode/preview.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/server_settings_dialog.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/strain_helpers.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/strain_window.py": {
+      "line:BLE001": 3,
+      "line:F401": 1
+    },
+    "echo_personal_tool/presentation/study_header_controls.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/styled_dialogs.py": {
+      "line:BLE001": 8
+    },
+    "echo_personal_tool/presentation/tab_coordinator.py": {
+      "line:BLE001": 3
+    },
+    "echo_personal_tool/presentation/theme/button_feedback.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/theme/system_theme.py": {
+      "line:BLE001": 2
     },
     "echo_personal_tool/presentation/tool_buttons/base.py": {
       "line:F401": 1
     },
+    "echo_personal_tool/presentation/ui_animations.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/user_preferences_dialog.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/viewer/context.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/viewer/doppler_controller.py": {
+      "line:BLE001": 4
+    },
+    "echo_personal_tool/presentation/viewer/doppler_interval_guide.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/viewer/label_context.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/viewer/overlay_controller.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/viewer/state_sync.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/viewer/user_preferences.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/viewer_clip_context.py": {
+      "line:BLE001": 1
+    },
     "echo_personal_tool/presentation/viewer_widget.py": {
       "line:F401": 3
     },
+    "echo_personal_tool/presentation/web_reference/web_reference_bridge.py": {
+      "line:BLE001": 3
+    },
+    "echo_personal_tool/presentation/window/diagnostics.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/window/focus_surfaces.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/window/mmode_surface.py": {
+      "line:BLE001": 2
+    },
+    "echo_personal_tool/presentation/window/reference_window.py": {
+      "line:BLE001": 1
+    },
+    "echo_personal_tool/presentation/window_chrome/win32_chrome.py": {
+      "line:BLE001": 1
+    },
     "echo_personal_tool/scripts/train_samsung_calibration.py": {
       "file:T201": 1
-    },
-    "echo_personal_tool/presentation/strain_window.py": {
-      "line:F401": 1
     }
   }
 }
