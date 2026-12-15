@@ -686,10 +686,8 @@ class OrthancDownloadWorker(QRunnable):
                     if study_datetime is None:
                         try:
                             study_datetime = parse_study_datetime(ds)
-                        except Exception as exc:  # noqa: BLE001
-                            log_boundary_failure(
-                                logger, "orthanc.download", exc, code="unexpected", level=logging.DEBUG
-                            )
+                        except ValueError as exc:
+                            log_boundary_failure(logger, "orthanc.download", exc, code="invalid", level=logging.DEBUG)
 
         if not instances_by_series:
             return []

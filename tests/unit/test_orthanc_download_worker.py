@@ -577,6 +577,26 @@ class TestResolveConcurrency:
         assert _resolve_concurrency() == _DEFAULT_CONCURRENT_DOWNLOADS
 
 
+def test_metadata_datetime_recovery_only_swallows_invalid_date_value_errors(tmp_path: Path) -> None:
+    import pytest
+
+    from echo_personal_tool.application.workers import orthanc_download_worker as worker_module
+
+    client = FakeDicomWebClient(FIXTURES)
+    cache = OrthancSessionCache(tmp_path)
+    session_id = cache.create_session()
+    worker = OrthancDownloadWorker(client, cache, session_id, STUDY_UID, [SERIES_UID])
+    study_dir = cache.study_path(session_id, STUDY_UID)
+    study_dir.mkdir(parents=True, exist_ok=True)
+    (study_dir / "sample.dcm").write_bytes((FIXTURES / "sample.dcm").read_bytes())
+
+    with patch.object(worker_module, "parse_study_datetime", side_effect=ValueError("invalid DICOM date")):
+        assert worker._build_studies_metadata()
+    with patch.object(worker_module, "parse_study_datetime", side_effect=RuntimeError("unexpected parser bug")):
+        with pytest.raises(RuntimeError, match="unexpected parser bug"):
+            worker._build_studies_metadata()
+
+
 def test_run_deduplicates_instances_across_series_and_orders_completion(tmp_path: Path) -> None:
     """The first series owns a duplicate SOP; metadata precedes the done signal."""
     second_series = "1.2.3.4"
