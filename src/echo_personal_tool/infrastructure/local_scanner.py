@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import struct
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
@@ -10,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pydicom
+from pydicom.errors import InvalidDicomError as PydicomInvalidDicomError
 
 from echo_personal_tool.domain.models import (
     InstanceMetadata,
@@ -24,6 +26,7 @@ from echo_personal_tool.infrastructure.dicom_metadata_mapper import (
 from echo_personal_tool.infrastructure.dicom_validator import (
     CorruptDicomError,
     DicomKind,
+    InvalidDicomError,
     UnsupportedDicomError,
     classify_dicom_dataset,
     validate_dicom_header,
@@ -48,6 +51,16 @@ from echo_personal_tool.infrastructure.safe_diagnostics import (
 )
 
 logger = logging.getLogger(__name__)
+
+_DICOM_READ_ERRORS = (
+    InvalidDicomError,
+    PydicomInvalidDicomError,
+    EOFError,
+    OSError,
+    ValueError,
+    TypeError,
+    struct.error,
+)
 
 
 @dataclass(frozen=True)
@@ -277,7 +290,7 @@ class LocalMediaDirectoryScanner:
         try:
             validate_dicom_header(path)
             dataset = pydicom.dcmread(path, stop_before_pixels=True, force=True)
-        except Exception as exc:  # noqa: BLE001
+        except _DICOM_READ_ERRORS as exc:
             self._log_scan_error(path, exc)
             self._header_info[path] = None
             return None, None
@@ -327,7 +340,7 @@ class LocalMediaDirectoryScanner:
             # one-off full read so the frame count can be inferred from pixels.
             try:
                 full = pydicom.dcmread(path, force=True)
-            except Exception:  # noqa: BLE001
+            except _DICOM_READ_ERRORS:
                 full = None
             if full is not None and hasattr(full, "PixelData"):
                 pixel_data = bytes(full.PixelData)
