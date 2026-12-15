@@ -71,7 +71,7 @@ class ComplexityReportTests(unittest.TestCase):
         job = workflow.split("  complexity-report:\n", 1)[1].split("\n  test-pure-core:", 1)[0]
         self.assertIn("continue-on-error: true", job)
         self.assertIn("if: always()", job)
-        self.assertIn("actions/upload-artifact@v4", job)
+        self.assertIn("actions/upload-artifact@v7", job)
         self.assertIn("locked_version.py radon", job)
         self.assertIn("runner.temp", job)
         for line in workflow.splitlines():
