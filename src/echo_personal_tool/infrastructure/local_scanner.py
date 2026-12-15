@@ -284,7 +284,8 @@ class LocalMediaDirectoryScanner:
         study_datetime: datetime | None
         try:
             study_datetime = parse_study_datetime(dataset)
-        except Exception:  # a malformed date must not drop the file  # noqa: BLE001
+        except ValueError as exc:  # a malformed date must not drop the file
+            log_boundary_failure(logger, "local_scan.study_datetime", exc, code="invalid", level=logging.DEBUG)
             study_datetime = None
         info = _HeaderInfo(
             study_uid=str(dataset.get("StudyInstanceUID", "") or ""),
