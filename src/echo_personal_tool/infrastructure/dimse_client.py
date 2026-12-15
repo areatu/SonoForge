@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from io import BytesIO
 from typing import Any, Protocol, TypeVar, cast
 
@@ -286,8 +286,27 @@ class PynetdimseClient:
         patient_name: str | None = None,
         patient_id: str | None = None,
         study_date: str | None = None,
+        study_uids: Sequence[str] | None = None,
     ) -> list[StudyInfo]:
-        """C-FIND at STUDY level using Study Root model."""
+        """C-FIND at STUDY level using Study Root model.
+
+        ``study_uids`` looks up the given studies one C-FIND per UID (UID-list
+        matching is not universally supported by SCPs); the caller uses it to
+        resolve a handful of locally noted studies.
+        """
+        if study_uids:
+            results: list[StudyInfo] = []
+            for uid in study_uids:
+                ds = Dataset()
+                ds.QueryRetrieveLevel = "STUDY"
+                ds.StudyInstanceUID = str(uid)
+                ds.PatientName = ""
+                ds.PatientID = ""
+                ds.StudyDate = ""
+                ds.StudyDescription = ""
+                ds.NumberOfStudyRelatedSeries = ""
+                results.extend(self._c_find(ds, map_study))
+            return results
         ds = Dataset()
         ds.QueryRetrieveLevel = "STUDY"
         ds.StudyInstanceUID = ""

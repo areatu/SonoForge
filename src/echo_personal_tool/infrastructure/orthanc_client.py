@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import cast
 
 import httpx
@@ -559,6 +559,7 @@ class OrthancDicomWebClient:
         patient_name: str | None = None,
         patient_id: str | None = None,
         study_date: str | None = None,
+        study_uids: Sequence[str] | None = None,
     ) -> list[StudyInfo]:
         filters: list[tuple[str, str]] = []
         if patient_name:
@@ -567,6 +568,7 @@ class OrthancDicomWebClient:
             filters.append(("PatientID", f"*{patient_id}*"))
         if study_date:
             filters.append(("StudyDate", study_date))
+        filters += [("StudyInstanceUID", uid) for uid in (study_uids or ())]
 
         r = self._get_with_retry(
             "studies",

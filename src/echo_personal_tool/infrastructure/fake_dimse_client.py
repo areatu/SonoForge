@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from io import BytesIO
 
 from pydicom.dataset import Dataset, FileMetaDataset
@@ -82,8 +82,12 @@ class FakeDimseClient:
         patient_name: str | None = None,
         patient_id: str | None = None,
         study_date: str | None = None,
+        study_uids: Sequence[str] | None = None,
     ) -> list[StudyInfo]:
         results = list(_MOCK_STUDIES)
+        if study_uids is not None:
+            wanted = {str(uid) for uid in study_uids}
+            results = [s for s in results if s.study_uid in wanted]
         if patient_name:
             name_upper = patient_name.upper()
             results = [s for s in results if name_upper in s.patient_name.upper()]

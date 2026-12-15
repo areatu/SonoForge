@@ -55,7 +55,7 @@ def make_empty_page(text: str) -> tuple[QWidget, QLabel]:
 
 def _build_search_row(w: Any) -> QHBoxLayout:
     w._search_edit = QLineEdit()
-    w._search_edit.setPlaceholderText(tr("orthanc.patient_name_placeholder"))
+    w._search_edit.setPlaceholderText(tr("orthanc.search_placeholder"))
     w._search_edit.setClearButtonEnabled(True)
     w._search_edit.returnPressed.connect(w._on_find)
     w._search_edit.textChanged.connect(w._on_search_text_changed)

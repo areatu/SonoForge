@@ -12,7 +12,7 @@ Error semantics (consistent across studies/series/instances):
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from echo_personal_tool.application.transport_policy import TransportPolicyError
@@ -51,11 +51,13 @@ class DicomQueryService:
         patient_name: str | None = None,
         patient_id: str | None = None,
         study_date: str | None = None,
+        study_uids: Sequence[str] | None = None,
     ) -> list[StudyInfo]:
         kwargs = {
             "patient_name": patient_name,
             "patient_id": patient_id,
             "study_date": study_date,
+            "study_uids": study_uids,
         }
         if self._source == QuerySource.DIMSE:
             return self._dimse_query_studies(**kwargs)

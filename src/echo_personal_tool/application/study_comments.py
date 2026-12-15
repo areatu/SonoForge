@@ -15,3 +15,14 @@ def save_study_comment(study_uid: str, comment: str) -> None:
     from echo_personal_tool.infrastructure.study_comment_store import save_study_comment as save
 
     save(study_uid, comment)
+
+
+def search_study_comments(query: str) -> dict[str, str]:
+    """Return ``{study_uid: comment}`` for local comments matching *query*.
+
+    Matching is by full or partial word (every whitespace-separated query word
+    must occur in the comment, case-insensitively).
+    """
+    from echo_personal_tool.infrastructure.study_comment_store import search_study_comments as search
+
+    return search(query)

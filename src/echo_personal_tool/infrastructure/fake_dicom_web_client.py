@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import struct
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from echo_personal_tool.domain.models.orthanc import (
@@ -61,8 +61,12 @@ class FakeDicomWebClient:
         patient_name: str | None = None,
         patient_id: str | None = None,
         study_date: str | None = None,
+        study_uids: Sequence[str] | None = None,
     ) -> list[StudyInfo]:
         studies = parse_studies(self._load_studies())
+        if study_uids is not None:
+            wanted = {str(uid) for uid in study_uids}
+            studies = [s for s in studies if s.study_uid in wanted]
         if patient_name is not None:
             needle = patient_name.casefold()
             studies = [s for s in studies if needle in s.patient_name.casefold()]

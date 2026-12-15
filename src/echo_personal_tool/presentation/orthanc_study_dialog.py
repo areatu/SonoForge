@@ -166,6 +166,7 @@ from echo_personal_tool.presentation.orthanc_dialog.patient_history import (
 )
 from echo_personal_tool.presentation.orthanc_dialog.studies_loaded import on_studies_loaded
 from echo_personal_tool.presentation.orthanc_dialog.study_comment_controller import StudyCommentController
+from echo_personal_tool.presentation.orthanc_dialog.study_comment_search import studies_with_note_matches
 from echo_personal_tool.presentation.orthanc_preview_loader import OrthancPreviewLoader
 from echo_personal_tool.presentation.orthanc_study_delegate import (
     ROLE_CHECKED,
@@ -895,10 +896,21 @@ class OrthancStudyDialog(QDialog):
         self._set_status(tr("orthanc.searching"))
         self._empty_studies_label.setText(tr("orthanc.searching"))
 
-        def _query() -> list:
+        def _query_studies(**kwargs: Any) -> list:
             if self._query_service is not None:
-                return self._query_service.query_studies(patient_name=patient_name, study_date=study_date)
-            return self._client.query_studies(patient_name=patient_name, study_date=study_date)
+                return self._query_service.query_studies(**kwargs)
+            return self._client.query_studies(**kwargs)
+
+        def _query() -> list:
+            # The search box matches the patient name on the server *and* the
+            # local study comments (notes): a note match brings its study into
+            # the list even when the name query never returned it.
+            studies = _query_studies(patient_name=patient_name, study_date=study_date)
+            return studies_with_note_matches(
+                studies,
+                text,
+                fetch_by_uids=lambda uids: _query_studies(study_uids=list(uids)),
+            )
 
         self._study_query_generation += 1
         generation = self._study_query_generation

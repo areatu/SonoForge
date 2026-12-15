@@ -93,6 +93,7 @@ class DicomWebClient(Protocol):
         patient_name: str | None = None,
         patient_id: str | None = None,
         study_date: str | None = None,
+        study_uids: Sequence[str] | None = None,
     ) -> list[StudyInfo]: ...
 
     def query_series(self, study_uid: str) -> list[SeriesInfo]: ...
@@ -159,6 +160,7 @@ class DimseClient(Protocol):
         patient_name: str | None = None,
         patient_id: str | None = None,
         study_date: str | None = None,
+        study_uids: Sequence[str] | None = None,
     ) -> list[StudyInfo]: ...
 
     def c_find_series(self, study_uid: str) -> list[SeriesInfo]: ...
