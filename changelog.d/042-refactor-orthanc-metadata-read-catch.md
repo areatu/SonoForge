@@ -1,1 +1,0 @@
-- `refactor(dicom)`: per-file metadata scan в Orthanc worker теперь восстанавливается только для конкретных DICOM/file/metadata ошибок (`InvalidDicomError`, ошибки чтения/структуры и значений), логирует их и пропускает файл. Неожиданные дефекты `map_instance_metadata` больше не маскируются broad catch. Добавлен тест распространения ошибки mapper.

@@ -1,1 +1,0 @@
-- `refactor(dicom)`: два broad catches вокруг `bytes.decode("ascii")` в raw PixelData span parser сужены до `UnicodeDecodeError`, единственного исключения этой операции; некорректный VR по-прежнему выбирает implicit-VR fallback. Добавлен регрессионный тест с не-ASCII VR.

@@ -29,13 +29,16 @@ a single file, no installation, all measurement tools and PACS connectivity on b
 
 ---
 
-## What's new in 0.4.2
+## What's new in 0.4.3
 
-- dP/dt guides on the CW spectrum follow the cursor above or below the baseline (MR 1→3 m/s, TR 1→2 m/s); the interval and the result land in the overlay and the report.
-- Load from Server accepts an exact study date, passed to the server as `study_date` to filter the result list.
-- Report: denser two-column layout, revised measurement set and order, per-value provenance, and a formal conclusion draft for the cardiologist to verify. Diastolic-function criteria remain experimental and clinically unvalidated.
-- Research surfaces that are not validated yet ship disabled in this release: myocardial deformation tracking (layered and chamber-specific), myocardial work, stress echo, the semi-automatic IMT editor, the paediatric/fetal study profiles and the CT/MR stack viewer stay out of the interface until clinical validation; the data formats stay intact.
-- Release checksums are GPG-signed: verify `SHA256SUMS.asc` against the fingerprint published in [`KEYS`](KEYS) and [docs/security/code-signing.md](docs/security/code-signing.md).
+- Compact start page: choose a source (folder or server, drag-and-drop kept), recent folders one click away; workspace panels stay hidden until a study is opened. Waiting indicators cover decode, study loading and heavy dialogs (the splash screen remains a proposal, not shipped).
+- Load from Server searches your local study comments as well as patient names (full or partial words, refetched by Study UID), and comments save only on explicit Save. The misleading server-side "completed" label is gone — the right-hand mark still means measurements exist.
+- Frame export can optionally burn calipers, contours and overlay text into DICOM/MP4 frames (off by default; the de-identification mask goes on after), and a PS3.15 "for dataset transfer" export profile is available.
+- IMT is checked on the frame: rotate the ROI, then accept explicitly into the vascular report section (research-labelled, with provenance).
+- Abdomen profile gains spleen length/width with AIUM 2021 references; the study reads "Abdominal ultrasound", not kidney. Doppler tools are grouped by parameter (MV/AV, TV/PV); the RU «Расчёты» tab is now «Калькуляторы».
+- Saved measurements are encrypted at rest by default (AES-256-GCM); ONNX integrity now covers external weights, and quality reports show boundary error in mm next to Dice. SAX is merged into PSAX and TEE retired from Auto-view.
+- Research surfaces disabled in 0.4.2 (CT/MR stack viewer, semi-automatic IMT editor, paediatric/fetal profiles with Z-scores, strain, myocardial work, stress echo) are visible again — the Strain section still sits behind its opt-in toggle. Visibility is not clinical validation.
+- Release checksums are GPG-signed (required): verify `SHA256SUMS.asc` against the fingerprint published in [`KEYS`](KEYS) and [docs/security/code-signing.md](docs/security/code-signing.md).
 
 ## Highlights in 0.4.0
 
@@ -78,7 +81,7 @@ Press `F10` → present. Download `SonoForgePresenter-<version>.exe` (Windows) o
 
 ---
 
-Release notes: [0.4.2](docs/release/0.4.2-release-notes.md).
+Release notes: [0.4.3](docs/release/0.4.3-release-notes.md).
 
 ## Installation
 
@@ -339,7 +342,7 @@ Full-profile models, DICOM cache, fonts, and logs use the OS data directory by d
 
 ## Quick Start
 
-> Check the installed version anytime: `sonoforge --version` (this checkout: **v0.4.2**; see [Releases](https://github.com/areatu/SonoForge/releases) for published builds).
+> Check the installed version anytime: `sonoforge --version` (this checkout: **v0.4.3**; see [Releases](https://github.com/areatu/SonoForge/releases) for published builds).
 
 ### 1. Open DICOM Data
 
