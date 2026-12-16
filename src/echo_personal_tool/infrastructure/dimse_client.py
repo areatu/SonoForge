@@ -25,6 +25,7 @@ from echo_personal_tool.application.transport_policy import (
     Verdict,
     evaluate_dimse,
 )
+from echo_personal_tool.domain.exceptions import DimseAssociationError as DimseAssociationError
 from echo_personal_tool.domain.models.orthanc import InstanceInfo, SeriesInfo, StudyInfo
 from echo_personal_tool.domain.ports import CMoveResult
 from echo_personal_tool.infrastructure.dimse_find_mapper import (
@@ -72,10 +73,9 @@ class _Association(Protocol):
     def send_c_store(self, dataset: Dataset, msg_id: int | None = None) -> Any: ...
 
 
-class DimseAssociationError(Exception):
-    """Raised when DIMSE association fails."""
-
-
+# DimseAssociationError lives in domain.exceptions since it is part of the
+# DimseClient port contract; the name stays importable from this module for
+# backwards compatibility.
 class DimseTlsError(DimseAssociationError):
     """Raised when a DIMSE TLS handshake or certificate check fails (no plaintext downgrade)."""
 

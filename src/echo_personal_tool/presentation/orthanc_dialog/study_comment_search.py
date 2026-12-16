@@ -16,9 +16,8 @@ from collections.abc import Callable, Sequence
 import httpx
 
 from echo_personal_tool.application.study_comments import search_study_comments
+from echo_personal_tool.domain.exceptions import DimseAssociationError, DownloadCancelled
 from echo_personal_tool.domain.models.orthanc import StudyInfo
-from echo_personal_tool.infrastructure.dimse_client import DimseAssociationError
-from echo_personal_tool.infrastructure.orthanc_client import DownloadCancelled
 
 log = logging.getLogger(__name__)
 

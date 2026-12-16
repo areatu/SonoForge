@@ -73,3 +73,19 @@ class InteropError(RuntimeError):
     def __init__(self, code: str, message: str = "") -> None:
         super().__init__(message or code)
         self.code = code
+
+
+class DimseAssociationError(Exception):
+    """Raised when a DIMSE association fails (refused, lost or never established).
+
+    Part of the :mod:`echo_personal_tool.domain.ports` contract: adapters raise
+    it, higher layers catch it without importing infrastructure.
+    """
+
+
+class DownloadCancelled(Exception):
+    """Raised when an in-flight WADO-RS download is aborted.
+
+    Part of the client port contract — same rationale as
+    :class:`DimseAssociationError`.
+    """

@@ -53,6 +53,7 @@ from echo_personal_tool.application.transport_policy import (
     evaluate_dicomweb_url,
     evaluate_redirect,
 )
+from echo_personal_tool.domain.exceptions import DownloadCancelled as DownloadCancelled
 from echo_personal_tool.domain.models.orthanc import (
     InstanceInfo,
     SeriesInfo,
@@ -204,10 +205,9 @@ def _extract_image_payload(response: httpx.Response) -> bytes:
     return b""
 
 
-class DownloadCancelled(Exception):
-    """Raised when an in-flight WADO-RS download is aborted."""
-
-
+# DownloadCancelled lives in domain.exceptions since it is part of the client
+# port contract; the name stays importable from this module for backwards
+# compatibility.
 class OrthancDicomWebClient:
     def __init__(
         self,
