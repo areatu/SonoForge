@@ -429,14 +429,25 @@ _AI_ONNX_ACTIONS = frozenset(
 def _filter_profile(
     menu: tuple[tuple[str, tuple[_MenuButton, ...]], ...],
 ) -> tuple[tuple[str, tuple[_MenuButton, ...]], ...]:
-    """Drop actions that the current build cannot run (ONNX/AI).
+    """Drop actions that the current build cannot run or does not show.
 
-    Empty built-in groups (organ sections whose buttons have not arrived yet)
-    go too, so the rendered menu always matches what ``apply_tool_layout``
-    keeps.
+    Release-hidden research tools (see :data:`HIDDEN_TOOL_IDS`) and, where the
+    build has no ONNX, AI actions go.  Empty built-in groups (organ sections
+    whose buttons have not arrived yet) go too, so the rendered menu always
+    matches what ``apply_tool_layout`` keeps.  The raw ``_MENU`` stays complete
+    for source builds; this filter is the release gate.
     """
     from echo_personal_tool.application.profile_settings import get_profile_capabilities
+    from echo_personal_tool.domain.measurement_catalog import LEGACY_ALIASES
+    from echo_personal_tool.domain.release_visibility import HIDDEN_TOOL_IDS
 
+    menu = tuple(
+        (
+            group_key,
+            tuple(btn for btn in buttons if LEGACY_ALIASES.get(btn.tool_id) not in HIDDEN_TOOL_IDS),
+        )
+        for group_key, buttons in menu
+    )
     if not get_profile_capabilities().ai_segmentation:
         menu = tuple(
             (group_key, tuple(btn for btn in buttons if str(btn.action) not in _AI_ONNX_ACTIONS))

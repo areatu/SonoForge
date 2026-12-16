@@ -375,13 +375,16 @@ class TestStudyProfileButton:
         qtbot.addWidget(bar)
         return bar
 
-    def test_one_button_with_the_seven_profiles(self, qtbot) -> None:
-        """The switch grew by the paediatric and fetal studies (plan А.12)."""
+    def test_one_button_with_the_visible_profiles(self, qtbot) -> None:
+        """The switch offers the five release-visible studies.
+
+        The paediatric and fetal definitions stay in ``PROFILES`` but are
+        release-hidden (``HIDDEN_PROFILE_IDS``), so the shipped menu never
+        lists them.
+        """
         bar = self._bar(qtbot)
         assert [action.text() for action in bar._study_profile_menu.actions()] == [
             "Эхокардиография",
-            "ЭхоКГ педиатрическая",
-            "Фетальная ЭхоКГ",
             "УЗИ прецеребральных артерий",
             "УЗИ ОБП",
             "УЗИ почек",
@@ -434,7 +437,7 @@ class TestStudyProfileButton:
         try:
             set_language("en")
             bar.reload_text()
-            assert [action.text() for action in bar._study_profile_menu.actions()][3] == "Precerebral artery ultrasound"
+            assert [action.text() for action in bar._study_profile_menu.actions()][1] == "Precerebral artery ultrasound"
             assert bar._btn_study_profile.text() == "Echocardiography"
         finally:
             set_language("ru")

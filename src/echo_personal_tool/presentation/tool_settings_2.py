@@ -590,16 +590,24 @@ class ToolSettings2Widget(QWidget):
             self._fill_tool_list(self._favorites_list, [tool.id for tool in view.favorites])
             self._sections.clear()
             for block in self._resolved_sections():
+                visible_items = [
+                    item
+                    for item in block.items
+                    if CATALOG.get(item.id) is not None and item.id not in HIDDEN_TOOL_IDS
+                ]
+                if not visible_items and not block.key.startswith(CUSTOM_SECTION_PREFIX):
+                    # Every tool of this built-in section is release-hidden:
+                    # the section itself stays off the settings surface too
+                    # (its layout entry is preserved untouched).
+                    continue
                 section_item = QTreeWidgetItem([self._section_title(block)])
                 section_item.setData(0, _ROLE_KIND, "section")
                 section_item.setData(0, _ROLE_ID, block.key)
                 section_item.setFlags(section_item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 section_item.setCheckState(0, Qt.CheckState.Checked if block.visible else Qt.CheckState.Unchecked)
                 self._sections.addTopLevelItem(section_item)
-                for item in block.items:
-                    tool = CATALOG.get(item.id)
-                    if tool is None or tool.id in HIDDEN_TOOL_IDS:
-                        continue
+                for item in visible_items:
+                    tool = CATALOG[item.id]
                     child = QTreeWidgetItem([self._tool_title_text(tool)])
                     child.setData(0, _ROLE_KIND, "tool")
                     child.setData(0, _ROLE_ID, item.id)

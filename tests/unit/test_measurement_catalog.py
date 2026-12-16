@@ -92,7 +92,9 @@ def test_only_caliper_has_a_default_key() -> None:
 
 
 def test_every_menu_button_has_a_catalog_alias() -> None:
-    buttons = _menu_buttons()
+    from echo_personal_tool.presentation.measures_menu import tool_menu_catalog
+
+    buttons = [(group, button) for group, btns in tool_menu_catalog() for button in btns]
     from echo_personal_tool.domain.release_visibility import HIDDEN_TOOL_IDS
 
     assert len(CATALOG) == 174  # 169 + Auto-EF biplane + A2C ED/ES auto (#640) + spleen length/width
@@ -120,15 +122,24 @@ def test_payload_section_and_label_key_mirror_the_menu() -> None:
 
 def test_default_order_within_sections_matches_menu() -> None:
     from echo_personal_tool.domain.release_visibility import HIDDEN_TOOL_IDS
+    from echo_personal_tool.presentation.measures_menu import tool_menu_catalog
 
-    for group, buttons in _menu():
+    for group, buttons in tool_menu_catalog():
         section = cat.SECTION_BY_LEGACY_KEY[group]
         expected = [LEGACY_ALIASES[button.tool_id] for button in buttons]
         assert [tool.id for tool in cat.tools_in_section(section) if tool.id not in HIDDEN_TOOL_IDS] == expected, group
 
 
 def test_section_order_matches_menu() -> None:
-    assert [section.legacy_key for section in SECTIONS.values()] == [group for group, _ in _menu()]
+    from echo_personal_tool.domain.release_visibility import HIDDEN_TOOL_IDS
+    from echo_personal_tool.presentation.measures_menu import tool_menu_catalog
+
+    expected = [
+        section.legacy_key
+        for section in SECTIONS.values()
+        if any(tool.id not in HIDDEN_TOOL_IDS for tool in cat.tools_in_section(section.id))
+    ]
+    assert [group for group, _ in tool_menu_catalog()] == expected
 
 
 def test_actions_exist_in_measurement_action_enum() -> None:

@@ -114,8 +114,9 @@ def test_two_d_context_has_quick_tiles_and_favourites() -> None:
     from echo_personal_tool.domain.release_visibility import HIDDEN_TOOL_IDS
 
     view = panel_view(default_layout(), "2d", language="ru")
-    # 16 anatomical sections + the fetal biometry one (plan А.12).
-    assert len(view.sections) == 17
+    # 18 catalog sections minus M-mode (not a 2D context) and minus the
+    # release-hidden strain and fetal sections (every tool in them is hidden).
+    assert len(view.sections) == 15
     assert _ids(view.quick) == ["tool.caliper", "tool.area", "lv.linear_ed", "lv.edv_a4c"]
     assert _ids(view.favorites) == [
         "lv.linear_ed",

@@ -509,12 +509,16 @@ class TestPaediatricAndFetalProfiles:
 
     def test_the_fetal_study_is_restricted_to_its_own_section(self) -> None:
         from echo_personal_tool.domain.study_profiles import (
+            STUDY_PROFILE_ECHO,
             STUDY_PROFILE_FETAL,
             section_keys,
         )
 
-        keys = section_keys(STUDY_PROFILE_FETAL)
-        assert keys == ("general", "fetal")
+        # The domain definition stays restricted to its own section…
+        assert PROFILES[STUDY_PROFILE_FETAL].sections == ("general", "fetal")
+        # …but the profile is release-hidden, so the public helper routes a
+        # saved pick to the adult default study.
+        assert section_keys(STUDY_PROFILE_FETAL) == section_keys(STUDY_PROFILE_ECHO)
 
     def test_the_fetal_tools_belong_to_the_fetal_profile_only(self) -> None:
         from echo_personal_tool.domain.measurement_catalog import tools_in_section
@@ -527,17 +531,24 @@ class TestPaediatricAndFetalProfiles:
         fetal_ids = {spec.id for spec in tools_in_section("fetal")}
         assert {"fetal.ao_root", "fetal.pa", "fetal.lv_dia", "fetal.rv_dia"} <= fetal_ids
         for spec in tools_in_section("fetal"):
-            assert study_profile(STUDY_PROFILE_FETAL).allows_tool(spec.id, section_key="fetal")
+            assert PROFILES[STUDY_PROFILE_FETAL].allows_tool(spec.id, section_key="fetal")
         # The adult study never shows the fetal section at all.
         assert not study_profile(STUDY_PROFILE_ECHO).allows("fetal")
 
 
-def test_experimental_profiles_are_active_and_explicit() -> None:
-    """Paediatric and fetal echo study profiles are active on the surface."""
+def test_experimental_profiles_are_hidden_on_the_release_surface() -> None:
+    """Paediatric and fetal echo study profiles stay off the release surface.
+
+    The definitions remain in ``PROFILES`` (source builds and stored studies
+    keep working); the shipped interface does not offer them, and a saved pick
+    normalizes to the default adult study.
+    """
     from echo_personal_tool.domain.release_visibility import HIDDEN_PROFILE_IDS
 
-    assert HIDDEN_PROFILE_IDS == frozenset()
+    assert HIDDEN_PROFILE_IDS == frozenset({STUDY_PROFILE_PEDIATRIC_ECHO, STUDY_PROFILE_FETAL})
+    assert STUDY_PROFILE_ECHO not in HIDDEN_PROFILE_IDS
     for profile_id in (STUDY_PROFILE_PEDIATRIC_ECHO, STUDY_PROFILE_FETAL):
-        assert normalize_profile_id(profile_id) == profile_id
-        assert study_profile(profile_id) is PROFILES[profile_id]
-        assert is_explicit(profile_id) is True
+        assert normalize_profile_id(profile_id) == DEFAULT_PROFILE_ID
+        assert study_profile(profile_id) is PROFILES[DEFAULT_PROFILE_ID]
+        assert is_explicit(profile_id) is False
+        assert PROFILES[profile_id].cardiac is True

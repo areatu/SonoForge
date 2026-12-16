@@ -34,10 +34,10 @@ a single file, no installation, all measurement tools and PACS connectivity on b
 - Compact start page: choose a source (folder or server, drag-and-drop kept), recent folders one click away; workspace panels stay hidden until a study is opened. Waiting indicators cover decode, study loading and heavy dialogs (the splash screen remains a proposal, not shipped).
 - Load from Server searches your local study comments as well as patient names (full or partial words, refetched by Study UID), and comments save only on explicit Save. The misleading server-side "completed" label is gone — the right-hand mark still means measurements exist.
 - Frame export can optionally burn calipers, contours and overlay text into DICOM/MP4 frames (off by default; the de-identification mask goes on after), and a PS3.15 "for dataset transfer" export profile is available.
-- IMT is checked on the frame: rotate the ROI, then accept explicitly into the vascular report section (research-labelled, with provenance).
+- Manual carotid IMT calipers (right/left CCA) stay in the Precerebral tools; the semi-automatic on-frame IMT editor is not on the 0.4.3 release surface (see below).
 - Abdomen profile gains spleen length/width with AIUM 2021 references; the study reads "Abdominal ultrasound", not kidney. Doppler tools are grouped by parameter (MV/AV, TV/PV); the RU «Расчёты» tab is now «Калькуляторы».
 - Saved measurements are encrypted at rest by default (AES-256-GCM); ONNX integrity now covers external weights, and quality reports show boundary error in mm next to Dice. SAX is merged into PSAX and TEE retired from Auto-view.
-- Research surfaces disabled in 0.4.2 (CT/MR stack viewer, semi-automatic IMT editor, paediatric/fetal profiles with Z-scores, myocardial deformation tracking, myocardial work, stress echo) are visible again — the deformation-tracking section still sits behind its opt-in toggle. Visibility is not clinical validation.
+- Experimental research surfaces stay hidden on the 0.4.3 release surface, as in 0.4.2: myocardial deformation tracking (with myocardial work and stress echo), the semi-automatic on-frame IMT editor, and the paediatric/fetal echo profiles with Z-scores are not shown in the interface — the deformation section no longer appears behind its Settings toggle either. The CT/MR stack viewer remains available unless `SONOFORGE_ENABLE_CTMR=0`. Visibility is not clinical validation.
 - Release checksums are GPG-signed (required): verify `SHA256SUMS.asc` against the fingerprint published in [`KEYS`](KEYS) and [docs/security/code-signing.md](docs/security/code-signing.md).
 
 ## Highlights in 0.4.0
@@ -208,7 +208,7 @@ SonoForge provides a comprehensive set of tools for **echocardiographic assessme
 - **Auto VTI** — Two-click region selection with direction detection, velocity spike filtering, and VTI trace extraction
 - **Study-Wide Measurements** — Cross-file persistence within a study (E peak on one file + e' peaks on TDI file -> mean E/e' in the overlay)
 - **Tools Grouped by Parameter** — MV/AV and TV/PV tools are ordered by parameter (manual VTI, auto VTI traces, Vmax, others)
-- **IMT on the Frame** — Carotid IMT is checked in a compact panel on the image: rotate the ROI (−45…+45°), min/mean/max are colour-coded by a visible scale (colour is not a diagnosis), and the result enters the vascular report section only on explicit Accept, research-labelled with clip/frame provenance. Auto-IMT over a free rectangle re-searches after the region moves; a stale draft is dropped on frame/scale change
+- **IMT Calipers** — Right/left common-carotid IMT is measured with the manual distance calipers in the Precerebral section, and the results go to the vascular report section as ordinary measurements. The semi-automatic on-frame IMT editor (rotatable ROI, explicit Accept with clip/frame provenance) is research code that stays hidden on the 0.4.3 release surface
 
 ### Doppler Auto-Calibration
 
@@ -309,7 +309,7 @@ Beyond adult echocardiography, the built-in handbook now covers vascular ultraso
 - **Interface Scale** — 100–250 % in 25 % steps, or Auto (follow the OS at start-up); returning to Auto no longer sticks for one restart, and a manual `QT_SCALE_FACTOR` is never touched
 - **Calculators Tab** — The side-panel Calculators tab computes stroke volume and aortic valve area (continuity), MR/AR by PISA, mitral valve area, pulmonary pressures and Qp:Qs, Teichholz volumes/EF and dP/dt; results land in the report Calculations group, always for verification (RUO)
 - **Waiting Indicators** — Decode, study loading and heavy-dialog preparation show honest busy feedback with no fake percentages; the optional splash screen remains a proposal and is not part of the launch
-- **Study Profiles and Research Tools** — Echo, vascular, abdomen (with spleen length/width and AIUM references), kidney and thyroid profiles, plus experimental paediatric/fetal profiles with Z-scores; the deformation-tracking section appears only with its Settings toggle on (off by default). Experimental surfaces are research tools, not clinical validation
+- **Study Profiles and Research Tools** — Echo, vascular, abdomen (with spleen length/width and AIUM references), kidney and thyroid profiles. The paediatric/fetal echo profiles and the myocardial deformation-tracking section are not shown on the 0.4.3 release surface. Experimental surfaces are research tools, not clinical validation
 
 ### Performance and Reliability
 

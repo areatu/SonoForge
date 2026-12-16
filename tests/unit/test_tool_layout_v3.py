@@ -321,7 +321,11 @@ def test_visible_tools_and_order_survive_the_migration(layout: list[dict[str, ob
     from echo_personal_tool.domain.release_visibility import HIDDEN_TOOL_IDS
 
     migrated = migrate_sections(layout)
-    expected = [LEGACY_ALIASES[legacy] for legacy in _panel_visible_ids(layout)]
+    expected = [
+        catalog_id
+        for catalog_id in (LEGACY_ALIASES[legacy] for legacy in _panel_visible_ids(layout))
+        if catalog_id not in HIDDEN_TOOL_IDS
+    ]
     visible = [tool_id for tool_id in visible_tool_ids(migrated) if tool_id not in HIDDEN_TOOL_IDS]
     assert visible == expected
 
