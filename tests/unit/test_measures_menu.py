@@ -180,24 +180,27 @@ def test_the_organ_volume_button_belongs_to_the_organ_studies_only() -> None:
         assert "menu.organ_volume" not in _menu_keys(profile_id), profile_id
 
 
-def test_the_la_and_rv_strain_buttons_hide_with_the_strain_section() -> None:
+def test_the_la_and_rv_strain_buttons_stay_hidden_on_the_release_surface() -> None:
+    """Release-hidden strain tools are absent even with the preference on.
+
+    The raw ``_MENU`` still carries the buttons for source builds; the build
+    catalog (``tool_menu_catalog``) and the rendered menu drop the whole
+    strain group because every strain tool is in ``HIDDEN_TOOL_IDS``.
+    """
+    from echo_personal_tool.domain.release_visibility import HIDDEN_TOOL_IDS
     from echo_personal_tool.infrastructure.user_preferences import default_user_preferences
     from echo_personal_tool.presentation.measures_menu import build_measure_menu, tool_menu_catalog
 
+    assert {"ste.run", "la.strain", "rv.gls"} <= HIDDEN_TOOL_IDS
     catalog = {group: [b.label_key for b in buttons] for group, buttons in tool_menu_catalog()}
-    assert "menu.la_strain_trace" in catalog["menu.strain_group"]
-    assert "menu.rv_free_wall" in catalog["menu.strain_group"]
-    assert "menu.la_strain_trace" not in catalog["menu.la_group"]
-    assert "menu.rv_free_wall" not in catalog["menu.rv_group"]
+    assert "menu.strain_group" not in catalog
+    assert "menu.la_strain_trace" not in catalog.get("menu.la_group", [])
+    assert "menu.rv_free_wall" not in catalog.get("menu.rv_group", [])
 
     preferences = default_user_preferences()
-    assert preferences.show_strain is False
-    groups = {group: {spec.label_key for spec in specs} for group, specs in build_measure_menu(preferences)}
-    strain_group = groups.get("menu.strain_group", set())
-    assert "menu.la_strain_trace" not in strain_group
-    assert "menu.rv_free_wall" not in strain_group
-
     preferences.show_strain = True
     groups = {group: {spec.label_key for spec in specs} for group, specs in build_measure_menu(preferences)}
     strain_group = groups.get("menu.strain_group", set())
-    assert {"menu.strain_pos_a4c", "menu.speckle_tracking", "menu.la_strain_trace", "menu.rv_free_wall"} <= strain_group
+    assert not strain_group
+    assert "menu.la_strain_trace" not in groups.get("menu.la_group", set())
+    assert "menu.rv_free_wall" not in groups.get("menu.rv_group", set())

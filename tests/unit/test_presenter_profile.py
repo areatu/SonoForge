@@ -267,4 +267,5 @@ class TestMenuFiltering:
         assert all(key != "menu.lv_auto" for key, _ in filtered)
         # non-ONNX tools survive
         assert "manual_simpson" in values
-        assert "speckle_tracking" in values
+        # …except release-hidden research tools, which the build never shows
+        assert "speckle_tracking" not in values

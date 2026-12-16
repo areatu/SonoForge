@@ -1,1 +1,0 @@
-- `refactor(dicom)`: `LocalMediaDirectoryScanner._parse_header` сужает обработку даты исследования до `ValueError`; malformed DICOM date по-прежнему не отбрасывает файл и теперь безопасно диагностируется как `invalid`. Неожиданная ошибка парсера не маскируется. Добавлен regression-тест на fallback и propagation.

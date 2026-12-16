@@ -1238,7 +1238,10 @@ class UserPreferencesDialog(QDialog):
         """
         self._show_strain = QCheckBox()
         self._show_strain.setChecked(current.show_strain)
-        form.addRow(tr("prefs.show_strain"), self._show_strain)
+        from echo_personal_tool.domain.release_visibility import HIDDEN_TOOL_IDS
+
+        if "ste.run" not in HIDDEN_TOOL_IDS:
+            form.addRow(tr("prefs.show_strain"), self._show_strain)
         self._show_la_auto = QCheckBox()
         self._show_la_auto.setChecked(current.show_la_auto)
         if getattr(capabilities, "ai_segmentation", False):

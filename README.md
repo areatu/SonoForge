@@ -29,13 +29,16 @@ a single file, no installation, all measurement tools and PACS connectivity on b
 
 ---
 
-## What's new in 0.4.2
+## What's new in 0.4.3
 
-- dP/dt guides on the CW spectrum follow the cursor above or below the baseline (MR 1→3 m/s, TR 1→2 m/s); the interval and the result land in the overlay and the report.
-- Load from Server accepts an exact study date, passed to the server as `study_date` to filter the result list.
-- Report: denser two-column layout, revised measurement set and order, per-value provenance, and a formal conclusion draft for the cardiologist to verify. Diastolic-function criteria remain experimental and clinically unvalidated.
-- Research surfaces that are not validated yet ship disabled in this release: myocardial deformation tracking (layered and chamber-specific), myocardial work, stress echo, the semi-automatic IMT editor, the paediatric/fetal study profiles and the CT/MR stack viewer stay out of the interface until clinical validation; the data formats stay intact.
-- Release checksums are GPG-signed: verify `SHA256SUMS.asc` against the fingerprint published in [`KEYS`](KEYS) and [docs/security/code-signing.md](docs/security/code-signing.md).
+- Compact start page: choose a source (folder or server, drag-and-drop kept), recent folders one click away; workspace panels stay hidden until a study is opened. Waiting indicators cover decode, study loading and heavy dialogs (the splash screen remains a proposal, not shipped).
+- Load from Server searches your local study comments as well as patient names (full or partial words, refetched by Study UID), and comments save only on explicit Save. The misleading server-side "completed" label is gone — the right-hand mark still means measurements exist.
+- Frame export can optionally burn calipers, contours and overlay text into DICOM/MP4 frames (off by default; the de-identification mask goes on after), and a PS3.15 "for dataset transfer" export profile is available.
+- Manual carotid IMT calipers (right/left CCA) stay in the Precerebral tools; the semi-automatic on-frame IMT editor is not on the 0.4.3 release surface (see below).
+- Abdomen profile gains spleen length/width with AIUM 2021 references; the study reads "Abdominal ultrasound", not kidney. Doppler tools are grouped by parameter (MV/AV, TV/PV); the RU «Расчёты» tab is now «Калькуляторы».
+- Saved measurements are encrypted at rest by default (AES-256-GCM); ONNX integrity now covers external weights, and quality reports show boundary error in mm next to Dice. SAX is merged into PSAX and TEE retired from Auto-view.
+- Experimental research surfaces stay hidden on the 0.4.3 release surface, as in 0.4.2: myocardial deformation tracking (with myocardial work and stress echo), the semi-automatic on-frame IMT editor, and the paediatric/fetal echo profiles with Z-scores are not shown in the interface — the deformation section no longer appears behind its Settings toggle either. The CT/MR stack viewer remains available unless `SONOFORGE_ENABLE_CTMR=0`. Visibility is not clinical validation.
+- Release checksums are GPG-signed (required): verify `SHA256SUMS.asc` against the fingerprint published in [`KEYS`](KEYS) and [docs/security/code-signing.md](docs/security/code-signing.md).
 
 ## Highlights in 0.4.0
 
@@ -78,7 +81,7 @@ Press `F10` → present. Download `SonoForgePresenter-<version>.exe` (Windows) o
 
 ---
 
-Release notes: [0.4.2](docs/release/0.4.2-release-notes.md).
+Release notes: [0.4.3](docs/release/0.4.3-release-notes.md).
 
 ## Installation
 
@@ -204,6 +207,8 @@ SonoForge provides a comprehensive set of tools for **echocardiographic assessme
 - **Cycle Averaging Without ECG** — PSV/EDV averaged over automatically detected cardiac cycles, with manual cycle selection
 - **Auto VTI** — Two-click region selection with direction detection, velocity spike filtering, and VTI trace extraction
 - **Study-Wide Measurements** — Cross-file persistence within a study (E peak on one file + e' peaks on TDI file -> mean E/e' in the overlay)
+- **Tools Grouped by Parameter** — MV/AV and TV/PV tools are ordered by parameter (manual VTI, auto VTI traces, Vmax, others)
+- **IMT Calipers** — Right/left common-carotid IMT is measured with the manual distance calipers in the Precerebral section, and the results go to the vascular report section as ordinary measurements. The semi-automatic on-frame IMT editor (rotatable ROI, explicit Accept with clip/frame provenance) is research code that stays hidden on the 0.4.3 release surface
 
 ### Doppler Auto-Calibration
 
@@ -223,6 +228,8 @@ SonoForge integrates **ONNX Runtime** for real-time cardiac structure segmentati
 - **Temporal Fusion** — Multi-frame temporal consistency using N+/-2 neighbor voting for stable contour propagation
 - **Active Contour Refinement** — Edge-snapping and gradient-based contour refinement (press `R`)
 - **Open-Arc Simpson** — Manual contour initialization with mitral annulus points and apex
+- **Model Integrity and Honest Quality** — SHA-256 verification covers the ONNX graph and its external weights file (`.onnx.data`), and the input/output contract is checked against the model manifest. Benchmark reports show Dice next to boundary error in mm, expert-contour EF agreement, and an explicit limitations list derived from the data itself
+- **Confirmed Contours, Three Sinks** — One confirmation can write separately to the Training archive, Auto-view and the Gold dataset (opt-in per sink). View classes: SAX is merged into PSAX, TEE is retired from Auto-view. A headless "model to data" run validates auto-EF/auto-view on site and exports aggregates only
 
 > Part of the full profile; not included in the portable **SonoForge Presenter** build.
 
@@ -240,6 +247,9 @@ Full DICOM connectivity for seamless integration with hospital information syste
 | **TLS** | Encrypted associations | Secure DIMSE communication with certificate validation |
 
 **Supported PACS:** Orthanc, DCM4CHEE, Conquest, and any DICOMweb/DIMSE compliant server.
+
+- **Search by Local Comments** — The server loader matches full or partial words against patient names and your local study comments, refetching comment matches by Study UID. Comments are saved by an explicit Save button only
+- **Frame Export Options** — Optionally burn calipers, contours and overlay text into DICOM/MP4 exported frames (off by default; the de-identification mask is applied after), choose measurements/overlay per saved frame, or use the PS3.15 de-identified "for dataset transfer" profile
 
 ### Clinical Reporting and Export
 
@@ -293,10 +303,13 @@ Beyond adult echocardiography, the built-in handbook now covers vascular ultraso
 - **Smart Result Overlays** — Re-measuring the same parameter updates the existing value instead of duplicating it
 - **Configurable Layout** — Gallery position (left/right), status bar visibility, activity bar mode, dual viewer
 - **Study Tabs** — Each study opens in its own tab (click or `Ctrl+Tab`); switching keeps the session's measurements. Tabs are on by default and can be turned off in Settings → Interface
-- **Start Page** — Before the first study loads: open a folder, load from a server, resume the last session, or pick a recent place
+- **Compact Start Page** — A source picker before the first study: open a folder or load from a server (drag-and-drop kept), recent folders one click away; workspace panels stay hidden until a study is opened, without changing saved preferences
 - **Recent Folders and Places** — The Open Folder dialog remembers recent folders and lists known system locations
 - **Tool Panel Customization** — Settings → Tools: add your own sections, reorder sections with ↑/↓, show or hide tools
-- **Interface Scale** — 100–250 % in 25 % steps, or follow the OS scaling (applied at start-up)
+- **Interface Scale** — 100–250 % in 25 % steps, or Auto (follow the OS at start-up); returning to Auto no longer sticks for one restart, and a manual `QT_SCALE_FACTOR` is never touched
+- **Calculators Tab** — The side-panel Calculators tab computes stroke volume and aortic valve area (continuity), MR/AR by PISA, mitral valve area, pulmonary pressures and Qp:Qs, Teichholz volumes/EF and dP/dt; results land in the report Calculations group, always for verification (RUO)
+- **Waiting Indicators** — Decode, study loading and heavy-dialog preparation show honest busy feedback with no fake percentages; the optional splash screen remains a proposal and is not part of the launch
+- **Study Profiles and Research Tools** — Echo, vascular, abdomen (with spleen length/width and AIUM references), kidney and thyroid profiles. The paediatric/fetal echo profiles and the myocardial deformation-tracking section are not shown on the 0.4.3 release surface. Experimental surfaces are research tools, not clinical validation
 
 ### Performance and Reliability
 
@@ -339,7 +352,7 @@ Full-profile models, DICOM cache, fonts, and logs use the OS data directory by d
 
 ## Quick Start
 
-> Check the installed version anytime: `sonoforge --version` (this checkout: **v0.4.2**; see [Releases](https://github.com/areatu/SonoForge/releases) for published builds).
+> Check the installed version anytime: `sonoforge --version` (this checkout: **v0.4.3**; see [Releases](https://github.com/areatu/SonoForge/releases) for published builds).
 
 ### 1. Open DICOM Data
 
@@ -442,8 +455,8 @@ status, security certification, or compliance for a particular deployment.
 
 - **DICOM File Validation** — Validates file integrity before parsing (magic bytes, size limits)
 - **DICOM UID Validation** — Rejects pure-dot UIDs, strings >64 chars, and dot-prefixed/suffixed UIDs per PS3.5 section 6.1
-- **Model Integrity** — SHA256 verification for ONNX AI models at load time; corrupted models raise `ModelIntegrityError`
-- **Saved measurements** — Local persistence for measurements and height/weight, **on by default in the full build** (Settings → Other; the toggle applies immediately, no restart); opt-in in SonoForge Presenter. Records contain medical data, are not encrypted, and remain until explicitly deleted; DICOM-cache cleanup does not remove them. See [HELP](docs/HELP_EN.md) for recovery, export/import and limitations.
+- **Model Integrity** — SHA256 verification for ONNX AI models at load time (graph and external weights file), plus input/output contract checks against the manifest; corrupted or mismatched models are rejected instead of producing measurements
+- **Saved measurements** — Local persistence for measurements and height/weight, **on by default in the full build**; opt-in in SonoForge Presenter. Records contain medical data and are **encrypted at rest by default** (AES-256-GCM; key in the OS keychain or, in portable mode, wrapped under the device secret; disabling the toggle decrypts back). They remain until explicitly deleted; DICOM-cache cleanup does not remove them, and the DICOM cache/exports themselves stay unencrypted — enable OS/volume encryption for those. See [SECURITY.md](SECURITY.md) (Z2-M) and [HELP](docs/HELP_EN.md) for recovery, export/import and limitations.
 - **Managed PACS Cache** — 20 GiB write-admission limit per running app; an over-limit download is rejected rather than evicting existing sessions (concurrent app instances are not coordinated)
 - **Cache Retention** — Cleared on normal exit by default, stale sessions older than 7 days are removed at startup, and Settings can manually clear non-active sessions
 - **Cache Protection** — No app-level DICOM encryption; POSIX files use mode `0600` where supported, while Windows inherits folder ACLs. Enable OS/volume encryption for data at rest

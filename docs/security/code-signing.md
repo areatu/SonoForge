@@ -269,8 +269,9 @@ expires 2028-11-22, kept offline. Releases are signed by the dedicated signing s
 `1A5627BF368987B7F1DCC9409EE80D1A063BE8C8` (expires 2027-11-24), exported to CI alone;
 the CI signing dry run (`verify_gpg=true`, run 45419508391) verified a test signature from
 that subkey on 2026-11-24. See `KEYS` in the repository root and
-[Enabling GPG signing](#enabling-gpg-signing). Until the first signed release ships, the
-attestation in §3.2 remains the authenticity check to rely on.
+[Enabling GPG signing](#enabling-gpg-signing). Releases before v0.4.2 were published
+without this signature; for them the attestation in §3.2 remains the authenticity check
+to rely on.
 
 ### 3.2 Build provenance attestation (recommended)
 
@@ -465,13 +466,17 @@ limited to the US and Canada).
 run passed (run 45419508391: the subkey signed and verified a test manifest through the
 same script the release job uses), the fingerprint is published in this document and in
 `KEYS`, the public key is on `keyserver.ubuntu.com`, and `GPG_SIGNING_REQUIRED=true`
-makes a release fail closed instead of publishing an unsigned manifest. Remaining: the
-first signed release itself (v0.4.2) and the post-publication verification of
-`SHA256SUMS.asc` on the release page.
+makes a release fail closed instead of publishing an unsigned manifest. v0.4.2 was the
+first signed release. Remaining, for every release: the post-publication verification of
+`SHA256SUMS.asc` on the release page (step 6 of the release checklist, e.g.
+`docs/release/0.4.3-checklist.md`).
 
 The `release.yml` job `release` already contains the signing step. It is gated on a
-repository secret and publishes a workflow **notice** (not a failure) when the secret is
-absent, so releases are unaffected until a key is provisioned.
+repository secret: when the secret is absent the job publishes a workflow **warning** and
+continues unsigned — unless `GPG_SIGNING_REQUIRED=true` is set, in which case it fails
+closed instead of publishing an unsigned manifest. The key is provisioned and the variable
+is set (see Status above), so a release without `SHA256SUMS.asc` must fail, not ship
+unsigned.
 
 To activate:
 
