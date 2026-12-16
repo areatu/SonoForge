@@ -186,6 +186,8 @@
       <li>pyqtgraph</li>
       <li>pydicom · pynetdicom</li>
       <li>OpenCV · NumPy · SciPy</li>
+      <li>PS3.15 de‑identified export</li>
+      <li>AES‑256‑GCM at‑rest encryption</li>
       <li>GPL‑3.0 · offline by design</li>
     </ul>
     <ul class="ticker-list" aria-hidden="true">
@@ -200,8 +202,48 @@
       <li>pyqtgraph</li>
       <li>pydicom · pynetdicom</li>
       <li>OpenCV · NumPy · SciPy</li>
+      <li>PS3.15 de‑identified export</li>
+      <li>AES‑256‑GCM at‑rest encryption</li>
       <li>GPL‑3.0 · offline by design</li>
     </ul>
+  </div>
+</section>
+
+<!-- ============ NEW IN 0.4.3 ============ -->
+<section class="section section-alt" id="new">
+  <div class="container">
+    <header class="section-head reveal">
+      <p class="eyebrow"><span lang="en">New in 0.4.3</span><span lang="ru">Новое в 0.4.3</span></p>
+      <h2><span lang="en">Faster to start, easier to find, safer by default</span><span lang="ru">Быстрее старт, проще найти, безопаснее по умолчанию</span></h2>
+      <p class="lead">
+        <span lang="en">A compact start page, server search by your own study comments, carotid IMT checked on the frame, optional overlay burn-in for exported frames and at-rest encryption of saved measurements.</span>
+        <span lang="ru">Компактная стартовая страница, поиск по серверам и по вашим комментариям к исследованиям, КИМ на кадре, опциональное впечатывание оверлея в экспортируемые кадры и шифрование сохранённых измерений at rest.</span>
+      </p>
+    </header>
+    <div class="grid grid-3">
+      <div class="card reveal">
+        <div class="card-icon" data-icon="layout"><svg class="ic"><use href="#i-layout"/></svg></div>
+        <h3><span lang="en">Start page &amp; waiting feedback</span><span lang="ru">Стартовая страница и ожидание</span></h3>
+        <p lang="en">Pick a folder or server source first — drag-and-drop kept, recent folders one click away — and the workspace appears when a study opens. Decode, loading and heavy dialogs show honest busy indicators.</p>
+        <p lang="ru">Сначала выберите папку или сервер (перетаскивание сохранено, недавние папки — одним кликом); рабочее место появляется при открытии исследования. Декодирование, загрузка и тяжёлые диалоги показывают честные индикаторы ожидания.</p>
+        <ul class="tags"><li lang="en">Recent folders</li><li lang="ru">Недавние папки</li><li>EN / RU</li></ul>
+      </div>
+      <div class="card reveal">
+        <div class="card-icon" data-icon="server"><svg class="ic"><use href="#i-server"/></svg></div>
+        <h3><span lang="en">Find by your own notes</span><span lang="ru">Поиск по вашим заметкам</span></h3>
+        <p lang="en">Server search matches patient names and your local study comments (full or partial words), refetching matches by Study UID. Frame export can optionally burn in calipers and overlay; a PS3.15 dataset-transfer profile is built in.</p>
+        <p lang="ru">Поиск по серверу сравнивает полные и неполные слова с ФИО и с вашими комментариями к исследованиям, дозапрашивая совпадения по Study UID. Экспорт кадров опционально впечатывает калиперы и оверлей; встроен профиль передачи в датасет по PS3.15.</p>
+        <ul class="tags"><li>PS3.15</li><li>DICOMweb</li><li>DIMSE</li></ul>
+      </div>
+      <div class="card reveal">
+        <div class="card-icon" data-icon="shield"><svg class="ic"><use href="#i-shield"/></svg></div>
+        <h3><span lang="en">Encrypted measurements, verified models</span><span lang="ru">Зашифрованные измерения, проверенные модели</span></h3>
+        <p lang="en">Saved measurements are encrypted at rest by default (AES-256-GCM). ONNX integrity now covers external weights, and quality reports pair Dice with boundary error in mm and an explicit limitations list.</p>
+        <p lang="ru">Сохранённые измерения по умолчанию шифруются at rest (AES-256-GCM). Целостность ONNX теперь покрывает и внешние веса, а отчёты о качестве показывают Dice рядом с ошибкой границы в мм и явным списком ограничений.</p>
+        <ul class="tags"><li>AES‑256‑GCM</li><li>ONNX</li><li lang="en">SHA‑256 incl. weights</li><li lang="ru">SHA‑256 с весами</li></ul>
+      </div>
+    </div>
+    <p class="reveal" style="margin-top: 1.5rem;"><a class="btn btn-ghost btn-sm" href="https://github.com/areatu/SonoForge/blob/main/docs/release/0.4.3-release-notes.md" rel="noopener"><span lang="en">Read the 0.4.3 release notes</span><span lang="ru">Читать примечания к выпуску 0.4.3</span></a></p>
   </div>
 </section>
 
@@ -233,9 +275,9 @@
       <article class="card feature-card reveal" data-feature="doppler">
         <div class="card-icon" data-icon="wave"><svg class="ic"><use href="#i-wave"/></svg></div>
         <h3><span lang="en">Doppler &amp; vascular</span><span lang="ru">Допплер и сосуды</span></h3>
-        <p lang="en">PSV/EDV peaks with automatic RI and S/D, a caliper that measures Δt and velocity inside the Doppler ROI, two‑click auto‑VTI, vessel stenosis by diameter and area, cycle averaging without ECG and study‑wide E/e′.</p>
-        <p lang="ru">Пики PSV/EDV с автоматическими RI и S/D, калипер, измеряющий Δt и скорость внутри допплеровской зоны, авто‑VTI в два клика, стеноз сосуда по диаметру и площади, усреднение по циклам без ЭКГ и сквозное E/e′ по исследованию.</p>
-        <ul class="tags"><li>PSV · EDV · RI · S/D</li><li>Auto VTI</li><li>%D · %S</li><li>E/e′</li></ul>
+        <p lang="en">PSV/EDV peaks with automatic RI and S/D, a caliper that measures Δt and velocity inside the Doppler ROI, two‑click auto‑VTI, vessel stenosis by diameter and area, cycle averaging without ECG and study‑wide E/e′. Carotid IMT is checked on the frame with a rotatable ROI and an explicit accept into the report; Doppler tools are grouped by parameter (MV/AV, TV/PV).</p>
+        <p lang="ru">Пики PSV/EDV с автоматическими RI и S/D, калипер, измеряющий Δt и скорость внутри допплеровской зоны, авто‑VTI в два клика, стеноз сосуда по диаметру и площади, усреднение по циклам без ЭКГ и сквозное E/e′ по исследованию. КИМ ОСА проверяется на кадре с поворачиваемой областью и явным принятием в отчёт; допплеровские инструменты сгруппированы по показателю (МК/АК, ТК/ЛК).</p>
+        <ul class="tags"><li>PSV · EDV · RI · S/D</li><li>Auto VTI</li><li>%D · %S</li><li>E/e′</li><li>IMT</li></ul>
         <figure class="feature-preview"><img src="media/features/clinical/doppler-poster.jpg" data-feature-gif="media/features/clinical/doppler.gif" data-alt-en="Simulated CW Doppler envelope tracing with a right-hand velocity scale" data-alt-ru="Имитация обводки CW-спектра допплера со шкалой скорости справа" alt="Simulated CW Doppler envelope tracing with a right-hand velocity scale" width="800" height="450" loading="lazy" decoding="async"></figure>
       </article>
 
@@ -251,26 +293,26 @@
       <article class="card feature-card reveal" data-feature="segmentation">
         <div class="card-icon" data-icon="cpu"><svg class="ic"><use href="#i-cpu"/></svg></div>
         <h3><span lang="en">AI segmentation</span><span lang="ru">AI‑сегментация</span> <span class="badge"><span lang="en">Full profile</span><span lang="ru">Полный профиль</span></span></h3>
-        <p lang="en">ONNX Runtime on the CPU: automatic LV contouring in A4C with EchoNet‑Dynamic, LA segmentation with optical‑flow assist, mitral annulus detection, temporal fusion across neighbouring frames and edge‑snapping contour refinement.</p>
+        <p lang="en">ONNX Runtime on the CPU: automatic LV contouring in A4C with EchoNet‑Dynamic, LA segmentation with optical‑flow assist, mitral annulus detection, temporal fusion across neighbouring frames and edge‑snapping contour refinement. Model integrity covers external weights and the input/output contract; quality reports pair Dice with boundary error in mm and list their limitations explicitly.</p>
         <p lang="ru">ONNX Runtime на CPU: автоконтур ЛЖ в A4C по модели EchoNet‑Dynamic, сегментация ЛП с оптическим потоком, определение митрального кольца, сглаживание по соседним кадрам и доработка контура с привязкой к границам.</p>
-        <ul class="tags"><li>EchoNet‑Dynamic</li><li>ONNX</li><li lang="en">SHA‑256 verified models</li><li lang="ru">SHA‑256‑контроль моделей</li></ul>
+        <ul class="tags"><li>EchoNet‑Dynamic</li><li>ONNX</li><li lang="en">SHA‑256 incl. external weights</li><li lang="ru">SHA‑256 с внешними весами</li></ul>
         <figure class="feature-preview"><img src="media/features/clinical/segmentation-poster.jpg" data-feature-gif="media/features/clinical/segmentation.gif" data-alt-en="Simulated LV contour tracing on a frozen anatomical frame" data-alt-ru="Имитация обводки контура ЛЖ на остановленном анатомическом кадре" alt="Simulated LV contour tracing on a frozen anatomical frame" width="800" height="450" loading="lazy" decoding="async"></figure>
       </article>
 
       <article class="card feature-card reveal" data-feature="pacs">
         <div class="card-icon" data-icon="server"><svg class="ic"><use href="#i-server"/></svg></div>
         <h3><span lang="en">DICOM &amp; PACS</span><span lang="ru">DICOM и PACS</span></h3>
-        <p lang="en">DICOMweb (QIDO‑RS, WADO‑RS, STOW‑RS) and DIMSE — C‑FIND, C‑GET, C‑MOVE with an embedded Storage SCP, and C‑STORE. TLS and certificate verification are configurable; compatibility depends on the server and its configuration.</p>
-        <p lang="ru">DICOMweb (QIDO‑RS, WADO‑RS, STOW‑RS) и DIMSE — C‑FIND, C‑GET, C‑MOVE со встроенным Storage SCP и C‑STORE. TLS и проверка сертификатов настраиваются; совместимость зависит от сервера и его настроек.</p>
-        <ul class="tags"><li>DICOMweb</li><li>DIMSE</li><li>TLS</li><li>Orthanc</li></ul>
+        <p lang="en">DICOMweb (QIDO‑RS, WADO‑RS, STOW‑RS) and DIMSE — C‑FIND, C‑GET, C‑MOVE with an embedded Storage SCP, and C‑STORE. TLS and certificate verification are configurable; compatibility depends on the server and its configuration. Server search also matches your local study comments, refetched by Study UID; frame export can optionally burn in calipers and overlay text, and a PS3.15 dataset-transfer profile is available.</p>
+        <p lang="ru">DICOMweb (QIDO‑RS, WADO‑RS, STOW‑RS) и DIMSE — C‑FIND, C‑GET, C‑MOVE со встроенным Storage SCP и C‑STORE. TLS и проверка сертификатов настраиваются; совместимость зависит от сервера и его настроек. Поиск по серверу также находит ваши локальные комментарии к исследованиям (дозапрос по Study UID); экспорт кадров опционально впечатывает калиперы и строки оверлея, доступен профиль передачи в датасет по PS3.15.</p>
+        <ul class="tags"><li>DICOMweb</li><li>DIMSE</li><li>TLS</li><li>Orthanc</li><li>PS3.15</li></ul>
         <figure class="feature-preview"><img src="media/features/clinical/pacs-poster.jpg" data-feature-gif="media/features/clinical/pacs.gif" data-alt-en="Simulated PACS study and series selection with retrieval progress" data-alt-ru="Имитация выбора исследований и серий PACS с прогрессом загрузки" alt="Simulated PACS study and series selection with retrieval progress" width="800" height="450" loading="lazy" decoding="async"></figure>
       </article>
 
       <article class="card feature-card reveal" data-feature="reports">
         <div class="card-icon" data-icon="file"><svg class="ic"><use href="#i-file"/></svg></div>
         <h3><span lang="en">Reports &amp; reference norms</span><span lang="ru">Отчёты и референсные нормы</span></h3>
-        <p lang="en">Study summary with reference ranges, configurable templates and conclusion phrases; export reports as PDF, CSV or JSON.</p>
-        <p lang="ru">Сводка с референсными диапазонами, настраиваемые бланки и фразы заключения; экспорт отчётов в PDF, CSV и JSON.</p>
+        <p lang="en">Study summary with reference ranges, configurable templates and conclusion phrases; export reports as PDF, CSV or JSON. Accepted on-frame IMT results join the vascular section with clip/frame provenance.</p>
+        <p lang="ru">Сводка с референсными диапазонами, настраиваемые бланки и фразы заключения; экспорт отчётов в PDF, CSV и JSON. Принятый результат КИМ с кадра попадает в сосудистый раздел с происхождением (клип/кадр).</p>
         <ul class="tags"><li>PDF · CSV · JSON</li><li lang="en">ASE norms</li><li lang="ru">Нормы ASE</li></ul>
         <figure class="feature-preview"><img src="media/features/clinical/reports-poster.jpg" data-feature-gif="media/features/clinical/reports.gif" data-alt-en="Simulated report preview populated with demonstration measurements" data-alt-ru="Имитация заполнения протокола демонстрационными измерениями" alt="Simulated report preview populated with demonstration measurements" width="800" height="450" loading="lazy" decoding="async"></figure>
       </article>
@@ -288,16 +330,16 @@
       <article class="card reveal">
         <div class="card-icon" data-icon="shield"><svg class="ic"><use href="#i-shield"/></svg></div>
         <h3><span lang="en">Privacy by design</span><span lang="ru">Конфиденциальность по умолчанию</span></h3>
-        <p lang="en">Local files stay at their source; studies downloaded from PACS are stored in a local DICOM cache. The cache is cleared on normal exit by default; saved measurements persist until deleted and are enabled by default in the full build (opt-in in Presenter); they and exports may contain medical data. The app does not encrypt these files: protect the account and disk, and review exports before sharing. Logs are sanitized but should be reviewed before sharing. No automatic vendor-cloud upload or telemetry; PACS access and model downloads use the network when requested.</p>
-        <p lang="ru">Локальные файлы остаются в исходной папке; исследования, загруженные с PACS, сохраняются в локальный DICOM‑кэш. Кэш по умолчанию очищается при обычном выходе; измерения сохраняются до удаления, автосохранение включено в полной сборке (в Presenter — по выбору); записи и экспорты могут содержать медицинские данные. Приложение не шифрует эти файлы: защищайте учётную запись и диск, проверяйте файлы перед передачей. Журналы проходят очистку, но их следует проверять перед передачей. Автоматической отправки в облако разработчика и телеметрии нет; доступ к PACS и загрузка моделей используют сеть по запросу.</p>
+        <p lang="en">Local files stay at their source; studies downloaded from PACS are stored in a local DICOM cache. The cache is cleared on normal exit by default; saved measurements persist until deleted, are enabled by default in the full build (opt-in in Presenter) and are encrypted at rest by default (AES-256-GCM, key in the OS keychain or the portable wrapper); they and exports may contain medical data. The app does not encrypt the DICOM cache or exports: protect the account and disk, and review exports before sharing. Logs are sanitized but should be reviewed before sharing. No automatic vendor-cloud upload or telemetry; PACS access and model downloads use the network when requested.</p>
+        <p lang="ru">Локальные файлы остаются в исходной папке; исследования, загруженные с PACS, сохраняются в локальный DICOM‑кэш. Кэш по умолчанию очищается при обычном выходе; измерения сохраняются до удаления, автосохранение включено в полной сборке (в Presenter — по выбору) и по умолчанию шифруется at rest (AES-256-GCM; ключ — в системной связке ключей или в обёртке portable-хранилища); записи и экспорты могут содержать медицинские данные. Приложение не шифрует DICOM‑кэш и экспорты: защищайте учётную запись и диск, проверяйте файлы перед передачей. Журналы проходят очистку, но их следует проверять перед передачей. Автоматической отправки в облако разработчика и телеметрии нет; доступ к PACS и загрузка моделей используют сеть по запросу.</p>
         <ul class="tags"><li lang="en">Offline</li><li lang="ru">Офлайн</li><li lang="en">Protect stored data</li><li lang="ru">Защитите данные на диске</li><li><a href="https://github.com/areatu/SonoForge/blob/main/SECURITY.md">SECURITY.md</a></li></ul>
       </article>
 
       <article class="card reveal">
         <div class="card-icon" data-icon="layout"><svg class="ic"><use href="#i-layout"/></svg></div>
         <h3><span lang="en">Workstation UX</span><span lang="ru">Интерфейс рабочей станции</span></h3>
-        <p lang="en">Study profiles for echo, vessels, kidneys and thyroid; customizable report templates, tool panels and protocols. Classic, Mirrored and Filmstrip layouts; enable or hide tools in Settings. Six theme modes and independent Blue, Teal, Violet or Amber accents. Dual viewer for side‑by‑side phases, thumbnail gallery, smooth cine playback with adaptive frame cache, window/level, crosshair, keyboard shortcuts and live English/Russian switching.</p>
-        <p lang="ru">Профили ЭхоКГ, сосудов, почек и щитовидной железы; настройка бланков отчёта, панели и протоколов. Раскладки Classic, Mirrored и Filmstrip; включение и скрытие инструментов в настройках. Шесть режимов темы и независимые синий, бирюзовый, фиолетовый или янтарный акценты. Двойной просмотрщик для сравнения фаз, галерея миниатюр, плавное cine‑воспроизведение с адаптивным кэшем кадров, окно/уровень, перекрестие, горячие клавиши и переключение EN/RU на лету.</p>
+        <p lang="en">Study profiles for echo, vessels, abdomen (incl. spleen), kidneys and thyroid; a compact start page picks the source first and hides the workspace until a study opens; customizable report templates, tool panels and protocols. Classic, Mirrored and Filmstrip layouts; enable or hide tools in Settings. Six theme modes and independent Blue, Teal, Violet or Amber accents. Dual viewer for side‑by‑side phases, thumbnail gallery, smooth cine playback with adaptive frame cache, window/level, crosshair, keyboard shortcuts and live English/Russian switching.</p>
+        <p lang="ru">Профили ЭхоКГ, сосудов, ОБП (с селезёнкой), почек и щитовидной железы; компактная стартовая страница сначала выбирает источник и скрывает рабочее место до открытия исследования; настройка бланков отчёта, панели и протоколов. Раскладки Classic, Mirrored и Filmstrip; включение и скрытие инструментов в настройках. Шесть режимов темы и независимые синий, бирюзовый, фиолетовый или янтарный акценты. Двойной просмотрщик для сравнения фаз, галерея миниатюр, плавное cine‑воспроизведение с адаптивным кэшем кадров, окно/уровень, перекрестие, горячие клавиши и переключение EN/RU на лету.</p>
         <p><a href="tour.html#workspace"><span lang="en">Explore interface customization</span><span lang="ru">Подробнее о настройке интерфейса</span></a></p>
         <ul class="tags"><li lang="en">Dual viewer</li><li lang="ru">Двойной просмотр</li><li>Cine</li><li>EN / RU</li></ul>
       </article>
