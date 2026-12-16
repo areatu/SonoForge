@@ -591,9 +591,7 @@ class ToolSettings2Widget(QWidget):
             self._sections.clear()
             for block in self._resolved_sections():
                 visible_items = [
-                    item
-                    for item in block.items
-                    if CATALOG.get(item.id) is not None and item.id not in HIDDEN_TOOL_IDS
+                    item for item in block.items if CATALOG.get(item.id) is not None and item.id not in HIDDEN_TOOL_IDS
                 ]
                 if not visible_items and not block.key.startswith(CUSTOM_SECTION_PREFIX):
                     # Every tool of this built-in section is release-hidden:
