@@ -52,3 +52,37 @@ def load_study_comment(study_uid: str, *, path: Path | None = None) -> str:
             return ""
         row = db.execute("SELECT comment FROM study_comments WHERE study_uid = ?", (uid,)).fetchone()
     return str(row[0]) if row else ""
+
+
+def comment_matches(comment: str, query: str) -> bool:
+    """Case-insensitive match of *query* words against a saved *comment*.
+
+    The query splits on whitespace; every word must occur in the comment as a
+    substring, so both full words and incomplete words match (``стен`` finds
+    «тяжёлый стеноз»).  A query that is empty (or whitespace only) matches
+    nothing.
+    """
+    words = [word.casefold() for word in str(query).split()]
+    if not words:
+        return False
+    text = str(comment).casefold()
+    return all(word in text for word in words)
+
+
+def search_study_comments(query: str, *, path: Path | None = None) -> dict[str, str]:
+    """Return ``{study_uid: comment}`` for saved comments matching *query*.
+
+    Matching is by full or partial word (see :func:`comment_matches`).  An
+    empty query — and a missing database — yield an empty mapping.
+    """
+    if not str(query).split():
+        return {}
+    target = Path(path) if path is not None else _db_path()
+    if not target.is_file():
+        return {}
+    with sqlite3.connect(target, timeout=3.0) as db:
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='study_comments'").fetchone()
+        if exists is None:
+            return {}
+        rows = db.execute("SELECT study_uid, comment FROM study_comments").fetchall()
+    return {str(uid): str(comment) for uid, comment in rows if comment_matches(str(comment), query)}

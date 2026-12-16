@@ -418,3 +418,58 @@ def test_manual_completion_mark_is_restored_before_row_selection(server_list, qt
             )
             assert item.data(0, ROLE_COMPLETED)
         dialog.reject()
+
+
+def test_find_includes_studies_matching_local_notes(make_dialog, tmp_path, qtbot, monkeypatch):
+    """The search box matches the local study comments (notes) too.
+
+    A note match is fetched by Study Instance UID and lands in the list even
+    when the server-side name query returns nothing.
+    """
+    from datetime import date
+
+    from PySide6.QtWidgets import QLineEdit, QPushButton, QTreeWidget
+
+    from echo_personal_tool.application.localization import tr
+    from echo_personal_tool.domain.models.orthanc import StudyInfo, StudyStatistics
+    from echo_personal_tool.presentation.orthanc_dialog import study_comment_search
+    from echo_personal_tool.presentation.orthanc_study_delegate import ROLE_UID
+
+    noted = StudyInfo("5.6.7.8", "PETROV^PETR", "", date.today().strftime("%Y%m%d"), "")
+    calls: list[dict] = []
+
+    def query_studies(**kwargs):
+        calls.append(kwargs)
+        if kwargs.get("study_uids"):
+            assert list(kwargs["study_uids"]) == ["5.6.7.8"]
+            return [noted]
+        return []  # the name query finds nothing
+
+    client = FakeDicomWebClient()
+    client.query_studies = query_studies
+    client.query_series = lambda _: []
+    client.query_study_enrichments = lambda **_: {}
+    client.study_statistics = lambda _: StudyStatistics()
+    monkeypatch.setattr(
+        study_comment_search,
+        "search_study_comments",
+        lambda _text: {"5.6.7.8": "тяжёлый аортальный стеноз"},
+    )
+
+    dialog = make_dialog(client, OrthancSessionCache(tmp_path), server_settings=ServerSettings(use_mock=True))
+    qtbot.addWidget(dialog)
+    dialog.show()
+    search_edit = next(
+        edit for edit in dialog.findChildren(QLineEdit) if edit.placeholderText() == tr("orthanc.search_placeholder")
+    )
+    search_edit.setText("стен")
+    find = next(button for button in dialog.findChildren(QPushButton) if button.text() == tr("orthanc.find"))
+    qtbot.mouseClick(find, Qt.MouseButton.LeftButton)
+    tree = dialog.findChild(QTreeWidget, "studyList")
+    qtbot.waitUntil(lambda: tree.topLevelItemCount() == 1)
+    assert tree.topLevelItem(0).data(0, ROLE_UID) == "5.6.7.8"
+    name_queries = [c for c in calls if "patient_name" in c]
+    note_queries = [c for c in calls if "study_uids" in c]
+    assert name_queries and all(c["patient_name"] == "стен" for c in name_queries)
+    assert note_queries and all(c["study_uids"] == ["5.6.7.8"] for c in note_queries)
+    dialog.reject()

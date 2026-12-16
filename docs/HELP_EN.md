@@ -930,8 +930,9 @@ highlighted study on the right.
 
 1. Click `Load from server…`. The title bar shows the server state (green dot —
    responding, red — unreachable).
-2. Type a patient name fragment (the search runs automatically after ~0.4 s) or
-   click `Find` / press Enter.
+2. Type a patient name fragment or a word from the local study comment — the
+   search matches both names and comments, by full or partial words, and runs
+   automatically after ~0.4 s; you can also click `Find` / press Enter.
 3. Narrow the list: `Query` source (DICOMweb/DIMSE/Auto), `Period`
    (All/1/7/30/90 days), `Sort` (date, name, size). The `Thumbnails` toggle
    enables or disables series previews.

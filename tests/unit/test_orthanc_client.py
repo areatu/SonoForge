@@ -94,6 +94,18 @@ def test_query_studies_filters_by_patient_name() -> None:
         client.close()
 
 
+def test_query_studies_filters_by_study_uids() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params.get_list("StudyInstanceUID") == ["1.2.3", "1.2.4"]
+        return httpx.Response(200, json=[])
+
+    client = _client_with_transport(handler)
+    try:
+        assert client.query_studies(study_uids=["1.2.3", "1.2.4"]) == []
+    finally:
+        client.close()
+
+
 # ── New tests using real-world fixtures ─────────────────────────────
 
 

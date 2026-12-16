@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from io import BytesIO
 from typing import Any, Protocol, TypeVar, cast
 
@@ -25,6 +25,7 @@ from echo_personal_tool.application.transport_policy import (
     Verdict,
     evaluate_dimse,
 )
+from echo_personal_tool.domain.exceptions import DimseAssociationError as DimseAssociationError
 from echo_personal_tool.domain.models.orthanc import InstanceInfo, SeriesInfo, StudyInfo
 from echo_personal_tool.domain.ports import CMoveResult
 from echo_personal_tool.infrastructure.dimse_find_mapper import (
@@ -72,10 +73,9 @@ class _Association(Protocol):
     def send_c_store(self, dataset: Dataset, msg_id: int | None = None) -> Any: ...
 
 
-class DimseAssociationError(Exception):
-    """Raised when DIMSE association fails."""
-
-
+# DimseAssociationError lives in domain.exceptions since it is part of the
+# DimseClient port contract; the name stays importable from this module for
+# backwards compatibility.
 class DimseTlsError(DimseAssociationError):
     """Raised when a DIMSE TLS handshake or certificate check fails (no plaintext downgrade)."""
 
@@ -286,8 +286,27 @@ class PynetdimseClient:
         patient_name: str | None = None,
         patient_id: str | None = None,
         study_date: str | None = None,
+        study_uids: Sequence[str] | None = None,
     ) -> list[StudyInfo]:
-        """C-FIND at STUDY level using Study Root model."""
+        """C-FIND at STUDY level using Study Root model.
+
+        ``study_uids`` looks up the given studies one C-FIND per UID (UID-list
+        matching is not universally supported by SCPs); the caller uses it to
+        resolve a handful of locally noted studies.
+        """
+        if study_uids:
+            results: list[StudyInfo] = []
+            for uid in study_uids:
+                ds = Dataset()
+                ds.QueryRetrieveLevel = "STUDY"
+                ds.StudyInstanceUID = str(uid)
+                ds.PatientName = ""
+                ds.PatientID = ""
+                ds.StudyDate = ""
+                ds.StudyDescription = ""
+                ds.NumberOfStudyRelatedSeries = ""
+                results.extend(self._c_find(ds, map_study))
+            return results
         ds = Dataset()
         ds.QueryRetrieveLevel = "STUDY"
         ds.StudyInstanceUID = ""

@@ -66,6 +66,26 @@ def test_auto_returns_empty_when_no_clients() -> None:
     assert svc.query_studies() == []
 
 
+def test_study_uids_filter_reaches_dicomweb_client() -> None:
+    web = FakeDicomWebClient()
+    svc = DicomQueryService(web=web, dimse=None, source=QuerySource.DICOMWEB)
+    found = web.query_studies()
+    assert len(found) >= 1
+
+    studies = svc.query_studies(study_uids=[found[0].study_uid])
+    assert [s.study_uid for s in studies] == [found[0].study_uid]
+    assert svc.query_studies(study_uids=["no-such-uid"]) == []
+
+
+def test_study_uids_filter_reaches_dimse_client() -> None:
+    dimse = FakeDimseClient()
+    svc = DicomQueryService(web=None, dimse=dimse, source=QuerySource.DIMSE)
+
+    studies = svc.query_studies(study_uids=["1.2.840.113619.2.55.3.67890"])
+    assert [s.study_uid for s in studies] == ["1.2.840.113619.2.55.3.67890"]
+    assert svc.query_studies(study_uids=["no-such-uid"]) == []
+
+
 def test_query_series_delegates_to_correct_client() -> None:
     web = FakeDicomWebClient()
     dimse = FakeDimseClient()

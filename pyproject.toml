@@ -273,6 +273,7 @@ files = [
     "src/echo_personal_tool/presentation/orthanc_dialog/patient_history.py",
     "src/echo_personal_tool/presentation/orthanc_dialog/studies_loaded.py",
     "src/echo_personal_tool/presentation/orthanc_dialog/study_comment_controller.py",
+    "src/echo_personal_tool/presentation/orthanc_dialog/study_comment_search.py",
     "src/echo_personal_tool/presentation/orthanc_preview_loader.py",
     "src/echo_personal_tool/presentation/pacs_title_bar.py",
     "src/echo_personal_tool/presentation/password_save_feedback.py",

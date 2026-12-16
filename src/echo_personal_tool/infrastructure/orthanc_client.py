@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import cast
 
 import httpx
@@ -53,6 +53,7 @@ from echo_personal_tool.application.transport_policy import (
     evaluate_dicomweb_url,
     evaluate_redirect,
 )
+from echo_personal_tool.domain.exceptions import DownloadCancelled as DownloadCancelled
 from echo_personal_tool.domain.models.orthanc import (
     InstanceInfo,
     SeriesInfo,
@@ -204,10 +205,9 @@ def _extract_image_payload(response: httpx.Response) -> bytes:
     return b""
 
 
-class DownloadCancelled(Exception):
-    """Raised when an in-flight WADO-RS download is aborted."""
-
-
+# DownloadCancelled lives in domain.exceptions since it is part of the client
+# port contract; the name stays importable from this module for backwards
+# compatibility.
 class OrthancDicomWebClient:
     def __init__(
         self,
@@ -559,6 +559,7 @@ class OrthancDicomWebClient:
         patient_name: str | None = None,
         patient_id: str | None = None,
         study_date: str | None = None,
+        study_uids: Sequence[str] | None = None,
     ) -> list[StudyInfo]:
         filters: list[tuple[str, str]] = []
         if patient_name:
@@ -567,6 +568,7 @@ class OrthancDicomWebClient:
             filters.append(("PatientID", f"*{patient_id}*"))
         if study_date:
             filters.append(("StudyDate", study_date))
+        filters += [("StudyInstanceUID", uid) for uid in (study_uids or ())]
 
         r = self._get_with_retry(
             "studies",
