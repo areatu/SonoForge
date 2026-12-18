@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from math import isfinite
 
 from echo_personal_tool.domain.calculators.models import (
     SOURCE_MANUAL,
@@ -36,12 +37,14 @@ def is_out_of_range(input_id: str, value: float | None) -> bool:
     if spec is None or value is None:
         return False
     low, high = spec.plausible
-    return value < low or value > high
+    return not isfinite(value) or value < low or value > high
 
 
 def _evaluate_calculator(spec: CalculatorSpec, inputs: Mapping[str, InputValue]) -> CalculatorResult:
     values: dict[str, float] = {
-        input_id: float(item.value) for input_id, item in inputs.items() if item.available and item.value is not None
+        input_id: float(item.value)
+        for input_id, item in inputs.items()
+        if item.available and item.value is not None and isfinite(item.value)
     }
     outputs: list[OutputValue] = []
     for output in spec.outputs:
@@ -53,6 +56,8 @@ def _evaluate_calculator(spec: CalculatorSpec, inputs: Mapping[str, InputValue])
         )
         if dependencies_met:
             value = output.compute(values)
+        if value is not None and not isfinite(value):
+            value = None
         if value is not None:
             values[output.id] = value
             missing: tuple[str, ...] = ()

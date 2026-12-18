@@ -37,10 +37,13 @@ TISSUE_PEAK_LABELS: tuple[str, ...] = (
 )
 
 FLOW_PEAK_LABELS: tuple[str, ...] = tuple(f"{site} Vmax" for site in FLOW_SITES)
-PEAK_LABELS: tuple[str, ...] = (*TISSUE_PEAK_LABELS, *FLOW_PEAK_LABELS)
+REVERSAL_PEAK_LABELS: tuple[str, ...] = ("AR Reversal EDV", "MR PV S Reversal", "TR HV S Reversal", "PR PA D Reversal")
+PEAK_LABELS: tuple[str, ...] = (*TISSUE_PEAK_LABELS, *FLOW_PEAK_LABELS, *REVERSAL_PEAK_LABELS)
 TRACE_LABELS: tuple[str, ...] = tuple(f"{site} VTI" for site in FLOW_SITES)
 # Peak-to-peak duration of one cardiac cycle, used by the manual HR tool.
 HEART_RATE_INTERVAL_LABEL = "RR"
+PRESSURE_HALF_TIME_LABELS = frozenset({"MV PHT", "TV PHT", "AR PHT", "PR PHT"})
+
 INTERVAL_LABELS: tuple[str, ...] = (
     "DT",
     "IVRT",

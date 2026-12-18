@@ -91,6 +91,14 @@ def dimensionless_index(lvot_flow: float | None, av_flow: float | None) -> float
     return lvot_flow / av_flow
 
 
+def energy_loss_index_cm2_m2(ava: float | None, aortic_diameter_cm: float | None, bsa: float | None) -> float | None:
+    """Pressure-recovery adjunct: AVA × aortic CSA / (CSA − AVA) / BSA."""
+    area = circle_area_cm2(aortic_diameter_cm)
+    if not (_is_positive(ava) and _is_positive(area) and _is_positive(bsa)) or area <= ava:
+        return None
+    return ava * area / (area - ava) / bsa
+
+
 def qp_qs_ratio(qp_ml: float | None, qs_ml: float | None) -> float | None:
     """Pulmonary-to-systemic flow ratio: ``SV_RVOT / SV_LVOT`` (same beat rate assumed)."""
     if not (_is_positive(qp_ml) and _is_positive(qs_ml)):

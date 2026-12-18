@@ -1028,8 +1028,8 @@ topics:
     - id: tapss
       name: TAPSE
       unit: mm
-      norm_male: {low: 17}
-      norm_female: {low: 17}
+      norm_male: {low: 17, low_exclusive: true}
+      norm_female: {low: 17, low_exclusive: true}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
       how_to:
@@ -1041,22 +1041,22 @@ topics:
           to peak systole.'
       gradations:
       - name: Normal
-        range_male: {low: 17}
-        range_female: {low: 17}
+        range_male: {low: 17, low_exclusive: true}
+        range_female: {low: 17, low_exclusive: true}
       - name: Mild
-        range_male: {low: 13, high: 16}
-        range_female: {low: 13, high: 16}
+        range_male: {low: 13, high: 17}
+        range_female: {low: 13, high: 17}
       - name: Moderate
-        range_male: {low: 10, high: 12}
-        range_female: {low: 10, high: 12}
+        range_male: {low: 10, high: 13, high_exclusive: true}
+        range_female: {low: 10, high: 13, high_exclusive: true}
       - name: Severe
-        range_male: {high: 9}
-        range_female: {high: 9}
+        range_male: {high: 10, high_exclusive: true}
+        range_female: {high: 10, high_exclusive: true}
     - id: fac_rv
       name: FAC
       unit: '%'
-      norm_male: {low: 35}
-      norm_female: {low: 35}
+      norm_male: {low: 35, low_exclusive: true}
+      norm_female: {low: 35, low_exclusive: true}
       source: 2025, ASE, Guidelines for the Echocardiographic Assessment of the Right
         Heart in Adults and Special Considerations in Pulmonary Hypertension
       how_to:
@@ -1068,17 +1068,17 @@ topics:
           − ESA)/EDA×100%.'
       gradations:
       - name: Normal
-        range_male: {low: 35}
-        range_female: {low: 35}
+        range_male: {low: 35, low_exclusive: true}
+        range_female: {low: 35, low_exclusive: true}
       - name: Mild
-        range_male: {low: 29, high: 35}
-        range_female: {low: 29, high: 35}
+        range_male: {low: 30, high: 35}
+        range_female: {low: 30, high: 35}
       - name: Moderate
-        range_male: {low: 22, high: 29}
-        range_female: {low: 22, high: 29}
+        range_male: {low: 23, high: 30, high_exclusive: true}
+        range_female: {low: 23, high: 30, high_exclusive: true}
       - name: Severe
-        range_male: {high: 22}
-        range_female: {high: 22}
+        range_male: {high: 23, high_exclusive: true}
+        range_female: {high: 23, high_exclusive: true}
     - id: s_prime_rv
       name: S' (TDI)
       unit: cm/s
@@ -1775,9 +1775,9 @@ topics:
       how_to:
         ru:
         - 2D-планиметрия в PSAX на уровне кончиков створок (zoom, максимальное открытие,
-          конец диастоли); 3D MPR — при возможности.
+          обычно середина диастолы); 3D MPR — при возможности.
         en:
-        - 2D planimetry in PSAX at leaflet tips (zoom, maximal opening, end-diastole); 3D
+        - 2D planimetry in PSAX at leaflet tips (zoom, maximal opening, typically mid-diastole); 3D
           MPR if available.
       gradations:
       - name: Normal
@@ -1827,8 +1827,12 @@ topics:
         ru:
         - 'CW митрального стеноза: PHT по наклону огибающей; площадь = 220/PHT (дополнительно
           к планиметрии).'
+        - 'В SonoForge на откалиброванном CW отметьте пик и вторую точку на том же прямом участке спада.'
+        - 'При двухфазном спаде не соединяйте участки: используйте проверенный PHT сканера в калькуляторе площади МК.'
         en:
         - 'CW mitral stenosis: PHT from envelope slope; area = 220/PHT (adjunct to planimetry).'
+        - 'In SonoForge on calibrated CW, click the peak and a later point on the same straight descent.'
+        - 'For biphasic decay, do not bridge slopes; enter a validated scanner PHT in the MVA calculator.'
       gradations:
       - name: Normal
         range_male: {high: 150}
@@ -1869,9 +1873,9 @@ topics:
           peak velocity Vmax.
       gradations:
       - name: Mild
-        range_male: {low: 2.6, high: 2.9}
+        range_male: {low: 2.5, high: 3.0, high_exclusive: true}
       - name: Moderate
-        range_male: {low: 3.0, high: 4.0}
+        range_male: {low: 3.0, high: 4.0, high_exclusive: true}
       - name: Severe
         range_male: {low: 4.0}
     - id: as_mg_aha
@@ -1888,9 +1892,9 @@ topics:
           as_mg_esc.'
       gradations:
       - name: Mild
-        range_male: {high: 20.0}
+        range_male: {high: 20.0, high_exclusive: true}
       - name: Moderate
-        range_male: {low: 20.0, high: 40.0}
+        range_male: {low: 20.0, high: 40.0, high_exclusive: true}
       - name: Severe
         range_male: {low: 40.0}
     - id: as_mg_esc
@@ -1928,15 +1932,16 @@ topics:
           points (zoomed PLAX, mid-systole, I–I).'
       gradations:
       - name: Mild
-        range_male: {low: 1.5}
+        range_male: {low: 1.5, low_exclusive: true}
       - name: Moderate
-        range_male: {low: 1.0, high: 1.5}
+        range_male: {low: 1.0, high: 1.5, low_exclusive: true}
       - name: Severe
         range_male: {high: 1.0}
     - id: as_ava_indexed
       name: AVA Indexed
+      note: 'AVAi ≤0.60 cm²/m² supports severe AS; particularly useful in small adults. May overstate severity in obesity. Do not use alone.'
       unit: cm²/m²
-      source: 2017, ASE, Aortic Stenosis (Baumgartner et al., JASE 2017;30:372–392); 2009,
+      source: 2018, ASE, Echocardiographic Imaging for TAVR; 2017, ASE, Aortic Stenosis (Baumgartner et al., JASE 2017;30:372–392); 2009,
         ASE, Valve Stenosis; 2021, BSE, Aortic Stenosis (Ring et al.)
       how_to:
         ru:
@@ -1949,15 +1954,15 @@ topics:
           PLAX, I–I).'
       gradations:
       - name: Mild
-        range_male: {low: 0.85}
+        range_male: {low: 0.85, low_exclusive: true}
       - name: Moderate
-        range_male: {low: 0.6, high: 0.85}
+        range_male: {low: 0.6, high: 0.85, low_exclusive: true}
       - name: Severe
         range_male: {high: 0.6}
     - id: as_dsi
       name: DSI
       unit: ''
-      source: 2017, ASE, Aortic Stenosis (Baumgartner et al., JASE 2017;30:372–392); 2009,
+      source: 2018, ASE, Echocardiographic Imaging for TAVR; 2017, ASE, Aortic Stenosis (Baumgartner et al., JASE 2017;30:372–392); 2009,
         ASE, Valve Stenosis; 2021, BSE, Aortic Stenosis (Ring et al.)
       how_to:
         ru:
@@ -1970,11 +1975,36 @@ topics:
           PLAX, I–I).'
       gradations:
       - name: Mild
-        range_male: {low: 0.5}
+        range_male: {low: 0.5, low_exclusive: true}
       - name: Moderate
-        range_male: {low: 0.25, high: 0.5}
+        range_male: {low: 0.25, high: 0.5, low_exclusive: true}
       - name: Severe
         range_male: {high: 0.25}
+    - id: as_svi
+      name: SVi (AS)
+      unit: mL/m²
+      source: ASE 2018, Echocardiographic Imaging for Transcatheter Aortic Valve Replacement
+      how_to:
+        ru:
+        - 'SVi = площадь ВТЛЖ × VTI ВТЛЖ / BSA; <35 — низкий поток, не самостоятельная степень АС.'
+        en:
+        - 'SVi = LVOT area × LVOT VTI / BSA; <35 indicates low flow, not AS severity on its own.'
+      gradations:
+      - name: Low flow
+        range_male: {high: 35, high_exclusive: true}
+    - id: as_eli
+      name: Energy loss index (ELI)
+      unit: cm²/m²
+      source: ASE 2018, Echocardiographic Imaging for Transcatheter Aortic Valve Replacement
+      how_to:
+        ru:
+        - 'ELI = AVA × CSA / (CSA − AVA) / BSA; CSA — площадь аорты на уровне синотубулярного соединения.'
+        en:
+        - 'ELI = AVA × CSA / (CSA − AVA) / BSA; CSA is aortic area at the sinotubular junction.'
+      gradations:
+      - name: Supports severe AS
+        range_male: {high: 0.60}
+
   - name: Aortic Regurgitation
     slug: aortic_regurgitation
     image_paths:
@@ -2006,9 +2036,9 @@ topics:
         Valvular Regurgitation
       how_to:
         ru:
-        - RVol = EROA × VTI струи АР (PISA) или объёмно (УО ЛЖ − УО аорты).
+        - RVol = EROA × VTI струи АР (PISA). Объёмный метод требует полного прямого УО через АК и независимой оценки эффективного УО.
         en:
-        - RVol = EROA × AR jet VTI (PISA) or volumetric (LV SV − aortic SV).
+        - RVol = EROA × AR jet VTI (PISA). Volumetric methods require total forward aortic SV and an independent effective forward SV.
       gradations:
       - name: Mild
         range_male: {high: 30.0}
@@ -2107,8 +2137,10 @@ topics:
       how_to:
         ru:
         - 'CW АР: PHT по наклону огибающей; интерпретация с учётом КДД и комплаенса ЛЖ.'
+        - 'В SonoForge на откалиброванном CW отметьте пик и вторую точку на том же прямом участке спада.'
         en:
         - 'CW AR: PHT from envelope slope; interpret with LVEDP and compliance in mind.'
+        - 'In SonoForge on calibrated CW, click the peak and a later point on the same straight descent.'
       gradations:
       - name: Mild
         range_male: {low: 500.0}
@@ -2124,15 +2156,11 @@ topics:
         Valvular Heart Disease
       how_to:
         ru:
-        - 'PW в нисходящей аорте (супрастернально): голодиастолический реверс, пиковая скорость.'
+        - 'PW в нисходящей аорте (супрастернально): подтвердите голодиастолический реверс и измерьте скорость в конце диастолы.'
         en:
-        - 'PW in the descending aorta (suprasternal): holodiastolic reversal, peak velocity.'
+        - 'PW in the descending aorta (suprasternal): confirm holodiastolic reversal and measure end-diastolic velocity.'
       gradations:
-      - name: Mild
-        range_male: {high: 20.0}
-      - name: Moderate
-        range_male: {low: 20.0}
-      - name: Severe
+      - name: Supports severe AR (with holodiastolic reversal)
         range_male: {low: 20.0}
 - name: Tricuspid Valve
   slug: tricuspid_valve
@@ -2155,9 +2183,9 @@ topics:
         - 'PISA in RV-focused A4C: CW TR (Vmax) + color PISA (radius r, Va); EROA = 2πr²×Va/Vmax.'
       gradations:
       - name: Mild
-        range_male: {high: 0.2}
+        range_male: {high: 0.2, high_exclusive: true}
       - name: Moderate
-        range_male: {low: 0.2, high: 0.39}
+        range_male: {low: 0.2, high: 0.4, high_exclusive: true}
       - name: Severe
         range_male: {low: 0.4}
     - id: tr_rvol
@@ -2167,14 +2195,14 @@ topics:
         Valvular Regurgitation
       how_to:
         ru:
-        - RVol = EROA × VTI струи ТР (PISA) или объёмно (УО ПЖ − УО аорты).
+        - RVol = EROA × VTI струи ТР (PISA). Объёмная альтернатива — УО ПЖ минус прямой УО через ЛК при отсутствии влияющего шунта.
         en:
-        - RVol = EROA × TR jet VTI (PISA) or volumetric (RV SV − aortic SV).
+        - RVol = EROA × TR jet VTI (PISA). An alternative is RV volumetric SV minus forward pulmonic SV if there is no confounding shunt.
       gradations:
       - name: Mild
-        range_male: {high: 30.0}
+        range_male: {high: 30.0, high_exclusive: true}
       - name: Moderate
-        range_male: {low: 30.0, high: 44.0}
+        range_male: {low: 30.0, high: 45.0, high_exclusive: true}
       - name: Severe
         range_male: {low: 45.0}
     - id: tr_vc
@@ -2208,7 +2236,7 @@ topics:
         - 2D-планиметрия ТК в А4С (zoom, максимальное открытие, конец диастоли); дополнительно
           — CW средний градиент и PHT.
         en:
-        - 2D TV planimetry in A4C (zoom, maximal opening, end-diastole); plus CW mean gradient
+        - 2D TV planimetry in A4C (zoom, maximal opening, typically mid-diastole); plus CW mean gradient
           and PHT.
       gradations:
       - name: Normal
@@ -2254,8 +2282,10 @@ topics:
         ru:
         - 'CW трикуспидального стеноза: PHT по наклону огибающей (дополнительно к планиметрии
           и градиенту).'
+        - 'В SonoForge на откалиброванном CW отметьте пик и вторую точку на том же прямом участке спада.'
         en:
         - 'CW tricuspid stenosis: PHT from envelope slope (adjunct to planimetry and gradient).'
+        - 'In SonoForge on calibrated CW, click the peak and a later point on the same straight descent.'
       gradations:
       - name: Normal
         range_male: {high: 150}
@@ -2286,11 +2316,11 @@ topics:
         - 'PSAX color Doppler: PR jet width / PA annulus width ×100%.'
       gradations:
       - name: Mild
-        range_male: {high: 25.0}
+        range_male: {high: 25.0, high_exclusive: true}
       - name: Moderate
         range_male: {low: 25.0, high: 65.0}
       - name: Severe
-        range_male: {low: 65.0}
+        range_male: {low: 65.0, low_exclusive: true}
     - id: pr_rf
       name: RF
       unit: '%'
@@ -2316,8 +2346,10 @@ topics:
       how_to:
         ru:
         - 'CW ЛР: PHT по наклону огибающей.'
+        - 'В SonoForge на откалиброванном CW отметьте пик и вторую точку на том же прямом участке спада.'
         en:
         - 'CW PR: PHT from envelope slope.'
+        - 'In SonoForge on calibrated CW, click the peak and a later point on the same straight descent.'
       gradations:
       - name: Severe
         range_male: {high: 100.0}

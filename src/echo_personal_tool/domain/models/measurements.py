@@ -63,6 +63,10 @@ class DopplerResults:
     PGmax (never Vpeak/PGpeak).
     """
 
+    ar_reversal_edv_cm_s: float | None = None
+    mr_pv_s_reversal_cm_s: float | None = None
+    tr_hv_s_reversal_cm_s: float | None = None
+    pr_pa_d_reversal_cm_s: float | None = None
     e_cm_s: float | None = None
     a_cm_s: float | None = None
     e_a_ratio: float | None = None

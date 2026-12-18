@@ -290,3 +290,35 @@ def test_unbound_controller_exports_no_gold(tmp_path: Path) -> None:
 def test_export_auto_view_without_a_folder_is_a_no_op(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(auto_view_sink, "auto_view_directory", lambda: None)
     assert runtime.export_auto_view(_Controller(), _material(tmp_path / "c.dcm")) is None
+
+
+def test_lav_a2c_receipt_overrides_stale_a4c_in_auto_view_manifest(bound, tmp_path, monkeypatch):
+    from echo_personal_tool.application.confirmed_material import material_for_receipt
+    from echo_personal_tool.domain.models.training_archive import ArchiveContext
+    from echo_personal_tool.domain.services.training_archive import archive_decision, make_archive_sample
+
+    controller, _, holder = bound
+    state = holder["state"]
+    contour = Contour("ES", view="A2C", chamber="LA", frame_index=2, points=[(1, 1), (8, 1), (1, 8)])
+    sample = make_archive_sample(
+        contour, np.zeros((16, 16), dtype=np.uint8), ArchiveContext("p", "s", "ser", "clip", "test"), "sample"
+    )
+    decision = archive_decision(sample)
+    assert decision.view == "A2C"
+    stale = build_material(state, "study-1")
+    assert stale is not None and stale.view == "A4C"
+    material = material_for_receipt(replace(stale, view_is_manual=True), decision)
+    assert material is not None and material.view == "A2C" and not material.view_is_manual
+    assert material.clip_uid == stale.clip_uid and material.frame_index == 2
+    assert material_for_receipt(stale, replace(decision, frame_index=3)) is None
+    monkeypatch.setenv(auto_view_sink.AUTO_VIEW_ENV, str(tmp_path / "av"))
+    confirmed = []
+    runtime.bind_view_confirmer(controller, confirmed.append)
+    try:
+        auto_view_sink.record(stale, tmp_path / "av")
+        manifest = runtime.export_auto_view(controller, material)
+        assert manifest is not None
+        assert [(s.sample_id, s.view) for s in load_manifest(manifest).samples] == [(stale.clip_uid, "A2C")]
+        assert confirmed == [material]
+    finally:
+        runtime.bind_view_confirmer(controller, None)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from math import isfinite
+from math import isfinite, sqrt
 
 import numpy as np
 
@@ -11,6 +11,8 @@ from echo_personal_tool.domain.calculations.bernoulli import pressure_gradient_m
 from echo_personal_tool.domain.doppler_catalog import (
     FLOW_SITES,
     HEART_RATE_INTERVAL_LABEL,
+    PRESSURE_HALF_TIME_LABELS,
+    canonical_interval_label,
     flow_site_from_peak_label,
     flow_site_from_trace_label,
 )
@@ -55,12 +57,47 @@ def _find_peak_velocity(dto: DopplerMeasurementDTO, *labels: str) -> float | Non
     return mean_of_last(_matching_peaks(dto, wanted))
 
 
+def reversal_markers(peaks: Iterable[DopplerPeakMarker], label: str) -> tuple[DopplerPeakMarker, ...]:
+    """Use only accepted, finite PW landmarks; an unknown mode is not verified PW."""
+    return tuple(
+        p
+        for p in peaks
+        if _normalize_label(p.label) == _normalize_label(label)
+        and p.accepted
+        and p.mode.upper() == "PW"
+        and isfinite(p.velocity_cm_s)
+        and p.velocity_cm_s != 0
+    )[-REPORT_WINDOW:]
+
+
+def pressure_half_time_ms(dt_ms: float, v1: float, v2: float) -> float | None:
+    """Linear deceleration from peak v1 to v2; pressure is proportional to v²."""
+    if not all(map(isfinite, (dt_ms, v1, v2))) or dt_ms <= 0.0:
+        return None
+    if abs(v2) >= abs(v1) or (v2 != 0.0 and (v1 < 0.0) != (v2 < 0.0)):
+        return None
+    value = dt_ms * (1.0 - 1.0 / sqrt(2.0)) / (1.0 - abs(v2) / abs(v1))
+    return value if isfinite(value) and value > 0.0 else None
+
+
+def interval_value_ms(marker: DopplerIntervalMarker) -> float | None:
+    dt_ms = marker.end_time_ms - marker.start_time_ms
+    v1, v2 = marker.start_velocity_cm_s, marker.end_velocity_cm_s
+    if canonical_interval_label(marker.label) not in PRESSURE_HALF_TIME_LABELS:
+        return abs(dt_ms)
+    if v1 is None or v2 is None:
+        # A legacy time-only marker cannot establish pressure half-time.
+        return None
+    return pressure_half_time_ms(dt_ms, v1, v2)
+
+
 def _find_interval_duration_ms(dto: DopplerMeasurementDTO, label: str) -> float | None:
     wanted = _normalize_label(label)
     return mean_of_last(
-        abs(interval.end_time_ms - interval.start_time_ms)
+        value
         for interval in dto.intervals
         if interval.accepted and _normalize_label(interval.label) == wanted
+        if (value := interval_value_ms(interval)) is not None
     )
 
 
@@ -98,15 +135,6 @@ def _find_heart_rate_bpm(dto: DopplerMeasurementDTO) -> float | None:
         if marker.accepted and _normalize_label(marker.label) == _normalize_label(HEART_RATE_INTERVAL_LABEL)
     )
     return mean_of_last(rate for rate in rates if rate is not None)
-
-
-def _find_interval_bounds_ms(dto: DopplerMeasurementDTO, label: str) -> tuple[float, float] | None:
-    wanted = _normalize_label(label)
-    for interval in reversed(dto.intervals):
-        if interval.accepted and _normalize_label(interval.label) == wanted:
-            low, high = sorted((interval.start_time_ms, interval.end_time_ms))
-            return (low, high)
-    return None
 
 
 def _matching_traces(dto: DopplerMeasurementDTO, site: str | None) -> list[DopplerTrace]:
@@ -178,9 +206,8 @@ def _find_peak_velocity_from_trace(dto: DopplerMeasurementDTO, site: str | None 
 def _find_mean_velocity_from_trace(dto: DopplerMeasurementDTO, site: str | None = None) -> float | None:
     """Vmean from the site traces: mean of per-trace |VTI| / duration.
 
-    Falls back to trace-based duration when no ET interval marker is
-    available. Returns ``None`` when a trace has fewer than 2 points or the
-    duration is zero. Uses ``abs(VTI)`` so regurgitation traces (negative
+    An independent ET marker is not tied to this beat. Traces with zero
+    duration are skipped. Uses ``abs(VTI)`` so regurgitation traces (negative
     velocities) still yield a positive mean velocity.
     """
     values: list[float] = []
@@ -229,15 +256,9 @@ def _find_mean_pressure_gradient_from_trace(dto: DopplerMeasurementDTO, site: st
     is averaged (not derived from Vmean) because Bernoulli is nonlinear:
     4·Vmean² underestimates the true mean gradient.
 
-    The integration window is the newest ET interval when it is fully covered
-    by a trace (consistent with Vmean = VTI / ET), otherwise the full trace
-    span.  Like every repeated parameter, only the most recent
-    :data:`~echo_personal_tool.domain.services.doppler_repeats.REPORT_WINDOW`
-    traces of the site enter the average (D-23).
+    Each trace supplies its own integration window. Independently measured ET
+    marks do not identify a trace or beat and must not clip its envelope.
     """
-    et_bounds = _find_interval_bounds_ms(dto, f"{site} ET") if site is not None else None
-    if et_bounds is None and site in (None, "AV"):
-        et_bounds = _find_interval_bounds_ms(dto, "et")
     values: list[float] = []
     for trace in _site_traces(dto, site):
         times = [point[0] for point in trace.points]
@@ -245,10 +266,6 @@ def _find_mean_pressure_gradient_from_trace(dto: DopplerMeasurementDTO, site: st
         t_min = min(times)
         t_max = max(times)
         start_ms, end_ms = t_min, t_max
-        if et_bounds is not None:
-            es, ee = et_bounds
-            if ee > es and es >= t_min and ee <= t_max:
-                start_ms, end_ms = es, ee
         duration_ms = end_ms - start_ms
         if duration_ms <= 0:
             continue
@@ -270,12 +287,32 @@ def _site_mode(dto: DopplerMeasurementDTO, site: str) -> str:
     when no contributing measurement captured a mode (legacy records).
     """
     for peak in reversed(dto.peaks):
-        if flow_site_from_peak_label(peak.label) == site and peak.mode:
+        if peak.accepted and flow_site_from_peak_label(peak.label) == site and peak.mode:
             return peak.mode
     for trace in reversed(dto.traces):
-        if flow_site_from_trace_label(trace.label) == site and trace.mode:
+        if trace.accepted and len(trace.points) >= 2 and flow_site_from_trace_label(trace.label) == site and trace.mode:
             return trace.mode
     return ""
+
+
+def av_peak_clip(peaks: Iterable[DopplerPeakMarker], traces: Iterable[DopplerTrace]) -> str | None:
+    """Highest mean of up to three accepted beats per identifiable AV clip."""
+    groups: dict[str, list[float]] = {}
+    accepted_peaks = [p for p in peaks if p.accepted and flow_site_from_peak_label(p.label) == "AV"]
+    if accepted_peaks:
+        for peak in accepted_peaks:
+            if peak.sop_instance_uid:
+                groups.setdefault(peak.sop_instance_uid, []).append(abs(peak.velocity_cm_s))
+    else:
+        for trace in traces:
+            if (
+                trace.accepted
+                and trace.sop_instance_uid
+                and len(trace.points) >= 2
+                and flow_site_from_trace_label(trace.label) == "AV"
+            ):
+                groups.setdefault(trace.sop_instance_uid, []).append(max(abs(v) for _, v in trace.points))
+    return max(groups, key=lambda uid: mean_of_last(groups[uid]) or 0.0, default=None)
 
 
 def _compute_flow_results(dto: DopplerMeasurementDTO) -> tuple[DopplerFlowResult, ...]:
@@ -293,39 +330,52 @@ def _compute_flow_results(dto: DopplerMeasurementDTO) -> tuple[DopplerFlowResult
         if site not in measured_sites:
             continue
         site_peaks = [peak for peak in dto.peaks if flow_site_from_peak_label(peak.label) == site]
+        av_clip = av_peak_clip(dto.peaks, dto.traces) if site == "AV" else None
+        site_dto = dto
+        if av_clip is not None:
+            site_peaks = [peak for peak in site_peaks if peak.sop_instance_uid == av_clip]
+            site_dto = DopplerMeasurementDTO(
+                tuple(site_peaks), (), tuple(trace for trace in dto.traces if trace.sop_instance_uid == av_clip)
+            )
         vmax_stats = repeat_statistics(
             [abs(float(peak.velocity_cm_s)) for peak in site_peaks],
             [peak.accepted for peak in site_peaks],
         )
         vmax_cm_s = vmax_stats.mean
         if vmax_cm_s is None:
-            trace_peaks = [max(abs(point[1]) for point in trace.points) for trace in _matching_traces(dto, site)]
-            trace_flags = [trace.accepted for trace in _matching_traces(dto, site)]
+            trace_peaks = [max(abs(point[1]) for point in trace.points) for trace in _matching_traces(site_dto, site)]
+            trace_flags = [trace.accepted for trace in _matching_traces(site_dto, site)]
             vmax_stats = repeat_statistics(trace_peaks, trace_flags)
             vmax_cm_s = vmax_stats.mean
-        vti_stats = _vti_statistics(dto, site)
+        vti_stats = _vti_statistics(site_dto, site)
         vti_cm = vti_stats.mean
-        et_ms = _find_interval_duration_ms(dto, f"{site} ET")
-        if et_ms is None and site == "AV":
-            et_ms = _find_interval_duration_ms(dto, "ET")
-        vmean_cm_s: float | None
-        if vti_cm is not None and et_ms is not None and et_ms > 0:
-            vmean_cm_s = abs(vti_cm) / (et_ms / 1000.0)
-        else:
-            vmean_cm_s = _find_mean_velocity_from_trace(dto, site)
+        vmean_cm_s = _find_mean_velocity_from_trace(site_dto, site)
+        pgmax = pressure_gradient_mmhg(vmax_cm_s) if vmax_cm_s is not None else None
+        pgmean = _find_mean_pressure_gradient_from_trace(site_dto, site)
+        if site == "AV":
+            lvot_vmax = mean_of_last(
+                abs(p.velocity_cm_s) for p in dto.peaks if p.accepted and flow_site_from_peak_label(p.label) == "LVOT"
+            )
+            if lvot_vmax is None:
+                lvot_vmax = _find_peak_velocity_from_trace(dto, "LVOT")
+            if lvot_vmax is not None and (lvot_vmax > 150.0 or (vmax_cm_s is not None and vmax_cm_s < 300.0)):
+                # Independent spectral acquisitions do not establish paired velocities.
+                pgmax = None
+            if lvot_vmax is not None and lvot_vmax > 150.0:
+                pgmean = None
         results.append(
             DopplerFlowResult(
                 site=site,
                 vmax_cm_s=vmax_cm_s,
-                pgmax_mmhg=pressure_gradient_mmhg(vmax_cm_s) if vmax_cm_s is not None else None,
+                pgmax_mmhg=pgmax,
                 vti_cm=vti_cm,
                 vmean_cm_s=vmean_cm_s,
-                pgmean_mmhg=_find_mean_pressure_gradient_from_trace(dto, site),
+                pgmean_mmhg=pgmean,
                 vmax_repeats=len(site_peaks),
-                vti_repeats=_find_vti_repeats(dto, site),
+                vti_repeats=_find_vti_repeats(site_dto, site),
                 vmax_stats=vmax_stats,
                 vti_stats=vti_stats,
-                mode=_site_mode(dto, site),
+                mode=_site_mode(site_dto, site),
             )
         )
     return tuple(results)
@@ -345,14 +395,14 @@ def compute(dto: DopplerMeasurementDTO) -> DopplerResults:
     e_prime_sept_cm_s = _find_peak_velocity(dto, "e_prime_sept", "e_sept", "esept")
     e_prime_lat_cm_s = _find_peak_velocity(dto, "e_prime_lat", "e_lat", "elat")
     a_prime_sept_cm_s = _find_peak_velocity(dto, "a_prime_sept", "a_prime", "a_sept", "aprime_sept", "a_prime_sept")
-    a_prime_lat_cm_s = _find_peak_velocity(dto, "a_prime_lat", "a_prime", "a_lat", "aprime_lat", "a_prime_lat")
+    a_prime_lat_cm_s = _find_peak_velocity(dto, "a_prime_lat", "a_lat", "aprime_lat", "a_prime_lat")
     a_prime_values = [v for v in (a_prime_sept_cm_s, a_prime_lat_cm_s) if v is not None]
-    a_prime_avg = sum(a_prime_values) / len(a_prime_values) if a_prime_values else None
+    a_prime_avg = sum(a_prime_values) / len(a_prime_values) if len(a_prime_values) == 2 else None
 
     e_a_ratio = _ratio(e_cm_s, a_cm_s)
 
     e_prime_values = [value for value in (e_prime_sept_cm_s, e_prime_lat_cm_s) if value is not None]
-    e_prime_avg_cm_s = sum(e_prime_values) / len(e_prime_values) if e_prime_values else None
+    e_prime_avg_cm_s = sum(e_prime_values) / len(e_prime_values) if len(e_prime_values) == 2 else None
     e_over_e_prime = _ratio(e_cm_s, e_prime_avg_cm_s)
     e_over_e_prime_sept = _ratio(e_cm_s, e_prime_sept_cm_s)
     e_over_e_prime_lat = _ratio(e_cm_s, e_prime_lat_cm_s)
@@ -392,17 +442,24 @@ def compute(dto: DopplerMeasurementDTO) -> DopplerResults:
     if tr_vmax_cm_s is None and tr_flow is not None:
         tr_vmax_cm_s = tr_flow.vmax_cm_s
 
-    vmean_cm_s = None
-    if vti_cm is not None:
-        if et_ms is not None and et_ms > 0:
-            vmean_cm_s = abs(vti_cm) / (et_ms / 1000.0)
-        else:
-            vmean_cm_s = _find_mean_velocity_from_trace(dto)
+    vmean_cm_s = _find_mean_velocity_from_trace(dto)
 
     pgpeak_mmhg = pressure_gradient_mmhg(vpeak_cm_s) if vpeak_cm_s is not None else None
+    if av_flow is not None:
+        pgpeak_mmhg = av_flow.pgmax_mmhg
     pgmean_mmhg = _find_mean_pressure_gradient_from_trace(dto)
 
     return DopplerResults(
+        ar_reversal_edv_cm_s=mean_of_last(abs(p.velocity_cm_s) for p in reversal_markers(dto.peaks, "AR Reversal EDV")),
+        mr_pv_s_reversal_cm_s=mean_of_last(
+            abs(p.velocity_cm_s) for p in reversal_markers(dto.peaks, "MR PV S Reversal")
+        ),
+        tr_hv_s_reversal_cm_s=mean_of_last(
+            abs(p.velocity_cm_s) for p in reversal_markers(dto.peaks, "TR HV S Reversal")
+        ),
+        pr_pa_d_reversal_cm_s=mean_of_last(
+            abs(p.velocity_cm_s) for p in reversal_markers(dto.peaks, "PR PA D Reversal")
+        ),
         e_cm_s=e_cm_s,
         a_cm_s=a_cm_s,
         e_a_ratio=e_a_ratio,
@@ -442,6 +499,6 @@ def compute(dto: DopplerMeasurementDTO) -> DopplerResults:
         # Provenance only: the report names the individual measurements behind
         # each aggregate (issue 555).  Outside ``DopplerResults`` equality.
         peaks=dto.peaks,
-        intervals=dto.intervals,
+        intervals=tuple(marker for marker in dto.intervals if interval_value_ms(marker) is not None),
         traces=dto.traces,
     )

@@ -1302,3 +1302,31 @@ def test_cycle_interval_preview_reattaches_for_repeated_measurement(qtbot):
     assert overlay.cancel_active_tool()
     assert overlay.interval_guide.pending_start_ms() is None
     assert overlay.interval_guide.preview_item().scene() is None
+
+
+@pytest.mark.parametrize(
+    "label, field", [("AR PHT", "ar_pht_ms"), ("MV PHT", "mv_pht_ms"), ("TV PHT", "tv_pht_ms"), ("PR PHT", "pr_pht_ms")]
+)
+def test_pht_clicks_record_a_deceleration_slope(overlay, label, field):
+    from echo_personal_tool.domain.calculations.doppler_metrics import compute
+
+    overlay.set_tool_mode("interval")
+    overlay.set_interval_label(label)
+    assert not overlay.handle_click(100, 180)  # No calibrated time or baseline.
+    overlay.set_axis_mapping(DopplerAxisMapping(time_span_ms=1000, baseline_y_px=100))
+    assert overlay.handle_click(100, 180)  # Below-baseline peak.
+    assert overlay.handle_click(500, 30)  # Wrong side: keep the first point.
+    assert not overlay.get_measurement_dto().intervals
+    assert overlay.handle_click(500, 160)
+    dto = overlay.get_measurement_dto()
+    (marker,) = dto.intervals
+    assert (marker.start_velocity_cm_s, marker.end_velocity_cm_s) == (-80.0, -60.0)
+    assert getattr(compute(dto), field) == pytest.approx(468.62915)
+
+
+def test_overlay_does_not_load_legacy_ar_pht(overlay):
+    overlay.set_axis_mapping(DopplerAxisMapping(time_span_ms=1000, baseline_y_px=100))
+    legacy = DopplerIntervalMarker("AR PHT", 100, 500)
+    slope = DopplerIntervalMarker("AR PHT", 100, 500, start_velocity_cm_s=400, end_velocity_cm_s=300)
+    overlay.load_measurement_dto(DopplerMeasurementDTO((), (legacy, slope), ()))
+    assert overlay.get_measurement_dto().intervals == (slope,)

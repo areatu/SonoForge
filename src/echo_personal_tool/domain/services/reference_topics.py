@@ -102,6 +102,7 @@ PROJECTION_TO_HANDBOOK: Mapping[str, str] = {
     "av.ava_vti": "as_ava",
     "av.avai": "as_ava_indexed",
     "ar.pht": "ar_pht",
+    "ar.reversal_edv": "ar_edv_reversal",
     "tv.pht": "ts_pht",
     "tr.dpdt": "rv_dpdt",
     "pr.pht": "pr_pht",

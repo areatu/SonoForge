@@ -379,7 +379,7 @@ class TestAtriaAndRightVentricle:
 
     @pytest.mark.parametrize(
         ("tapse", "expected"),
-        [(18, "normal"), (17, "mild"), (13, "moderate"), (10, "severe")],
+        [(18, "normal"), (17, "mild"), (13, "mild"), (10, "moderate"), (9.9, "severe")],
     )
     def test_tapse_bands(self, tapse: float, expected: str) -> None:
         snapshot = _snap(linear_measurements=(_linear("TAPSE", tapse),))
@@ -400,6 +400,8 @@ def _as_snapshot(
     dvi: float | None = None,
     warnings: tuple[CalcWarning, ...] = (),
     ava_vmax: float | None = None,
+    avai: float | None = None,
+    svi: float | None = None,
 ) -> MeasurementSnapshot:
     inputs = (InputValue("av_vmax", vmax, SOURCE_MEASURED),) if vmax is not None else ()
     outputs = []
@@ -409,6 +411,10 @@ def _as_snapshot(
         outputs.append(_output("ava_vmax", ava_vmax, "cm²"))
     if dvi is not None:
         outputs.append(_output("dvi_vti", dvi))
+    if avai is not None:
+        outputs.append(_output("avai", avai))
+    if svi is not None:
+        outputs.append(_output("as_svi", svi))
     doppler = (
         DopplerResults(flow_results=(DopplerFlowResult(site="AV", pgmean_mmhg=gradient),))
         if gradient is not None
@@ -430,6 +436,7 @@ class TestAorticStenosis:
             (2.7, 15, 1.8, 0.6, "as.mild"),
             (3.5, 30, 1.2, 0.35, "as.moderate"),
             (4.5, 50, 0.8, 0.2, "as.severe"),
+            (4.1, 42, 1.0, 0.25, "as.severe"),
             (5.5, 70, 0.7, 0.18, "as.very_severe"),
             (2.0, 8, 2.2, 0.8, "as.no_obstruction"),
             (4.5, 20, 1.2, 0.4, "as.review"),
@@ -524,7 +531,13 @@ def _ms_snapshot(area: float | None, gradient: float | None, *, pisa: float | No
 class TestMitralStenosis:
     @pytest.mark.parametrize(
         ("area", "gradient", "expected"),
-        [(3.0, 3, "ms.mild"), (2.0, 7, "ms.moderate"), (1.2, 12, "ms.severe"), (1.2, 4, "ms.review")],
+        [
+            (4.4, 2, "ms.review"),
+            (3.0, 3, "ms.review"),
+            (2.0, 7, "ms.moderate"),
+            (1.2, 12, "ms.severe"),
+            (1.2, 4, "ms.review"),
+        ],
     )
     def test_area_and_gradient_must_agree(self, area: float, gradient: float, expected: str) -> None:
         draft = build_conclusion(_ms_snapshot(area, gradient), sex="M")
@@ -767,3 +780,12 @@ class TestFormalConclusionAdditions:
         item = _one(build_conclusion(_ms_snapshot(1.2, 4)), "mv.stenosis")
         assert {key.rsplit(".", 1)[-1] for key in item.candidates} == {"mild", "severe"}
         assert not _one(build_conclusion(_ms_snapshot(1.2, None)), "mv.stenosis").candidates
+
+
+def test_low_flow_low_gradient_requires_review_and_avai_alone_does_not_grade_as():
+    low_flow = _as_snapshot(vmax=3.2, gradient=28, ava=0.9, avai=0.55, dvi=0.25, svi=32)
+    finding = _one(build_conclusion(low_flow, sex="M"), "av.stenosis")
+    assert finding.text_key.endswith("as.low_flow_review")
+    assert {"avai", "svi"} <= set(finding.evidence)
+    only_indexed = _as_snapshot(avai=0.57)
+    assert _one(build_conclusion(only_indexed, sex="M"), "av.stenosis").text_key.endswith("as.review")

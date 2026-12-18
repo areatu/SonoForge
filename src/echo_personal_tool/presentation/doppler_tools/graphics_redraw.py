@@ -12,7 +12,7 @@ from PySide6.QtGui import QBrush, QPen
 from echo_personal_tool.application.diagnostics import log_boundary_failure
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.domain.calculations.bernoulli import pressure_gradient_mmhg
-from echo_personal_tool.domain.calculations.doppler_metrics import heart_rate_from_interval_ms
+from echo_personal_tool.domain.calculations.doppler_metrics import heart_rate_from_interval_ms, interval_value_ms
 from echo_personal_tool.domain.calculations.vessel_metrics import VesselMetrics
 from echo_personal_tool.domain.doppler_catalog import (
     HEART_RATE_INTERVAL_LABEL,
@@ -282,6 +282,25 @@ def add_interval_item(t: Any, marker: DopplerIntervalMarker) -> None:
     x_end = mapping.x_from_time_ms(marker.end_time_ms)
     y_base = float(t._interval_guide.baseline_y())
     pen = interval_pen(marker)
+    if marker.start_velocity_cm_s is not None and marker.end_velocity_cm_s is not None:
+        y_start = mapping.y_from_velocity_cm_s(marker.start_velocity_cm_s)
+        y_end = mapping.y_from_velocity_cm_s(marker.end_velocity_cm_s)
+        slope = pg.PlotDataItem([x_start, x_end], [y_start, y_end], pen=pen)
+        slope.setZValue(18)
+        t._plot.addItem(slope)
+        t._interval_items.append(slope)
+        value = interval_value_ms(marker)
+        if value is not None:
+            caption = pg.TextItem(
+                f"{marker.label} {format_measurement('doppler.pht', value, 'ms')} ms",
+                color=dark_theme.get_theme_tokens()["overlay.doppler.interval.text"],
+                anchor=(0.5, 1.0),
+            )
+            caption.setPos((x_start + x_end) / 2.0, (y_start + y_end) / 2.0)
+            caption.setZValue(20)
+            t._plot.addItem(caption)
+            t._interval_items.append(caption)
+        return
     interval_item = pg.PlotDataItem(
         [x_start, x_end],
         [y_base, y_base],
@@ -371,13 +390,15 @@ def add_peak_marker(t: Any, time_ms: float, velocity_cm_s: float) -> None:
         t._tool_mode = "none"
 
 
-def add_interval_marker(t: Any, end_time_ms: float) -> None:
+def add_interval_marker(t: Any, end_time_ms: float, end_velocity_cm_s: float | None = None) -> None:
     start_time_ms = float(t._active_interval_start) if t._active_interval_start is not None else float(end_time_ms)
     label = str(t._current_interval_label())
     marker = DopplerIntervalMarker(
         label=label,
         start_time_ms=start_time_ms,
         end_time_ms=float(end_time_ms),
+        start_velocity_cm_s=t._active_interval_velocity if end_velocity_cm_s is not None else None,
+        end_velocity_cm_s=end_velocity_cm_s,
         measurement_id=new_measurement_id(),
     )
     intervals: list[DopplerIntervalMarker] = t._interval_markers
@@ -387,6 +408,7 @@ def add_interval_marker(t: Any, end_time_ms: float) -> None:
     )
     t._redraw_intervals()
     t._active_interval_start = None
+    t._active_interval_velocity = None
     t._interval_guide.clear_preview()
     t._advance_interval_label()
     t._interval_guide.refresh()

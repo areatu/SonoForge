@@ -146,28 +146,30 @@ def _number(value: float) -> str:
 class GradeCut:
     """One gradation of the handbook for one sex, in the displayed unit.
 
-    ``low`` / ``high`` are closed bounds; ``None`` means the side is open
+    ``low`` / ``high`` are inclusive unless explicitly marked exclusive; ``None`` means the side is open
     («Тяжёлое ≥ 211 г» has ``low=211`` and ``high=None``).
     """
 
     name: str = ""
     low: float | None = None
     high: float | None = None
+    low_exclusive: bool = False
+    high_exclusive: bool = False
 
     def contains(self, value: float) -> bool:
-        if self.low is not None and value < self.low:
+        if self.low is not None and (value < self.low or (self.low_exclusive and value == self.low)):
             return False
-        if self.high is not None and value > self.high:
-            return False
-        return True
+        return not (self.high is not None and (value > self.high or (self.high_exclusive and value == self.high)))
 
     def range_text(self) -> str:
         if self.low is not None and self.high is not None:
+            if self.low_exclusive or self.high_exclusive:
+                return f"{('>' if self.low_exclusive else '≥')}{_number(self.low)}–{('<' if self.high_exclusive else '≤')}{_number(self.high)}"
             return f"{_number(self.low)}–{_number(self.high)}"
         if self.high is not None:
-            return f"≤{_number(self.high)}"
+            return f"{('<' if self.high_exclusive else '≤')}{_number(self.high)}"
         if self.low is not None:
-            return f"≥{_number(self.low)}"
+            return f"{('>' if self.low_exclusive else '≥')}{_number(self.low)}"
         return ""
 
 
@@ -365,7 +367,12 @@ def build_reference_card(
 
     norm_ref = _pick(param, female)
     norm = (
-        NormRange(low=_to_display(norm_ref.low, factor), high=_to_display(norm_ref.high, factor))
+        NormRange(
+            low=_to_display(norm_ref.low, factor),
+            high=_to_display(norm_ref.high, factor),
+            low_exclusive=norm_ref.low_exclusive,
+            high_exclusive=norm_ref.high_exclusive,
+        )
         if norm_ref is not None
         else None
     )
@@ -381,6 +388,8 @@ def build_reference_card(
                 name=gradation.name,
                 low=_to_display(ref_range.low, factor),
                 high=_to_display(ref_range.high, factor),
+                low_exclusive=ref_range.low_exclusive,
+                high_exclusive=ref_range.high_exclusive,
             )
         )
     grade = next((cut for cut in cuts if value is not None and cut.contains(value)), None)

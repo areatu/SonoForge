@@ -64,14 +64,14 @@ def grade_from_rf_percent(value: float | None) -> int | None:
 
 def ar_grade_from_jet_area_ratio_percent(value: float | None) -> int | None:
     """Grade the measured regurgitant jet area / LVOT area percentage."""
-    if value is None or value < 0:
+    if value is None or not 0.0 <= value <= 100.0:
         return None
     return 1 if value < 5.0 else 2 if value < 60.0 else 3
 
 
 def ar_grade_from_jet_width_ratio_percent(value: float | None) -> int | None:
     """Grade the measured jet width / LVOT width percentage."""
-    if value is None or value < 0:
+    if value is None or not 0.0 <= value <= 100.0:
         return None
     return 1 if value < 25.0 else 2 if value < 65.0 else 3
 

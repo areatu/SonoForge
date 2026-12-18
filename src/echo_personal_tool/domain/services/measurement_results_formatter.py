@@ -38,6 +38,7 @@ from echo_personal_tool.domain.models.measurements import (
     DopplerResults,
     MeasurementSnapshot,
 )
+from echo_personal_tool.domain.services.ase_reference_norms import is_outside_norm
 from echo_personal_tool.domain.services.indexed_results_formatter import (
     _indexed_linear_label as _indexed_linear_label,
 )
@@ -275,7 +276,7 @@ def _build_doppler_rows(
         _push(rows, tr("result.at"), "mv.at", ddop.at_ms, "ms", param_id="dt")
     _push(rows, _label("result.e_prime_sept"), "tdi.e_sept", ddop.e_prime_sept_cm_s, "cm/s", param_id="e_prime_sept")
     _push(rows, _label("result.e_prime_lat"), "tdi.e_lat", ddop.e_prime_lat_cm_s, "cm/s", param_id="e_prime_lat")
-    _push(rows, _label("result.e_prime_avg"), "tdi.e_avg", dop.e_prime_avg_cm_s, "cm/s", param_id="e_e_prime_avg")
+    _push(rows, _label("result.e_prime_avg"), "tdi.e_avg", dop.e_prime_avg_cm_s, "cm/s")
     _push(rows, _label("result.e_over_e_prime"), "mv.e_e_avg", dop.e_over_e_prime, "", param_id="e_e_prime_avg")
     _push(
         rows,
@@ -283,7 +284,6 @@ def _build_doppler_rows(
         "tdi.e_e_sept",
         dop.e_over_e_prime_sept,
         "",
-        param_id="e_e_prime_avg",
     )
     _push(
         rows,
@@ -291,7 +291,6 @@ def _build_doppler_rows(
         "tdi.e_e_lat",
         dop.e_over_e_prime_lat,
         "",
-        param_id="e_e_prime_avg",
     )
     _push(
         rows,
@@ -299,7 +298,6 @@ def _build_doppler_rows(
         "tdi.e_a_prime",
         dop.e_prime_over_a_prime,
         "",
-        param_id="e_e_prime_avg",
     )
     _push(
         rows, _label("result.s_prime_sept"), "tdi.s_prime_sept", ddop.s_prime_sept_cm_s, "cm/s", param_id="s_prime_sept"
@@ -311,6 +309,14 @@ def _build_doppler_rows(
     # and saw no result on the frame.
     _push(rows, _catalog("mr.dpdt"), "mr.dpdt", lv_dpdt_mmhg_s(dop.mr_dpdt_ms), "mmHg/s")
     _push(rows, _catalog("tr.dpdt"), "tr.dpdt", rv_dpdt_mmhg_s(dop.tr_dpdt_ms), "mmHg/s")
+
+    for key, value in (
+        ("ar.reversal_edv", ddop.ar_reversal_edv_cm_s),
+        ("mr.pv_s_reversal", ddop.mr_pv_s_reversal_cm_s),
+        ("tr.hv_s_reversal", ddop.tr_hv_s_reversal_cm_s),
+        ("pr.pa_d_reversal", ddop.pr_pa_d_reversal_cm_s),
+    ):
+        _push(rows, _catalog(key), key, value, "cm/s")
 
     for flow in _flow_results_for_display(ddop):
         param_id = "tr_vmax" if flow.site == "TR" else None
@@ -433,7 +439,7 @@ def _build_chamber_rows(rows: list[OverlayRow], snapshot: MeasurementSnapshot) -
             )
     elif snapshot.la_volume and snapshot.la_volume.volume_ml is not None:
         # Area-length is only computed with a physical spacing; its result is mL.
-        _push(rows, tr("result.lav"), "la.lav_al", snapshot.la_volume.volume_ml, "mL", param_id="la_vol_index")
+        _push(rows, tr("result.lav_al"), "la.lav_al", snapshot.la_volume.volume_ml, "mL")
 
     ra = snapshot.ra_simpson
     if ra is not None:
@@ -673,13 +679,7 @@ def _norm_for_param(param_id: str, sex_male: bool = True) -> NormRange | None:
 
 
 def _is_outside(norm: NormRange | None, value: float) -> bool:
-    if norm is None:
-        return False
-    if norm.low is not None and value < norm.low:
-        return True
-    if norm.high is not None and value > norm.high:
-        return True
-    return False
+    return norm is not None and is_outside_norm(value, norm)
 
 
 def _best_lav_index(snapshot: MeasurementSnapshot) -> float | None:

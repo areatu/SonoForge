@@ -401,6 +401,9 @@ Automatic segmentation is dependency- and model-file-dependent. If it is unavail
 
 LA, RA, and RV actions support the currently implemented contour, Simpson, area-length, and FAC workflows. Select the correct view and phase and verify that the boundary does not include a wall, valve, vessel, or neighbouring chamber. Node edits change the geometry and all dependent results. A frame index is part of the measurement state; changing the frame does not continue the same contour automatically.
 
+For the single-plane LA area-length estimate, place `LAL` on the same end-systolic image as the LA contour. This estimate is not a biplane LA volume. For FAC select one ED/ES pair from the same beat in the same RV-focused A4C clip. FAC is not shown for mismatched or ambiguous contours or if ES area exceeds ED area.
+
+
 ### 7.5 Teichholz and LV mass
 
 Teichholz is based on M-Mode calipers; see [M-Mode](#8-m-mode). LV mass, RWT, chamber volumes, EF, FAC, and indexed values appear only when their required inputs exist. Missing inputs are not filled with clinical averages.
@@ -569,7 +572,12 @@ The “Mitral regurgitation (PISA)” and “Aortic regurgitation (PISA)” card
 
 - **New calipers** in the valve group of the `Measures` tab: `PISA MS` is the PISA radius in mitral stenosis (colour frame, atrial side); `RVOTd` is the RVOT diameter at the `RVOT VTI` PW sample site, below the pulmonary valve. The RV-group `RVOT` caliper measures RV size at another level and is not used for Qp.
 - **`LVEDD` and `LVESD`** come from the 2D LV calipers (`IVSd-LVIDd-LVPWd (2D)`, `LVIDs (2D)`) and from the M-mode Teichholz (`IVSd-LVIDd-LVPWd`, `LVIDs`), mean of the newest three.
-- **`MV PHT`, `RVOT AT`** are Doppler intervals; **`MV Vmax`, `TR Vmax`, `RVOT VTI`** are the study Doppler measurements.
+- **`RVOT AT`** is a Doppler interval; **`MV Vmax`, `TR Vmax`, `RVOT VTI`** are the study Doppler measurements.
+
+**Pressure half-time (`MV/TV/AR/PR PHT`).** On a calibrated CW spectrum, click the peak and then a later point on the same straight deceleration limb, on the same side of zero. SonoForge extrapolates that line to `|Vpeak| / √2`; the second point does not have to be at half pressure. Do not connect two different slopes. With a nonlinear or biphasic mitral envelope, use the scanner’s appropriate slope method and enter the validated PHT manually in the MVA calculator. Time-only PHT records must be remeasured. AR PHT is supportive, not a severity grade on its own.
+
+**Vmean and PGmean.** Both use the duration of each complete traced envelope; an independently marked ET stays a separate measurement. Trace one complete beat without extra baseline before or after flow.
+
 - **Typed only:** Va and the angle α in mitral stenosis (not in DICOM), RAP (3, 8 or 15 mmHg from IVC size and collapse — see the “Right Atrial Pressure” reference) and the free diameter D. Until RAP is entered PASP is not computed, but the TR gradient is shown.
 - **dP/dt:** the Doppler menu (MV and TV groups) has the intervals `MR dP/dt (Δt 1→3 m/s)` and `TR dP/dt (Δt 1→2 m/s)`. The guide and crosshair follow the pointer above or below the baseline; the height is fixed to the velocity for the current step and the click selects time. On the CW spectrum of the regurgitant jet at a fast sweep (100–200 mm/s) mark the ascending limb: start at 1 m/s, end at 3 m/s (MR) or 2 m/s (TR). By the simplified Bernoulli equation these are pressure rises of 32 and 12 mmHg, dP/dt = ΔP/Δt. Δt can also be typed. Reference gradations: LV dP/dt ≥1200 mmHg/s normal (Bargiggia 1989, threshold of clinical calculators), RV dP/dt ≥400 mmHg/s normal (ASE 2025, which does not recommend it for routine use). Not valid with acute severe regurgitation or an eccentric, incompletely recorded jet.
 - **Teichholz:** ASE/EACVI 2015 do not recommend linear methods for EF and the EF gradations in the reference refer to Simpson, so the card shows none. If `LVESD` is not smaller than `LVEDD`, EF, FS and SV are not computed and the card warns about swapped labels or phases.
@@ -1327,3 +1335,14 @@ In **Settings → Other → Saved measurements**: in the full build autosave is 
 - Presenter writes only to its portable data root after opt-in; read-only media does not fall back to the host profile. Protect accounts/volumes using OS controls. Deletion is not secure erasure and does not reach backups.
 
 AI previews and the full speckle-tracking pipeline are not recovered; a saved strain summary is not a resumed analysis. Native platform acceptance and some extended WP4.1 workflows remain pending. This store is not an official medical archive.
+
+### Aortic stenosis assessment
+
+The AV calculator shows measured Vmax and mean gradient, continuity-equation AVA, AVAi = AVA/BSA, DVI and SVi. AVA ≤1.0 cm², AVAi ≤0.60 cm²/m² and DVI ≤0.25 support severe AS but must be interpreted together with the other findings. With a small AVA and mean gradient <40 mmHg, SVi <35 mL/m² indicates low flow. AVA indexing is most useful in small adults and may overstate stenosis in obesity. ELI accounts for pressure recovery and does not determine severity automatically. When LVOT velocity is substantial, the app withholds simplified gradients rather than subtracting peak velocities from acquisitions of unverified comparability.
+
+### Regurgitation measurements
+
+- **TR:** measure PISA radius and VC on color imaging and mark jet Vmax and trace VTI on CW. Enter the aliasing velocity in **cm/s from the same color frame as the radius**. PISA flow, EROA and RVol are reported. Confirm suitable convergence geometry and comparable beats; no automatic grade is assigned.
+- **PR:** measure jet and pulmonary annulus widths on the same calibrated PSAX color frame using the two named tools. The calculator only pairs unambiguous same-frame measurements and reports their ratio, VC and CW PHT without an automatic grade.
+- **Reversal:** PW tools record velocity landmarks in descending aorta (end diastole), pulmonary or hepatic veins (systole), or a PA branch (diastole). One landmark does not establish reversal duration.
+- **MR/AR 3D VCA:** trace the vena contracta on a calibrated slice reconstructed perpendicular to the jet in 3D MPR. Choose `3D MR VCA` or `3D AR VCA` in the area label picker. SonoForge does not reconstruct or validate that plane and does not substitute VCA for EROA.

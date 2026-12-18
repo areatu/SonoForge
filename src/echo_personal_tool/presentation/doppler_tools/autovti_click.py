@@ -11,8 +11,8 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPen
 
 from echo_personal_tool.application.diagnostics import log_boundary_failure
-from echo_personal_tool.domain.calculations.doppler_metrics import heart_rate_from_interval_ms
-from echo_personal_tool.domain.doppler_catalog import HEART_RATE_INTERVAL_LABEL
+from echo_personal_tool.domain.calculations.doppler_metrics import heart_rate_from_interval_ms, pressure_half_time_ms
+from echo_personal_tool.domain.doppler_catalog import HEART_RATE_INTERVAL_LABEL, PRESSURE_HALF_TIME_LABELS
 from echo_personal_tool.domain.models.doppler_axis import DopplerAxisMapping
 from echo_personal_tool.presentation import dark_theme
 
@@ -171,6 +171,32 @@ def handle_mapped_click(
         return True
     if t._tool_mode == "interval":
         mapping: DopplerAxisMapping = t._axis_mapping
+        if t._current_interval_label() in PRESSURE_HALF_TIME_LABELS:
+            baseline = mapping.baseline_y_px
+            if (
+                baseline is None
+                or not isfinite(baseline)
+                or not isfinite(mapping.time_span_ms)
+                or mapping.time_span_ms <= 0.0
+                or not isfinite(mapping.velocity_span_cm_s)
+                or mapping.velocity_span_cm_s <= 0.0
+                or not isfinite(time_ms)
+                or not isfinite(velocity_cm_s)
+            ):
+                return False
+            if t._active_interval_start is None or t._active_interval_velocity is None:
+                if velocity_cm_s == 0.0:
+                    return True
+                t._active_interval_start = float(time_ms)
+                t._active_interval_velocity = float(velocity_cm_s)
+                t._interval_guide.refresh_preview()
+                t._interval_guide.refresh()
+            elif (
+                pressure_half_time_ms(time_ms - t._active_interval_start, t._active_interval_velocity, velocity_cm_s)
+                is not None
+            ):
+                t._add_interval_marker(time_ms, velocity_cm_s)
+            return True
         if t._current_interval_label() == HEART_RATE_INTERVAL_LABEL:
             span_ms = mapping.time_span_ms
             if not isfinite(span_ms) or span_ms <= 0.0 or not isfinite(time_ms):

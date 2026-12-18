@@ -98,14 +98,10 @@ def doppler_basis_from_dto(
                 DopplerMarkerRef("peak", peak.label, peak.measurement_id, (peak.time_ms, peak.velocity_cm_s), peak.mode)
             )
         for interval in dto.intervals:
-            markers.append(
-                DopplerMarkerRef(
-                    "interval",
-                    interval.label,
-                    interval.measurement_id,
-                    (interval.start_time_ms, interval.end_time_ms),
-                )
-            )
+            values: tuple[float, ...] = (interval.start_time_ms, interval.end_time_ms)
+            if interval.start_velocity_cm_s is not None and interval.end_velocity_cm_s is not None:
+                values += (interval.start_velocity_cm_s, interval.end_velocity_cm_s)
+            markers.append(DopplerMarkerRef("interval", interval.label, interval.measurement_id, values))
         for trace in dto.traces:
             traces.append(DopplerTraceRef(trace.label, trace.measurement_id, trace.mode, tuple(trace.points)))
     markers.sort(key=lambda ref: (ref.kind, ref.label, ref.measurement_id))

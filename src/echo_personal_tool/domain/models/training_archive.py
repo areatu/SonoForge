@@ -42,6 +42,7 @@ class ArchiveDecision:
     chamber: str
     phase: str
     frame_index: int
+    view: str = ""
 
 
 class MeasurementArchive(Protocol):

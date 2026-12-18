@@ -113,6 +113,24 @@ DEFAULT_CONTEXT_OPTION_IDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
 #: chamber, a valve or a gland, and «Площадь1» must stop being the printed name
 #: of two different polygons of one frame.
 _PLANIMETER_OPTIONS: tuple[tuple[str, str, str, str, str, str, tuple[str, ...]], ...] = (
+    (
+        "plan.mr_vca",
+        "3D MR VCA",
+        "3D VCA МР",
+        "3D MR VCA",
+        "Площадь шейки МР (3D MPR)",
+        "MR vena contracta area (3D MPR)",
+        ("MR VCA", "VCA МР"),
+    ),
+    (
+        "plan.ar_vca",
+        "3D AR VCA",
+        "3D VCA АР",
+        "3D AR VCA",
+        "Площадь шейки АР (3D MPR)",
+        "AR vena contracta area (3D MPR)",
+        ("AR VCA", "VCA АР"),
+    ),
     ("plan.lv", "LV", "ЛЖ", "LV", "Левый желудочек", "Left ventricle", ("лж", "левый желудочек", "lv")),
     ("plan.la", "LA", "ЛП", "LA", "Левое предсердие", "Left atrium", ("лп", "левое предсердие", "la")),
     ("plan.ra", "RA", "ПП", "RA", "Правое предсердие", "Right atrium", ("пп", "правое предсердие", "ra")),

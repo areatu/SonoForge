@@ -146,6 +146,8 @@ def on_contour_completed(w: Any, contour: object) -> None:
             overlay_snap = w._controller.compute_overlay_snapshot(w._controller.state_manager.snapshot)
             if overlay_snap is not None and overlay_snap.rv_fac_percent is not None:
                 extra_lines = (*extra_lines, f"FAC: {_fmt('rv.fac', overlay_snap.rv_fac_percent, '%')} %")
+            else:
+                extra_lines = (*extra_lines, tr("status.fac_pair_required"))
 
     w._viewer._refresh_frame_overlays(extra_lines=extra_lines)
     w._sync_results_overlay(w._controller.state_manager.snapshot)

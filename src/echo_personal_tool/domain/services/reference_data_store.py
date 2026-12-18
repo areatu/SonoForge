@@ -80,7 +80,12 @@ class TopicRef:
 def _parse_norm_range(val: Any) -> NormRange | None:
     if val is None:
         return None
-    return NormRange(low=val.get("low"), high=val.get("high"))
+    return NormRange(
+        low=val.get("low"),
+        high=val.get("high"),
+        low_exclusive=val.get("low_exclusive", False) is True,
+        high_exclusive=val.get("high_exclusive", False) is True,
+    )
 
 
 def _parse_parameter_gradations(raw: list[dict] | None) -> list[ParameterGradationRef]:
@@ -181,6 +186,10 @@ def _norm_to_dict(norm: NormRange | None) -> dict | None:
         d["low"] = norm.low
     if norm.high is not None:
         d["high"] = norm.high
+    if norm.low_exclusive:
+        d["low_exclusive"] = True
+    if norm.high_exclusive:
+        d["high_exclusive"] = True
     return d if d else None
 
 

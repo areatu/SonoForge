@@ -225,9 +225,9 @@ def format_norm(norm: NormRange | None, *, scale: float = 1.0) -> str:
     if low is not None and high is not None:
         return f"{_fmt(low)}–{_fmt(high)}"
     if high is not None:
-        return f"≤{_fmt(high)}"
+        return f"{'<' if norm.high_exclusive else '≤'}{_fmt(high)}"
     if low is not None:
-        return f"≥{_fmt(low)}"
+        return f"{'>' if norm.low_exclusive else '≥'}{_fmt(low)}"
     return ""
 
 
@@ -732,7 +732,15 @@ def _append_left_atrium_values(values: list[ReportValue], snapshot: MeasurementS
         rows = _la_simpson_rows(snapshot.la_simpson, ctx)
     elif snapshot.la_volume is not None:
         # The area-length record stores no contour lineage (honest gap).
-        rows = [_Row("LAV", "la.lav_al", snapshot.la_volume.volume_ml, "mL", origin=derived_origin(METHOD_PLANIMETER))]
+        rows = [
+            _Row(
+                _label_catalog("la.lav_al"),
+                "la.lav_al",
+                snapshot.la_volume.volume_ml,
+                "mL",
+                origin=derived_origin(METHOD_PLANIMETER),
+            )
+        ]
     else:
         return
     _add_rows(values, rows, sex=ctx.sex, group=GROUP_LEFT_ATRIUM)
@@ -828,6 +836,28 @@ _FLOW_GROUPS: Mapping[str, str] = {
 def _doppler_scalar_rows(doppler: DopplerResults) -> list[_DopplerRow]:
     """Mitral inflow, tissue Doppler, timing and dP/dt rows (everything except the flow sites)."""
     return [
+        (_label("menu.ar_reversal_edv"), "ar.reversal_edv", doppler.ar_reversal_edv_cm_s, "cm/s", GROUP_AORTIC_VALVE),
+        (
+            _label("menu.mr_pv_s_reversal"),
+            "mr.pv_s_reversal",
+            doppler.mr_pv_s_reversal_cm_s,
+            "cm/s",
+            GROUP_MITRAL_VALVE,
+        ),
+        (
+            _label("menu.tr_hv_s_reversal"),
+            "tr.hv_s_reversal",
+            doppler.tr_hv_s_reversal_cm_s,
+            "cm/s",
+            GROUP_TRICUSPID_VALVE,
+        ),
+        (
+            _label("menu.pr_pa_d_reversal"),
+            "pr.pa_d_reversal",
+            doppler.pr_pa_d_reversal_cm_s,
+            "cm/s",
+            GROUP_RIGHT_VENTRICLE,
+        ),
         (_label("result.mv_e"), "mv.e", doppler.e_cm_s, "cm/s", GROUP_MITRAL_VALVE),
         (_label("result.mv_a"), "mv.a", doppler.a_cm_s, "cm/s", GROUP_MITRAL_VALVE),
         (_label("result.mv_ea_ratio"), "mv.ea", doppler.e_a_ratio, "", GROUP_MITRAL_VALVE),
@@ -1193,6 +1223,11 @@ def _append_planimeter_report_values(
             "area": "planimeter.area",
             "volume": "planimeter.volume",
         }.get(planimeter_item.kind, "planimeter.length")
+        vca_id = {"3D MR VCA": "mr.vca_3d", "3D AR VCA": "ar.vca_3d"}.get(planimeter_item.label)
+        if planimeter_item.kind == "area" and vca_id is not None:
+            measurement_id = vca_id
+        else:
+            vca_id = None
         entry = _value(
             planimeter_item.label,
             measurement_id,
@@ -1201,7 +1236,7 @@ def _append_planimeter_report_values(
             sex=ctx.sex,
             default_group=GROUP_PLANIMETRY,
             origin=planimeter_origin(planimeter_item),
-            parameter_id=named_parameter(measurement_id, planimeter_item.label),
+            parameter_id=vca_id or named_parameter(measurement_id, planimeter_item.label),
         )
         _add(values, entry)
 

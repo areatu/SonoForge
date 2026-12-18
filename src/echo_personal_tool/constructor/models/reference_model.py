@@ -11,15 +11,27 @@ from typing import Any
 class NormRangeModel:
     low: float | None = None
     high: float | None = None
+    low_exclusive: bool = False
+    high_exclusive: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {"low": self.low, "high": self.high}
+        data: dict[str, Any] = {"low": self.low, "high": self.high}
+        if self.low_exclusive:
+            data["low_exclusive"] = True
+        if self.high_exclusive:
+            data["high_exclusive"] = True
+        return data
 
     @classmethod
     def from_dict(cls, d: dict[str, Any] | None) -> NormRangeModel | None:
         if d is None:
             return None
-        return cls(low=d.get("low"), high=d.get("high"))
+        return cls(
+            low=d.get("low"),
+            high=d.get("high"),
+            low_exclusive=d.get("low_exclusive", False),
+            high_exclusive=d.get("high_exclusive", False),
+        )
 
 
 @dataclass

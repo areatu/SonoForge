@@ -124,6 +124,8 @@ def test_stage3_calculators_are_registered_in_order() -> None:
         "aortic_valve_area",
         "pisa_mr",
         "pisa_ar",
+        "pisa_tr",
+        "pulmonary_regurgitation",
         "mitral_valve_area",
         "pulmonary_pressure",
         "qp_qs",
@@ -205,7 +207,9 @@ def test_study_inputs_from_calipers_doppler_and_intervals() -> None:
             DopplerPeakMarker("TR Vmax", 100.0, -300.0, "tr", "CW"),
         ),
         intervals=(
-            DopplerIntervalMarker("MV PHT", 100.0, 320.0, "pht"),
+            DopplerIntervalMarker(
+                "MV PHT", 100.0, 320.0, "pht", start_velocity_cm_s=200, end_velocity_cm_s=200 / 2**0.5
+            ),
             DopplerIntervalMarker("RVOT AT", 50.0, 150.0, "at"),
         ),
         traces=(_trace("RVOT VTI", 15.0, "rv"),),
@@ -335,3 +339,106 @@ def test_panel_shows_reference_note_and_stage3_cards() -> None:
     hints = panel.findChild(QLabel, "calcHints_pisa_mr").text()
     assert "Elliptical orifice" in hints
     assert "<i>*" in hints
+
+
+def test_tavr_calculator_criteria_and_proximal_bernoulli():
+    from echo_personal_tool.domain.calculators.models import SOURCE_MANUAL, InputValue
+
+    values = dict(
+        lvot_d=2.0, lvot_vti=20.0, av_vti=80.0, av_vmax=2.8, lvot_vmax=180, bsa=2.0, av_mean_gradient=20, av_stj_d=2.0
+    )
+    result = evaluate({key: InputValue(key, value, SOURCE_MANUAL) for key, value in values.items()}).result(
+        "aortic_valve_area"
+    )
+    expected = {
+        "avai": math.pi / 8,
+        "as_svi": 10 * math.pi,
+        "as_vmax": 2.8,
+        "as_pgmean": 20,
+        "as_eli": math.pi / 6,
+    }
+    for output_id, value in expected.items():
+        assert result.output(output_id).value == pytest.approx(value)
+
+
+def test_impossible_ar_jet_ratio_does_not_grade_as_severe():
+    from echo_personal_tool.domain.calculations.regurgitation_grade import ar_grade_from_jet_width_ratio_percent
+
+    assert ar_grade_from_jet_width_ratio_percent(101.0) is None
+    assert ar_grade_from_jet_width_ratio_percent(float("nan")) is None
+    assert ar_grade_from_jet_width_ratio_percent(65.0) == 3
+
+
+def test_tr_pisa_from_study_to_report():
+    dto = DopplerMeasurementDTO(
+        peaks=(DopplerPeakMarker("TR Vmax", 100.0, -300.0, "tr", "CW"),),
+        traces=(_trace("TR VTI", 120.0, "tr"),),
+        intervals=(),
+    )
+    inputs = resolve_study_inputs(
+        doppler=compute(dto), linear_measurements=[_caliper("PISA TR", 10.0), _caliper("TR VC", 8.0)]
+    )
+    assert inputs["va_tr"].value is None
+    assert evaluate(inputs).result("pisa_tr").output("eroa_tr").value is None
+    calculations = evaluate(
+        resolve_study_inputs(
+            doppler=compute(dto),
+            linear_measurements=[_caliper("PISA TR", 10.0), _caliper("TR VC", 8.0)],
+            manual={"va_tr": 30.0},
+        )
+    )
+    tr = calculations.result("pisa_tr")
+    assert tr.output("eroa_tr").value == pytest.approx(2 * math.pi * 30 / 300)
+    assert tr.output("rvol_tr").value == pytest.approx(2 * math.pi * 30 / 300 * 120)
+    assert tr.output("vc_tr").value == 8
+    assert tr.output("grade_tr") is None and tr.output("rf_tr") is None
+    groups = {g.key: g for g in build_report_groups(MeasurementSnapshot(calculations=calculations))}
+    rows = {row.parameter_id: row for row in groups[GROUP_CALCULATIONS].values}
+    assert rows["calc.eroa_tr"].unit == "cm²"
+    assert rows["calc.rvol_tr"].unit == "mL"
+
+
+def test_pr_width_ratio_requires_same_identifiable_unambiguous_frame():
+    jet = LinearMeasurement("PR Jet Width", 30.0, 12.0, frame_index=4, sop_instance_uid="pr")
+
+    def annulus(uid, frame, width=20.0):
+        return LinearMeasurement("PR Annulus Width", 30.0, width, frame_index=frame, sop_instance_uid=uid)
+
+    def ratio(*measurements):
+        return resolve_study_inputs(doppler=None, linear_measurements=measurements)["pr_jet_ratio_pct"].value
+
+    assert ratio(jet, annulus("pr", 4)) == 60
+    assert ratio(jet, annulus("other", 4)) is None
+    assert ratio(jet, annulus("pr", 5)) is None
+    assert ratio(jet, annulus("pr", 4, 10)) is None
+    assert ratio(jet, annulus("pr", 4), annulus("pr", 4)) is None
+    assert _outputs({"pr_jet_ratio_pct": 120}, "pulmonary_regurgitation")["pr_jet_width"] == "—"
+
+
+def test_pw_reversal_report_does_not_use_rejected_or_non_pw_points():
+    dto = DopplerMeasurementDTO(
+        peaks=(
+            DopplerPeakMarker("AR Reversal EDV", 100.0, -21.0, "aorta", "PW"),
+            DopplerPeakMarker("AR Reversal EDV", 100.0, -45.0, "wrong-mode", "CW"),
+            DopplerPeakMarker("AR Reversal EDV", 100.0, -99.0, "rejected", "PW", accepted=False),
+        ),
+        intervals=(),
+        traces=(),
+    )
+    doppler = compute(dto)
+    assert doppler.ar_reversal_edv_cm_s == 21.0
+    rows = {
+        row.parameter_id: row
+        for group in build_report_groups(MeasurementSnapshot(doppler=doppler))
+        for row in group.values
+    }
+    assert rows["ar.reversal_edv"].unit == "cm/s"
+
+
+def test_vca_planimetry_is_reported_as_area_not_eroa():
+    from echo_personal_tool.domain.models.measurements import PlanimeterResult
+
+    snapshot = MeasurementSnapshot(planimeter=(PlanimeterResult("3D MR VCA", "area", 0.42, "cm²"),))
+    rows = {row.parameter_id: row for group in build_report_groups(snapshot) for row in group.values}
+    assert rows["mr.vca_3d"].value == "0.42"
+    assert "calc.eroa_mr" not in rows

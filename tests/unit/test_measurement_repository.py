@@ -18,7 +18,12 @@ from echo_personal_tool.domain.calculations.doppler_metrics import compute
 from echo_personal_tool.domain.calculators.engine import evaluate
 from echo_personal_tool.domain.calculators.models import SOURCE_MANUAL
 from echo_personal_tool.domain.models import Contour, LinearMeasurement
-from echo_personal_tool.domain.models.doppler import DopplerMeasurementDTO, DopplerPeakMarker, DopplerTrace
+from echo_personal_tool.domain.models.doppler import (
+    DopplerIntervalMarker,
+    DopplerMeasurementDTO,
+    DopplerPeakMarker,
+    DopplerTrace,
+)
 from echo_personal_tool.domain.models.doppler_roi import DopplerCalibrationState, DopplerKind, DopplerSpectrogramRoi
 from echo_personal_tool.domain.models.frame_panels import MmodeCalibrationState
 from echo_personal_tool.domain.models.manual_calculator_input import ManualCalculatorInput
@@ -1293,3 +1298,14 @@ def test_decode_union_order_decides_the_reported_type():
     assert isinstance(measurement_codec._decode(3, int | float), int)
     widened = measurement_codec._decode(3, float | int)
     assert widened == 3.0 and isinstance(widened, float)
+
+
+def test_ar_pht_slope_endpoints_round_trip() -> None:
+    legacy = DopplerIntervalMarker("AR PHT", 100, 500, measurement_id="legacy")
+    slope = replace(legacy, measurement_id="slope", start_velocity_cm_s=-400.0, end_velocity_cm_s=-300.0)
+    dto = DopplerMeasurementDTO((), (legacy, slope), ())
+    data = StudyMeasurementData(doppler_by_instance=((SOP, dto),))
+    payload = dumps(record(data))
+    assert payload.count(b'"start_velocity_cm_s"') == 1
+    assert payload.count(b'"end_velocity_cm_s"') == 1
+    assert loads(payload)["data"].doppler_by_instance[0][1] == dto

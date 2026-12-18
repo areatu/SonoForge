@@ -120,7 +120,9 @@
       "type": "object",
       "properties": {
         "low": { "type": ["number", "null"] },
-        "high": { "type": ["number", "null"] }
+        "high": { "type": ["number", "null"] },
+        "low_exclusive": { "type": "boolean" },
+        "high_exclusive": { "type": "boolean" }
       },
       "additionalProperties": false
     }
