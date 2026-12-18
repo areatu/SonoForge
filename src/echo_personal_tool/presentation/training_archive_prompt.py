@@ -9,7 +9,7 @@ from PySide6.QtCore import QEvent, QObject, QTimer
 from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from echo_personal_tool.application import training_archive_runtime
-from echo_personal_tool.application.confirmed_material import ConfirmedMaterial
+from echo_personal_tool.application.confirmed_material import ConfirmedMaterial, material_for_receipt
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.application.training_archive import MeasurementArchiveCapture
 from echo_personal_tool.application.user_preferences import gold_export_status
@@ -73,7 +73,7 @@ class TrainingArchivePrompt(QFrame):
         self.pending = deque(((d, m) for d, m in self.pending if d.sample_id != decision.sample_id), maxlen=32)
         if self.current is not None and self.current.sample_id == decision.sample_id:
             self.current = None
-        self.pending.append((decision, material))
+        self.pending.append((decision, material_for_receipt(material, decision)))
         if self.current is None:
             self.advance()
 

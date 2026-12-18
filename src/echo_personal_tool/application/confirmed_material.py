@@ -20,11 +20,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from echo_personal_tool.domain.models.contour import Contour
 from echo_personal_tool.domain.models.metadata import InstanceMetadata
+from echo_personal_tool.domain.models.training_archive import ArchiveDecision
 from echo_personal_tool.domain.models.view_recognition import (
     UNKNOWN_VIEW,
     ViewDecision,
@@ -104,10 +105,18 @@ def build_material(
         if decision is not None:
             view = canonicalize_view(decision.view)
             if view != UNKNOWN_VIEW:
-                from dataclasses import replace
-
                 material = replace(material, view=view, view_is_manual=True)
     return material
+
+
+def material_for_receipt(material: ConfirmedMaterial | None, decision: ArchiveDecision) -> ConfirmedMaterial | None:
+    """Offer the saved contour's actual view, not a stale series/frame label."""
+    if material is None or material.frame_index != decision.frame_index:
+        return None
+    view = canonicalize_view(decision.view)
+    if view == UNKNOWN_VIEW:
+        return replace(material, view=UNKNOWN_VIEW, view_is_manual=False)
+    return replace(material, view=view, view_is_manual=material.view_is_manual and material.view == view)
 
 
 def material_from_instance(

@@ -130,4 +130,5 @@ def archive_decision(sample: ArchiveSample) -> ArchiveDecision:
         str(sample.metadata["chamber"]),
         str(sample.metadata["phase"]),
         frame_index,
+        view=str(sample.metadata.get("view", "")),
     )
