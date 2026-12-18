@@ -726,7 +726,6 @@ _ALLOWED_PRODUCTION_CONTROLLER_CALLERS: frozenset[str] = frozenset(
 _ALLOWED_PRODUCTION_COMPOSITION_CALLERS: frozenset[str] = frozenset(
     {
         "echo_personal_tool/main.py",
-        "echo_personal_tool/__main_presenter__.py",
     }
 )
 _ALLOWED_TEST_COMPOSITION_CALLERS: frozenset[str] = frozenset(

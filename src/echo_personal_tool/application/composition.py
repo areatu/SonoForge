@@ -8,8 +8,8 @@ physical RAM via ``psutil``, resolving host directories and instantiating
 This module centralises that assembly into :class:`AppServices` and
 :func:`build_app_services` (without importing Qt widgets), so:
 
-* ``main.py`` and ``__main_presenter__.py`` are the only production entry
-  points that build the service graph;
+* ``main.py`` builds the service graph for both profiles after the lightweight
+  Full/Presenter entry points have shown startup feedback;
 * the Presenter profile is expressed directly as a differently wired
   :class:`AppServices` instance (disabled AI segmenter, disabled recent-folder
   history, profile-clamped preferences and capability record);
