@@ -179,6 +179,22 @@ INPUTS: tuple[InputSpec, ...] = (
     InputSpec("mr_vmax", "MR Vmax", "calc.input.mr_vmax", "m/s", 2, (3.0, 7.0), (0.1, 10.0), SECTION_MR),
     InputSpec("mr_vti", "MR VTI", "calc.input.mr_vti", "cm", 1, (50.0, 250.0), (1.0, 500.0), SECTION_MR),
     InputSpec("mr_vc_mm", "MR VC", "calc.input.mr_vc_mm", "mm", 1, (0.0, 15.0), (0.0, 30.0), SECTION_MR),
+    InputSpec("pisa_r_tr", "PISA r TR", "calc.input.pisa_r_tr", "cm", 2, (0.05, 3.0), (0.05, 3.0), SECTION_RIGHT),
+    InputSpec("va_tr", "Va TR", "calc.input.va_tr", "cm/s", 0, (15.0, 70.0), (1.0, 150.0), SECTION_RIGHT, True),
+    InputSpec("tr_vti", "TR VTI", "calc.input.tr_vti", "cm", 1, (20.0, 200.0), (1.0, 500.0), SECTION_RIGHT),
+    InputSpec("tr_vc_mm", "TR VC", "calc.input.tr_vc_mm", "mm", 1, (0.0, 25.0), (0.0, 50.0), SECTION_RIGHT),
+    InputSpec("pr_vc_mm", "PR VC", "calc.input.pr_vc_mm", "mm", 1, (0.0, 20.0), (0.0, 50.0), SECTION_RIGHT),
+    InputSpec(
+        "pr_jet_ratio_pct",
+        "PR jet/annulus",
+        "calc.input.pr_jet_ratio_pct",
+        "%",
+        1,
+        (0.0, 100.0),
+        (0.0, 100.0),
+        SECTION_RIGHT,
+    ),
+    InputSpec("pr_pht", "PR PHT", "calc.input.pr_pht", "ms", 0, (20.0, 500.0), (1.0, 2000.0), SECTION_RIGHT),
     InputSpec("pisa_r_ar", "PISA r AR", "calc.input.pisa_r_ar", "cm", 2, (0.2, 1.2), (0.05, 3.0), SECTION_AR),
     InputSpec("va_ar", "Va AR", "calc.input.va_ar", "cm/s", 0, (15.0, 70.0), (1.0, 150.0), SECTION_AR, True),
     InputSpec("ar_vmax", "AR Vmax", "calc.input.ar_vmax", "m/s", 2, (2.5, 6.5), (0.1, 10.0), SECTION_AR),
@@ -497,7 +513,7 @@ def _lvot_sv(values: Values) -> float | None:
 
 
 def _pisa_calculator(valve: str) -> CalculatorSpec:
-    """MR and AR share the method; only labels, inputs, RF definition and thresholds differ."""
+    """MR, AR and TR share the hemispherical PISA outputs."""
     key = valve.lower()
     upper = valve.upper()
     jet_cm_s = _cm_s(f"{key}_vmax")
@@ -511,6 +527,8 @@ def _pisa_calculator(valve: str) -> CalculatorSpec:
         def rf(v: Values) -> float | None:
             return regurgitant_fraction_mr_percent(v.get(rvol_id), _lvot_sv(v))
 
+    elif key == "tr":
+        refs_eroa, refs_rvol = ("tr_eroa",), ("tr_rvol",)
     else:
         refs_eroa, refs_rvol, refs_rf = ("ar_eroa",), ("ar_rvol",), ("ar_rf",)
         rf_formula = "RVol / SV LVOT × 100"
@@ -563,7 +581,7 @@ def _pisa_calculator(valve: str) -> CalculatorSpec:
                 f"{upper} vena contracta width",
                 (f"{key}_vc_mm",),
                 lambda v: v.get(f"{key}_vc_mm"),
-                reference_ids=(("mr_vc_primary",) if key == "mr" else ("ar_vc",)),
+                reference_ids=({"mr": "mr_vc_primary", "ar": "ar_vc", "tr": "tr_vc"}[key],),
             ),
             *(
                 (
@@ -593,47 +611,53 @@ def _pisa_calculator(valve: str) -> CalculatorSpec:
                 if key == "ar"
                 else ()
             ),
-            OutputSpec(
-                rf_id,
-                f"{upper} RF",
-                f"calc.output.rf_{key}",
-                "%",
-                0,
-                rf_formula,
-                (rvol_id, "lvot_d", "lvot_vti"),
-                rf,
-                reference_ids=refs_rf,
-            ),
-            OutputSpec(
-                f"grade_{key}",
-                f"{upper} integrated severity grade",
-                f"calc.output.grade_{key}",
-                "",
-                0,
-                "Lower median of available guideline grades (VC, EROA, RVol; AR also jet area and jet width over LVOT)",
+            *(
                 (
-                    ("eroa_mr", "rvol_mr", "mr_vc_mm")
-                    if key == "mr"
-                    else (
-                        "eroa_ar",
-                        "rvol_ar",
-                        "ar_vc_mm",
-                        "ar_jet_area_ratio_pct",
-                        "ar_jet_diameter_ratio_pct",
-                    )
-                ),
-                lambda v: (
-                    mr_integrated_grade(v.get("eroa_mr"), v.get("rvol_mr"), v.get("mr_vc_mm"))
-                    if key == "mr"
-                    else ar_integrated_grade(
-                        v.get("eroa_ar"),
-                        v.get("rvol_ar"),
-                        v.get("ar_vc_mm"),
-                        v.get("ar_jet_area_ratio_pct"),
-                        v.get("ar_jet_diameter_ratio_pct"),
-                    )
-                ),
-                subset_requires=True,
+                    OutputSpec(
+                        rf_id,
+                        f"{upper} RF",
+                        f"calc.output.rf_{key}",
+                        "%",
+                        0,
+                        rf_formula,
+                        (rvol_id, "lvot_d", "lvot_vti"),
+                        rf,
+                        reference_ids=refs_rf,
+                    ),
+                    OutputSpec(
+                        f"grade_{key}",
+                        f"{upper} integrated severity grade",
+                        f"calc.output.grade_{key}",
+                        "",
+                        0,
+                        "Lower median of available guideline grades (VC, EROA, RVol; AR also jet area and jet width over LVOT)",
+                        (
+                            ("eroa_mr", "rvol_mr", "mr_vc_mm")
+                            if key == "mr"
+                            else (
+                                "eroa_ar",
+                                "rvol_ar",
+                                "ar_vc_mm",
+                                "ar_jet_area_ratio_pct",
+                                "ar_jet_diameter_ratio_pct",
+                            )
+                        ),
+                        lambda v: (
+                            mr_integrated_grade(v.get("eroa_mr"), v.get("rvol_mr"), v.get("mr_vc_mm"))
+                            if key == "mr"
+                            else ar_integrated_grade(
+                                v.get("eroa_ar"),
+                                v.get("rvol_ar"),
+                                v.get("ar_vc_mm"),
+                                v.get("ar_jet_area_ratio_pct"),
+                                v.get("ar_jet_diameter_ratio_pct"),
+                            )
+                        ),
+                        subset_requires=True,
+                    ),
+                )
+                if key != "tr"
+                else ()
             ),
         ),
         assumptions_key=f"calc.assumptions.pisa_{key}",
@@ -643,6 +667,48 @@ def _pisa_calculator(valve: str) -> CalculatorSpec:
 
 PISA_MR = _pisa_calculator("MR")
 PISA_AR = _pisa_calculator("AR")
+PISA_TR = _pisa_calculator("TR")
+
+PULMONARY_REGURGITATION = CalculatorSpec(
+    id="pulmonary_regurgitation",
+    title_key="calc.title.pulmonary_regurgitation",
+    outputs=(
+        OutputSpec(
+            "pr_jet_width",
+            "PR jet/annulus",
+            "calc.input.pr_jet_ratio_pct",
+            "%",
+            1,
+            "100 × same-frame jet width / pulmonary annulus width",
+            ("pr_jet_ratio_pct",),
+            lambda v: v["pr_jet_ratio_pct"] if 0 < v["pr_jet_ratio_pct"] <= 100 else None,
+            reference_ids=("pr_jet_width",),
+        ),
+        OutputSpec(
+            "vc_pr",
+            "PR VC",
+            "calc.input.pr_vc_mm",
+            "mm",
+            1,
+            "Measured width",
+            ("pr_vc_mm",),
+            lambda v: v["pr_vc_mm"] if v["pr_vc_mm"] > 0 else None,
+        ),
+        OutputSpec(
+            "pht_pr",
+            "PR PHT",
+            "calc.input.pr_pht",
+            "ms",
+            0,
+            "Measured CW deceleration PHT",
+            ("pr_pht",),
+            lambda v: v["pr_pht"] if v["pr_pht"] > 0 else None,
+            reference_ids=("pr_pht",),
+        ),
+    ),
+    assumptions_key="calc.assumptions.pulmonary_regurgitation",
+    references=(_REF_ZOGHBI_2017,),
+)
 
 
 MITRAL_VALVE_AREA = CalculatorSpec(
@@ -984,6 +1050,8 @@ CALCULATORS: tuple[CalculatorSpec, ...] = (
     AORTIC_VALVE_AREA,
     PISA_MR,
     PISA_AR,
+    PISA_TR,
+    PULMONARY_REGURGITATION,
     MITRAL_VALVE_AREA,
     PULMONARY_PRESSURE,
     QP_QS,

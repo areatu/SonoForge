@@ -19,8 +19,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from echo_personal_tool.domain.calculations.doppler_metrics import av_peak_clip, interval_value_ms
+from echo_personal_tool.domain.calculations.doppler_metrics import av_peak_clip, interval_value_ms, reversal_markers
 from echo_personal_tool.domain.doppler_catalog import (
+    REVERSAL_PEAK_LABELS,
     canonical_interval_label,
     canonical_peak_label,
     flow_site_from_peak_label,
@@ -47,6 +48,10 @@ from echo_personal_tool.domain.translation import tr
 #: the lookup in ``doppler_metrics`` so the card cites exactly the markers the
 #: calculation actually averaged.
 _PEAK_FIELDS: dict[str, tuple[str, ...]] = {
+    "ar.reversal_edv": ("ar reversal edv",),
+    "mr.pv_s_reversal": ("mr pv s reversal",),
+    "tr.hv_s_reversal": ("tr hv s reversal",),
+    "pr.pa_d_reversal": ("pr pa d reversal",),
     "mv.e": ("e",),
     "mv.a": ("a",),
     "tdi.e_sept": ("e_prime_sept", "e_sept", "esept"),
@@ -166,6 +171,9 @@ def _markers_context(markers: Iterable[Any]) -> tuple[tuple[ClipSource, ...], tu
 
 def _peaks(doppler: DopplerResults, aliases: tuple[str, ...]) -> tuple[Any, ...]:
     wanted = {normalize_label(alias) for alias in aliases}
+    for label in REVERSAL_PEAK_LABELS:
+        if normalize_label(label) in wanted:
+            return reversal_markers(doppler.peaks, label)
     return tuple(peak for peak in doppler.peaks if normalize_label(peak.label) in wanted)
 
 

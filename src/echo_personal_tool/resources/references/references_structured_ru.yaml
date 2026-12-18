@@ -2033,9 +2033,9 @@ topics:
         Valvular Regurgitation
       how_to:
         ru:
-        - RVol = EROA × VTI струи АР (PISA) или объёмно (УО ЛЖ − УО аорты).
+        - RVol = EROA × VTI струи АР (PISA). Объёмный метод требует полного прямого УО через АК и независимой оценки эффективного УО.
         en:
-        - RVol = EROA × AR jet VTI (PISA) or volumetric (LV SV − aortic SV).
+        - RVol = EROA × AR jet VTI (PISA). Volumetric methods require total forward aortic SV and an independent effective forward SV.
       gradations:
       - name: Лёгкая
         range_male: {high: 30.0}
@@ -2153,15 +2153,11 @@ topics:
         Valvular Heart Disease
       how_to:
         ru:
-        - 'PW в нисходящей аорте (супрастернально): голодиастолический реверс, пиковая скорость.'
+        - 'PW в нисходящей аорте (супрастернально): подтвердите голодиастолический реверс и измерьте скорость в конце диастолы.'
         en:
-        - 'PW in the descending aorta (suprasternal): holodiastolic reversal, peak velocity.'
+        - 'PW in the descending aorta (suprasternal): confirm holodiastolic reversal and measure end-diastolic velocity.'
       gradations:
-      - name: Лёгкая
-        range_male: {high: 20.0}
-      - name: Умеренная
-        range_male: {low: 20.0}
-      - name: Тяжёлая
+      - name: В пользу тяжёлой (при голодиастолическом реверсе)
         range_male: {low: 20.0}
 - name: Трикуспидальный клапан
   slug: tricuspid_valve
@@ -2184,9 +2180,9 @@ topics:
         - 'PISA in RV-focused A4C: CW TR (Vmax) + color PISA (radius r, Va); EROA = 2πr²×Va/Vmax.'
       gradations:
       - name: Лёгкая
-        range_male: {high: 0.2}
+        range_male: {high: 0.2, high_exclusive: true}
       - name: Умеренная
-        range_male: {low: 0.2, high: 0.39}
+        range_male: {low: 0.2, high: 0.4, high_exclusive: true}
       - name: Тяжёлая
         range_male: {low: 0.4}
     - id: tr_rvol
@@ -2196,14 +2192,14 @@ topics:
         Valvular Regurgitation
       how_to:
         ru:
-        - RVol = EROA × VTI струи ТР (PISA) или объёмно (УО ПЖ − УО аорты).
+        - RVol = EROA × VTI струи ТР (PISA). Объёмная альтернатива — УО ПЖ минус прямой УО через ЛК при отсутствии влияющего шунта.
         en:
-        - RVol = EROA × TR jet VTI (PISA) or volumetric (RV SV − aortic SV).
+        - RVol = EROA × TR jet VTI (PISA). An alternative is RV volumetric SV minus forward pulmonic SV if there is no confounding shunt.
       gradations:
       - name: Лёгкая
-        range_male: {high: 30.0}
+        range_male: {high: 30.0, high_exclusive: true}
       - name: Умеренная
-        range_male: {low: 30.0, high: 44.0}
+        range_male: {low: 30.0, high: 45.0, high_exclusive: true}
       - name: Тяжёлая
         range_male: {low: 45.0}
     - id: tr_vc
@@ -2317,11 +2313,11 @@ topics:
         - 'PSAX color Doppler: PR jet width / PA annulus width ×100%.'
       gradations:
       - name: Лёгкая
-        range_male: {high: 25.0}
+        range_male: {high: 25.0, high_exclusive: true}
       - name: Умеренная
         range_male: {low: 25.0, high: 65.0}
       - name: Тяжёлая
-        range_male: {low: 65.0}
+        range_male: {low: 65.0, low_exclusive: true}
     - id: pr_rf
       name: Регургитационная фракция (RF)
       unit: '%'

@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+from echo_personal_tool.domain.calculations.planimeter import GENERIC_AREA_CHAMBER
 from echo_personal_tool.domain.models import Contour
 
 
@@ -51,6 +52,8 @@ def apply_contour_label(v: Any, reference: object, label: str) -> bool:
     for index, contour in enumerate(v.contour_state.stored):
         if _contour_picker_reference(contour) != target:
             continue
+        if label in {"3D MR VCA", "3D AR VCA"} and contour.chamber.upper() != GENERIC_AREA_CHAMBER:
+            return False
         if contour.measurement_label == label:
             return True
         renamed = replace(contour, measurement_label=label, revision=contour.revision + 1)

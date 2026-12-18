@@ -233,6 +233,8 @@ _CALCULATOR_CASES = [
     ("aortic_valve_area", "ava_vmax", {"lvot_d": 2, "lvot_vmax": 100, "av_vmax": 4}, "av_vmax", math.pi / 4, "0.79"),
     ("pisa_mr", "eroa_mr", {"pisa_r_mr": 1, "va_mr": 40, "mr_vmax": 5}, "va_mr", 80 * math.pi / 500, "0.50"),
     ("pisa_ar", "eroa_ar", {"pisa_r_ar": 0.6, "va_ar": 40, "ar_vmax": 4}, "ar_vmax", 80 * math.pi * 0.36 / 400, "0.23"),
+    ("pisa_tr", "eroa_tr", {"pisa_r_tr": 1, "va_tr": 30, "tr_vmax": 3}, "va_tr", math.pi / 5, "0.63"),
+    ("pulmonary_regurgitation", "pr_jet_width", {"pr_jet_ratio_pct": 60}, "pr_jet_ratio_pct", 60, "60.0"),
     ("mitral_valve_area", "mva_pht", {"mv_pht": 220}, "mv_pht", 1, "1.00"),
     ("pulmonary_pressure", "tr_pg", {"tr_vmax": 2.8}, "tr_vmax", 31.36, "31"),
     ("qp_qs", "qp_qs", {"rvot_d": 2.4, "rvot_vti": 25, "lvot_d": 2, "lvot_vti": 20}, "lvot_vti", 1.8, "1.80"),

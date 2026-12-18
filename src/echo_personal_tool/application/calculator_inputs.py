@@ -38,6 +38,7 @@ from echo_personal_tool.domain.services.doppler_repeats import mean_of_last
 LVOT_DIAMETER_LABELS = frozenset({"lvotd", "lvot d", "lvot"})
 #: Caliper labels of the PISA radius on a colour-flow frame (Э11б/в).
 PISA_RADIUS_LABELS: dict[str, frozenset[str]] = {
+    "pisa_r_tr": frozenset({"pisa tr"}),
     "pisa_r_mr": frozenset({"pisa mr", "pisa r mr", "pisa_mr"}),
     "pisa_r_ar": frozenset({"pisa ar", "pisa r ar", "pisa_ar"}),
     "pisa_r_ms": frozenset({"pisa ms", "pisa r ms", "pisa_ms"}),
@@ -53,6 +54,8 @@ CALIPER_INPUT_LABELS: dict[str, frozenset[str]] = {
     "lvesd": frozenset({"lvesd", "lvids", "lv_esd"}),
 }
 VC_INPUT_LABELS: dict[str, frozenset[str]] = {
+    "tr_vc_mm": frozenset({"tr vc"}),
+    "pr_vc_mm": frozenset({"pr vc"}),
     "mr_vc_mm": frozenset({"mr vc"}),
     "ar_vc_mm": frozenset({"ar vc"}),
     "ar_jet_area_ratio_pct": frozenset({"ar jet %s"}),
@@ -71,6 +74,7 @@ _DOPPLER_INPUTS: dict[str, tuple[str, str, float]] = {
     "ar_vti": ("AR", "vti", 1.0),
     "ar_vmax": ("AR", "vmax", 100.0),
     "mv_vmax": ("MV", "vmax", 100.0),
+    "tr_vti": ("TR", "vti", 1.0),
     "tr_vmax": ("TR", "vmax", 100.0),
     "rvot_vti": ("RVOT", "vti", 1.0),
 }
@@ -82,6 +86,7 @@ _DOPPLER_SCALAR_INPUTS: dict[str, str] = {
 }
 #: Doppler time intervals: input id → ``DopplerResults`` field (ms).
 _INTERVAL_INPUTS: dict[str, str] = {
+    "pr_pht": "pr_pht_ms",
     "mv_pht": "mv_pht_ms",
     "rvot_at": "rvot_at_ms",
     "mr_dpdt_dt": "mr_dpdt_ms",
@@ -120,6 +125,33 @@ def caliper_mean_mm(measurements: Iterable[LinearMeasurement], labels: frozenset
         and item.label.casefold().strip() in labels
     ]
     return mean_of_last(values), len(values)
+
+
+def _pr_jet_ratio(measurements: Iterable[LinearMeasurement]) -> tuple[float | None, int]:
+    """Only combine unambiguous calibrated widths on the very same frame."""
+    pairs: dict[tuple[str, int], dict[str, list[float]]] = {}
+    for item in measurements:
+        label = item.label.casefold().strip()
+        if label not in {"pr jet width", "pr annulus width"}:
+            continue
+        value = item.millimeter_length
+        if (
+            item.doppler
+            or not item.sop_instance_uid
+            or item.frame_index is None
+            or value is None
+            or not 0 < value < float("inf")
+        ):
+            continue
+        frame = pairs.setdefault((item.sop_instance_uid, item.frame_index), {})
+        frame.setdefault(label, []).append(value)
+    ratios = []
+    for frame in pairs.values():
+        jet = frame.get("pr jet width", [])
+        annulus = frame.get("pr annulus width", [])
+        if len(jet) == len(annulus) == 1 and jet[0] <= annulus[0]:
+            ratios.append(100 * jet[0] / annulus[0])
+    return mean_of_last(ratios), len(ratios)
 
 
 def lvot_diameter_cm(measurements: Iterable[LinearMeasurement]) -> tuple[float | None, int]:
@@ -230,6 +262,8 @@ def resolve_study_inputs(
     for input_id, labels in VC_INPUT_LABELS.items():
         mean_mm, count = caliper_mean_mm(measurements, labels)
         auto[input_id] = _measured(input_id, mean_mm, source=SOURCE_MEASURED, repeats=count)
+    ratio, count = _pr_jet_ratio(measurements)
+    auto["pr_jet_ratio_pct"] = _measured("pr_jet_ratio_pct", ratio, source=SOURCE_MEASURED, repeats=count)
     # LAVi from indexed volumes: prefer biplane Simpson, fall back to 4C.
     lav_i = None
     if indexed is not None:

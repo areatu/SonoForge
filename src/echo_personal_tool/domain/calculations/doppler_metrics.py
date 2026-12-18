@@ -57,6 +57,19 @@ def _find_peak_velocity(dto: DopplerMeasurementDTO, *labels: str) -> float | Non
     return mean_of_last(_matching_peaks(dto, wanted))
 
 
+def reversal_markers(peaks: Iterable[DopplerPeakMarker], label: str) -> tuple[DopplerPeakMarker, ...]:
+    """Use only accepted, finite PW landmarks; an unknown mode is not verified PW."""
+    return tuple(
+        p
+        for p in peaks
+        if _normalize_label(p.label) == _normalize_label(label)
+        and p.accepted
+        and p.mode.upper() == "PW"
+        and isfinite(p.velocity_cm_s)
+        and p.velocity_cm_s != 0
+    )[-REPORT_WINDOW:]
+
+
 def pressure_half_time_ms(dt_ms: float, v1: float, v2: float) -> float | None:
     """Linear deceleration from peak v1 to v2; pressure is proportional to v²."""
     if not all(map(isfinite, (dt_ms, v1, v2))) or dt_ms <= 0.0:
@@ -437,6 +450,16 @@ def compute(dto: DopplerMeasurementDTO) -> DopplerResults:
     pgmean_mmhg = _find_mean_pressure_gradient_from_trace(dto)
 
     return DopplerResults(
+        ar_reversal_edv_cm_s=mean_of_last(abs(p.velocity_cm_s) for p in reversal_markers(dto.peaks, "AR Reversal EDV")),
+        mr_pv_s_reversal_cm_s=mean_of_last(
+            abs(p.velocity_cm_s) for p in reversal_markers(dto.peaks, "MR PV S Reversal")
+        ),
+        tr_hv_s_reversal_cm_s=mean_of_last(
+            abs(p.velocity_cm_s) for p in reversal_markers(dto.peaks, "TR HV S Reversal")
+        ),
+        pr_pa_d_reversal_cm_s=mean_of_last(
+            abs(p.velocity_cm_s) for p in reversal_markers(dto.peaks, "PR PA D Reversal")
+        ),
         e_cm_s=e_cm_s,
         a_cm_s=a_cm_s,
         e_a_ratio=e_a_ratio,

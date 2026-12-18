@@ -586,13 +586,47 @@ def _valve_findings(snapshot: MeasurementSnapshot) -> list[ConclusionFinding]:
             findings.append(ar)
         if mr is not None:
             findings.append(mr)
-    tr_vc = _linear_mean(snapshot, "TR VC")
-    if tr_vc is not None:
-        finding = _finding("tv.regurgitation", "tr.review", _REVIEW, ("tr_vc",), (SOURCE_REGURGITATION_2017,))
-        # VC ≥7 mm is a severe criterion, not by itself an integrated grade.
-        if tr_vc >= 7.0:
-            finding = replace(finding, candidates=("report.conclusion.finding.tr.severe",), candidate_evidence=(tr_vc,))
+    doppler = snapshot.doppler
+    if doppler is not None:
+        for valve_id, key, velocity in (
+            ("av.regurgitation", "ar.reversal_edv", doppler.ar_reversal_edv_cm_s),
+            ("mv.regurgitation", "mr.pv_s_reversal", doppler.mr_pv_s_reversal_cm_s),
+        ):
+            if velocity is not None:
+                findings.append(
+                    _finding(f"{valve_id}.reversal", "reversal.review", _REVIEW, (key,), (SOURCE_REGURGITATION_2017,))
+                )
+    tr_result = _result(snapshot, "pisa_tr")
+    tr_vc = _output(tr_result, "vc_tr")
+    if tr_vc is None:
+        tr_vc = _linear_mean(snapshot, "TR VC")
+    tr_eroa = _output(tr_result, "eroa_tr")
+    tr_rvol = _output(tr_result, "rvol_tr")
+    tr_values = (tr_vc, tr_eroa, tr_rvol)
+    tr_reversal = doppler is not None and doppler.tr_hv_s_reversal_cm_s is not None
+    if tr_reversal or any(value is not None and value > 0 for value in tr_values):
+        evidence = tuple(key for key, value in zip(("tr_vc", "tr_eroa", "tr_rvol"), tr_values) if value is not None)
+        if tr_reversal:
+            evidence += ("tr.hv_s_reversal",)
+        finding = _finding("tv.regurgitation", "tr.review", _REVIEW, evidence, (SOURCE_REGURGITATION_2017,))
+        severe_values = tuple(
+            value for value, threshold in zip(tr_values, (7.0, 0.40, 45.0)) if value is not None and value >= threshold
+        )
+        if severe_values and (tr_result is None or not tr_result.warnings):
+            finding = replace(
+                finding, candidates=("report.conclusion.finding.tr.severe",), candidate_evidence=severe_values
+            )
         findings.append(finding)
+    pr_result = _result(snapshot, "pulmonary_regurgitation")
+    pr_evidence = tuple(
+        key
+        for key, output in (("pr_vc", "vc_pr"), ("pr_jet_width", "pr_jet_width"), ("pr_pht", "pht_pr"))
+        if _output(pr_result, output) is not None
+    )
+    if doppler is not None and doppler.pr_pa_d_reversal_cm_s is not None:
+        pr_evidence += ("pr.pa_d_reversal",)
+    if pr_evidence:
+        findings.append(_finding("pv.regurgitation", "pr.review", _REVIEW, pr_evidence, (SOURCE_REGURGITATION_2017,)))
     ms = _ms_finding(snapshot)
     if ms is not None:
         findings.append(ms)

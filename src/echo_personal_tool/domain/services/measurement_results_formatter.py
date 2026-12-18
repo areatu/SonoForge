@@ -310,6 +310,14 @@ def _build_doppler_rows(
     _push(rows, _catalog("mr.dpdt"), "mr.dpdt", lv_dpdt_mmhg_s(dop.mr_dpdt_ms), "mmHg/s")
     _push(rows, _catalog("tr.dpdt"), "tr.dpdt", rv_dpdt_mmhg_s(dop.tr_dpdt_ms), "mmHg/s")
 
+    for key, value in (
+        ("ar.reversal_edv", ddop.ar_reversal_edv_cm_s),
+        ("mr.pv_s_reversal", ddop.mr_pv_s_reversal_cm_s),
+        ("tr.hv_s_reversal", ddop.tr_hv_s_reversal_cm_s),
+        ("pr.pa_d_reversal", ddop.pr_pa_d_reversal_cm_s),
+    ):
+        _push(rows, _catalog(key), key, value, "cm/s")
+
     for flow in _flow_results_for_display(ddop):
         param_id = "tr_vmax" if flow.site == "TR" else None
         _push_velocity(

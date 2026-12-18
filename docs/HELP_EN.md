@@ -1339,3 +1339,10 @@ AI previews and the full speckle-tracking pipeline are not recovered; a saved st
 ### Aortic stenosis assessment
 
 The AV calculator shows measured Vmax and mean gradient, continuity-equation AVA, AVAi = AVA/BSA, DVI and SVi. AVA ≤1.0 cm², AVAi ≤0.60 cm²/m² and DVI ≤0.25 support severe AS but must be interpreted together with the other findings. With a small AVA and mean gradient <40 mmHg, SVi <35 mL/m² indicates low flow. AVA indexing is most useful in small adults and may overstate stenosis in obesity. ELI accounts for pressure recovery and does not determine severity automatically. When LVOT velocity is substantial, the app withholds simplified gradients rather than subtracting peak velocities from acquisitions of unverified comparability.
+
+### Regurgitation measurements
+
+- **TR:** measure PISA radius and VC on color imaging and mark jet Vmax and trace VTI on CW. Enter the aliasing velocity in **cm/s from the same color frame as the radius**. PISA flow, EROA and RVol are reported. Confirm suitable convergence geometry and comparable beats; no automatic grade is assigned.
+- **PR:** measure jet and pulmonary annulus widths on the same calibrated PSAX color frame using the two named tools. The calculator only pairs unambiguous same-frame measurements and reports their ratio, VC and CW PHT without an automatic grade.
+- **Reversal:** PW tools record velocity landmarks in descending aorta (end diastole), pulmonary or hepatic veins (systole), or a PA branch (diastole). One landmark does not establish reversal duration.
+- **MR/AR 3D VCA:** trace the vena contracta on a calibrated slice reconstructed perpendicular to the jet in 3D MPR. Choose `3D MR VCA` or `3D AR VCA` in the area label picker. SonoForge does not reconstruct or validate that plane and does not substitute VCA for EROA.
