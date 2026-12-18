@@ -38,7 +38,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -224,7 +224,7 @@ class _ClickableImageLabel(QLabel):
 
     clicked = Signal()
 
-    def mousePressEvent(self, event) -> None:  # Qt
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # Qt
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
             event.accept()
@@ -300,7 +300,7 @@ class _FullscreenImageViewer(QDialog):
             )
         )
 
-    def resizeEvent(self, event) -> None:  # Qt
+    def resizeEvent(self, event: QResizeEvent) -> None:  # Qt
         super().resizeEvent(event)
         self._rescale_image()
 
@@ -314,7 +314,7 @@ class _FullscreenImageViewer(QDialog):
             self._index = (self._index + 1) % len(self._image_paths)
             self._render_image()
 
-    def keyPressEvent(self, event) -> None:  # Qt
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # Qt
         if event.key() == Qt.Key.Key_Escape:
             self.accept()
         elif event.key() == Qt.Key.Key_Left:
@@ -464,6 +464,7 @@ class ReferenceWindow(QDialog):
         self._chip_group.setExclusive(True)
         chips_host.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         chips_scroll = QScrollArea(panel)
+        chips_scroll.setObjectName("referencePathologyTabs")
         chips_scroll.setWidgetResizable(False)
         chips_scroll.setFrameShape(QFrame.Shape.NoFrame)
         chips_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -875,10 +876,14 @@ class ReferenceWindow(QDialog):
 
         while self._chips_layout.count():
             item = self._chips_layout.takeAt(0)
-            button = item.widget()
-            if button is not None:
-                self._chip_group.removeButton(button)
-                button.deleteLater()
+            if item is None:
+                break
+            item_widget = item.widget()
+            if isinstance(item_widget, QPushButton):
+                self._chip_group.removeButton(item_widget)
+                item_widget.deleteLater()
+            elif item_widget is not None:
+                item_widget.deleteLater()
         self._chip_buttons.clear()
         self._chip_names = names
         self._chip_topic_slug = self._topic_slug
