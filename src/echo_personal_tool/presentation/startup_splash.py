@@ -60,6 +60,7 @@ class StartupSplash(QWidget):
         captions.setSpacing(0)
         title = self._title = QLabel("SonoForge")
         title.setFont(ui_font(pixel_size=round(22 * self._font_scale), bold=True))
+        title.setStyleSheet(f"font-size: {round(22 * self._font_scale)}px; font-weight: 700;")
         captions.addWidget(title)
         subtitle = self._subtitle = QLabel(
             tr(
@@ -101,13 +102,16 @@ class StartupSplash(QWidget):
             self._rings.append(ring)
         self.setStyleSheet(f"QLabel {{ color: {self._tokens['text.1']}; background: transparent; }}")
         self.resize(420, max(260, self.minimumSizeHint().height()))
-        self._subtitle.setStyleSheet(f"color: {self._tokens['text.2']};")
+        self._subtitle.setStyleSheet(
+            f"color: {self._tokens['text.2']}; font-size: {round(11 * self._font_scale)}px; font-weight: 400;"
+        )
         self.stage("settings")
 
     def configure(self, preferences: UserPreferences) -> None:
         """Use the authenticated user's saved theme/language on resuming startup."""
         self._font_scale = max(1.0, preferences.ui_font_size / 13)
         self._title.setFont(ui_font(pixel_size=round(22 * self._font_scale), bold=True))
+        self._title.setStyleSheet(f"font-size: {round(22 * self._font_scale)}px; font-weight: 700;")
         self._subtitle.setFont(ui_font(pixel_size=round(11 * self._font_scale)))
         self._theme_id = resolve_theme_id(preferences.theme_mode)
         self._tokens = get_palette_tokens(self._theme_id, accent_palette=preferences.accent_palette)
@@ -128,7 +132,9 @@ class StartupSplash(QWidget):
             )
         )
         self.setStyleSheet(f"QLabel {{ color: {self._tokens['text.1']}; background: transparent; }}")
-        self._subtitle.setStyleSheet(f"color: {self._tokens['text.2']};")
+        self._subtitle.setStyleSheet(
+            f"color: {self._tokens['text.2']}; font-size: {round(11 * self._font_scale)}px; font-weight: 400;"
+        )
         self.stage(STAGES[self._stage])
 
     def _refresh_logo(self) -> None:
@@ -156,7 +162,11 @@ class StartupSplash(QWidget):
             marker.setVisible(not current)
             ring.setVisible(current)
             color = self._tokens["text.1" if index <= self._stage else "text.2"]
-            label.setStyleSheet(f"color: {color};")
+            # A previous window/login can install application-wide QWidget QSS.
+            # Qt gives that priority over setFont(); pin splash metrics locally.
+            label.setStyleSheet(
+                f"color: {color}; font-size: {round(12 * self._font_scale)}px; font-weight: {700 if current else 400};"
+            )
             label.setFont(ui_font(pixel_size=round(12 * self._font_scale), bold=current))
         self.setAccessibleName(tr(f"splash.{name}"))
         layout = self.layout()

@@ -8,7 +8,21 @@ from __future__ import annotations
 
 import os
 import sys
+from importlib import import_module
 from time import perf_counter
+from typing import TYPE_CHECKING, Protocol, cast
+
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QApplication
+
+    from echo_personal_tool.application.preferences_contract import UserPreferences
+    from echo_personal_tool.presentation.startup_splash import StartupSplash
+
+
+class _RuntimeMain(Protocol):
+    def __call__(
+        self, *, profile: str, app: QApplication, preferences: UserPreferences, splash: StartupSplash
+    ) -> int: ...
 
 
 def main(*, profile: str | None = None) -> int:
@@ -18,7 +32,7 @@ def main(*, profile: str | None = None) -> int:
 
     resolved_profile = profile or selected_profile()
     if "--version" in sys.argv or "-V" in sys.argv:
-        print(f"{display_name(resolved_profile)} {__version__}")  # noqa: T201 - CLI output
+        sys.stdout.write(f"{display_name(resolved_profile)} {__version__}\n")
         return 0
 
     started = perf_counter()
@@ -56,7 +70,10 @@ def main(*, profile: str | None = None) -> int:
         app.processEvents(
             QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents | QEventLoop.ProcessEventsFlag.ExcludeSocketNotifiers
         )
-        from echo_personal_tool.main import main as run_application
+        # The heavyweight runtime is a late-loaded boundary, not part of the
+        # strict bootstrap import graph. Type its call contract here rather than
+        # pulling unpromoted UI modules into the strict mypy target transitively.
+        run_application = cast(_RuntimeMain, import_module("echo_personal_tool.main").main)
 
         return run_application(profile=resolved_profile, app=app, preferences=preferences, splash=splash)
     finally:

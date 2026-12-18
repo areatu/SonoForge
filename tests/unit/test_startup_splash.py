@@ -232,3 +232,35 @@ def test_large_saved_ui_font_grows_card_instead_of_clipping_stage_text(qtbot):
         assert label.font().pixelSize() >= 22
         assert label.mapTo(widget, label.rect().bottomRight()).y() < widget.height()
     widget.finish()
+
+
+def test_saved_fonts_override_application_styles_before_and_after_login():
+    # Isolate application-wide QSS: changing it re-polishes every surviving
+    # widget from earlier GUI tests, needlessly exhausting the shard's budget.
+    script = """
+from PySide6.QtWidgets import QApplication, QLabel
+from echo_personal_tool.infrastructure.user_preferences import UserPreferences
+from echo_personal_tool.presentation.startup_splash import STAGES, StartupSplash
+app = QApplication([])
+app.setStyleSheet('QWidget { font-size: 13px; font-weight: 400; }')
+preferences = UserPreferences(theme_mode='graphite', ui_font_size=24)
+for after_login in (False, True):
+    widget = StartupSplash(UserPreferences() if after_login else preferences)
+    if after_login:
+        widget.configure(preferences)
+    widget.stage('workspace')
+    widget.present()
+    app.processEvents()
+    assert widget.height() > 260
+    for stage in STAGES:
+        label = widget.findChild(QLabel, f'splashStage_{stage}')
+        assert label.font().pixelSize() >= 22
+        assert label.font().bold() is (stage == 'workspace')
+        assert label.mapTo(widget, label.rect().bottomRight()).y() < widget.height()
+    title = next(label for label in widget.findChildren(QLabel) if label.text() == 'SonoForge')
+    assert title.font().pixelSize() == round(22 * 24 / 13)
+    assert title.font().bold()
+    widget.finish()
+"""
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
