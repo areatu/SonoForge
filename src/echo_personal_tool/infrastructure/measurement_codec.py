@@ -260,6 +260,10 @@ def _encode(value: object) -> object:
                 fields = fields - {"auto_edited"}
             if not value.auto_generated:
                 fields = fields - {"auto_generated"}
+        if isinstance(value, DopplerIntervalMarker):
+            fields = fields - {
+                name for name in ("start_velocity_cm_s", "end_velocity_cm_s") if getattr(value, name) is None
+            }
         if isinstance(value, (DopplerPeakMarker, DopplerIntervalMarker, DopplerTrace)):
             if not (value.sop_instance_uid or value.frame_index is not None):
                 # A marker measured before lineage was recorded keeps its old wire

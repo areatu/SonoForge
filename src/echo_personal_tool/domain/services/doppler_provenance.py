@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from echo_personal_tool.domain.calculations.doppler_metrics import av_peak_clip, interval_value_ms
 from echo_personal_tool.domain.doppler_catalog import (
     canonical_interval_label,
     canonical_peak_label,
@@ -38,7 +39,7 @@ from echo_personal_tool.domain.models.value_origin import (
     derived_origin,
     unrecorded_origin,
 )
-from echo_personal_tool.domain.services.doppler_repeats import mean_of_last
+from echo_personal_tool.domain.services.doppler_repeats import select_last_accepted
 from echo_personal_tool.domain.services.nomenclature import flow_measurement_id
 from echo_personal_tool.domain.translation import tr
 
@@ -188,7 +189,9 @@ def _peak_inputs(markers: Iterable[Any], measurement_id: str) -> tuple[OriginInp
 def _interval_inputs(markers: Iterable[Any]) -> tuple[OriginInput, ...]:
     inputs: list[OriginInput] = []
     for marker in markers:
-        duration_ms = abs(float(marker.end_time_ms) - float(marker.start_time_ms))
+        duration_ms = interval_value_ms(marker)
+        if duration_ms is None:
+            continue
         text = f"{format_measurement('doppler.time', duration_ms, 'ms')} ms"
         inputs.append(
             OriginInput(
@@ -281,21 +284,7 @@ def doppler_value_origin(doppler: DopplerResults, measurement_id: str) -> ValueO
     return unrecorded_origin(METHOD_DOPPLER_AGGREGATE)
 
 
-def _flow_et_intervals(doppler: DopplerResults, site: str) -> tuple[Any, ...]:
-    markers = _intervals(doppler, f"{site} ET")
-    if not markers and site == "AV":
-        markers = _intervals(doppler, "ET")
-    return markers
-
-
-def _flow_et_ms(doppler: DopplerResults, site: str) -> float | None:
-    durations = (
-        abs(float(marker.end_time_ms) - float(marker.start_time_ms)) for marker in _flow_et_intervals(doppler, site)
-    )
-    return mean_of_last(durations)
-
-
-def _flow_peak_inputs(flow: DopplerFlowResult, measurement_id: str) -> tuple[OriginInput, ...]:
+def _flow_peak_inputs(flow: DopplerFlowResult, measurement_id: str, *, from_peak: bool) -> tuple[OriginInput, ...]:
     if flow.vmax_cm_s is None:
         return ()
     scaled, unit, _ = scale_velocity_for_display(
@@ -304,21 +293,8 @@ def _flow_peak_inputs(flow: DopplerFlowResult, measurement_id: str) -> tuple[Ori
         measurement_id=measurement_id,
     )
     text = f"{format_measurement(measurement_id, scaled, unit)} {unit}".strip()
-    source = "measured" if flow.vmax_repeats else "derived"
+    source = "measured" if from_peak else "derived"
     return (OriginInput(id="Vmax", value=text, source=source),)
-
-
-def _flow_vti_inputs(flow: DopplerFlowResult) -> tuple[OriginInput, ...]:
-    if flow.vti_cm is None:
-        return ()
-    measurement_id = flow_measurement_id(flow.site, "VTI")
-    return (
-        OriginInput(
-            id="VTI",
-            value=f"{format_measurement(measurement_id, abs(float(flow.vti_cm)), 'cm')} cm",
-            source="derived",
-        ),
-    )
 
 
 def doppler_flow_origin(
@@ -333,9 +309,29 @@ def doppler_flow_origin(
     instead of parsing it back out of catalog ids.
     """
     site = flow.site
-    peaks = tuple(peak for peak in doppler.peaks if flow_site_from_peak_label(peak.label) == site)
-    traces = tuple(trace for trace in doppler.traces if flow_site_from_trace_label(trace.label) == site)
-    et_markers = _flow_et_intervals(doppler, site)
+    clip = av_peak_clip(doppler.peaks, doppler.traces) if site == "AV" else None
+    peaks = tuple(
+        select_last_accepted(
+            [
+                peak
+                for peak in doppler.peaks
+                if flow_site_from_peak_label(peak.label) == site and (clip is None or peak.sop_instance_uid == clip)
+            ],
+            accepted_of=lambda peak: peak.accepted,
+        )
+    )
+    traces = tuple(
+        select_last_accepted(
+            [
+                trace
+                for trace in doppler.traces
+                if flow_site_from_trace_label(trace.label) == site
+                and len(trace.points) >= 2
+                and (clip is None or trace.sop_instance_uid == clip)
+            ],
+            accepted_of=lambda trace: trace.accepted,
+        )
+    )
     if kind in {"Vmax", "PGmax"}:
         markers = peaks or traces
         if not markers:
@@ -343,28 +339,12 @@ def doppler_flow_origin(
         if kind == "Vmax":
             value_inputs = _peak_inputs(markers, flow_measurement_id(site, "Vmax")) if peaks else ()
         else:
-            value_inputs = _flow_peak_inputs(flow, flow_measurement_id(site, "Vmax"))
+            value_inputs = _flow_peak_inputs(flow, flow_measurement_id(site, "Vmax"), from_peak=bool(peaks))
         return _origin_from_markers(markers, value_inputs)
     if kind == "VTI":
         return _origin_from_markers(traces, ())
     if kind in {"Vmean", "PGmean"}:
-        markers = traces + et_markers
-        if not markers:
-            return unrecorded_origin(METHOD_DOPPLER_AGGREGATE)
-        # Vmean = VTI / ET; PGmean is the integral of v(t)² over the same
-        # window, so VTI is only a numeric input of Vmean.  In both cases the
-        # traces themselves are named by ``sources``/``measurement_ids``.
-        inputs = list(_flow_vti_inputs(flow)) if kind == "Vmean" else []
-        et_ms = _flow_et_ms(doppler, site)
-        if et_ms is not None:
-            inputs.append(
-                OriginInput(
-                    id="ET",
-                    value=f"{format_measurement('doppler.time', et_ms, 'ms')} ms",
-                    source="measured",
-                )
-            )
-        return _origin_from_markers(markers, tuple(inputs))
+        return _origin_from_markers(traces, ())
     return unrecorded_origin(METHOD_DOPPLER_AGGREGATE)
 
 

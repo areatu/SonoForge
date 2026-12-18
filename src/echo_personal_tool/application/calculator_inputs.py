@@ -65,6 +65,7 @@ _DOPPLER_INPUTS: dict[str, tuple[str, str, float]] = {
     "av_vti": ("AV", "vti", 1.0),
     "lvot_vmax": ("LVOT", "vmax", 1.0),
     "av_vmax": ("AV", "vmax", 100.0),
+    "av_mean_gradient": ("AV", "pgmean", 1.0),
     "mr_vti": ("MR", "vti", 1.0),
     "mr_vmax": ("MR", "vmax", 100.0),
     "ar_vti": ("AR", "vti", 1.0),
@@ -134,6 +135,8 @@ def _doppler_input(input_id: str, doppler: DopplerResults | None) -> InputValue:
             # Legacy records keep TR Vmax only in the generic field.
             return _measured(input_id, abs(doppler.tr_vmax_cm_s) / divisor, source=SOURCE_MEASURED)
         return InputValue(input_id, None)
+    if field_name == "pgmean":
+        return _measured(input_id, flow.pgmean_mmhg, source=SOURCE_MEASURED, repeats=flow.vti_repeats)
     if field_name == "vti":
         value = abs(flow.vti_cm) if flow.vti_cm is not None else None
         return _measured(input_id, value, source=SOURCE_MEASURED, repeats=flow.vti_repeats)

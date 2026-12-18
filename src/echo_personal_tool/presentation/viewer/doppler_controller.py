@@ -45,6 +45,7 @@ from echo_personal_tool.application.localization import tr
 from echo_personal_tool.domain.calculations.doppler_metrics import compute as compute_doppler_metrics
 from echo_personal_tool.domain.doppler_catalog import (
     HEART_RATE_INTERVAL_LABEL,
+    PRESSURE_HALF_TIME_LABELS,
     flow_site_from_trace_label,
     format_velocity_measurement,
     normalize_doppler_mode,
@@ -1124,6 +1125,8 @@ class DopplerController(QObject):
                 self._port.set_hint(guided)
             elif prompt:
                 self._port.show_message(prompt, False)
+            elif mode == "interval" and interval_label in PRESSURE_HALF_TIME_LABELS:
+                self._port.show_message(tr("status.doppler_pht_tool", label=interval_label), False)
             elif mode == "interval" and interval_label == HEART_RATE_INTERVAL_LABEL:
                 self._port.show_message(tr("status.doppler_heart_rate_tool"), False)
             elif mode == "trace":
@@ -1160,7 +1163,8 @@ class DopplerController(QObject):
         parts: list[str] = []
         if flow.vti_cm is not None:
             vti_id = "doppler.vti" if display_site == "xV" else flow_measurement_id(site, "VTI")
-            parts.append(f"{display_site} VTI: {_fmt(vti_id, flow.vti_cm, 'cm')} cm")
+            count = f" (n={flow.vti_stats.n})" if flow.vti_stats.n > 1 else ""
+            parts.append(f"{display_site} VTI: {_fmt(vti_id, flow.vti_cm, 'cm')} cm{count}")
         for name, velocity_cm_s in (("Vmax", flow.vmax_cm_s), ("Vmean", flow.vmean_cm_s)):
             if velocity_cm_s is not None:
                 vel_id = "doppler.vmax" if display_site == "xV" else flow_measurement_id(site, name)
@@ -1170,7 +1174,7 @@ class DopplerController(QObject):
             parts.append(f"{display_site} PGmax: {_fmt('doppler.pg_peak', flow.pgmax_mmhg, 'mmHg')} mmHg")
         if flow.pgmean_mmhg is not None:
             parts.append(f"{display_site} PGmean: {_fmt('doppler.pg_mean', flow.pgmean_mmhg, 'mmHg')} mmHg")
-        return " | ".join(parts) or trace_label
+        return tr("viewer.doppler_clip_summary", values=" | ".join(parts)) if parts else trace_label
 
     def last_committed_metrics(self) -> Any:
         return compute_doppler_metrics(self.overlay.get_measurement_dto())

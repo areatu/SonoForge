@@ -87,8 +87,20 @@ def test_pht_and_rvot_acceleration_time_are_computed_separately() -> None:
     dto = DopplerMeasurementDTO(
         peaks=(),
         intervals=(
-            DopplerIntervalMarker(label="MV PHT", start_time_ms=100.0, end_time_ms=170.0),
-            DopplerIntervalMarker(label="PR PHT", start_time_ms=200.0, end_time_ms=320.0),
+            DopplerIntervalMarker(
+                label="MV PHT",
+                start_time_ms=100.0,
+                end_time_ms=170.0,
+                start_velocity_cm_s=200,
+                end_velocity_cm_s=200 / 2**0.5,
+            ),
+            DopplerIntervalMarker(
+                label="PR PHT",
+                start_time_ms=200.0,
+                end_time_ms=320.0,
+                start_velocity_cm_s=-200,
+                end_velocity_cm_s=-200 / 2**0.5,
+            ),
             DopplerIntervalMarker(label="RVOT AT", start_time_ms=400.0, end_time_ms=485.0),
         ),
         traces=(),
@@ -96,6 +108,45 @@ def test_pht_and_rvot_acceleration_time_are_computed_separately() -> None:
 
     result = compute(dto)
 
-    assert result.mv_pht_ms == 70.0
-    assert result.pr_pht_ms == 120.0
+    assert result.mv_pht_ms == pytest.approx(70.0)
+    assert result.pr_pht_ms == pytest.approx(120.0)
     assert result.rvot_at_ms == 85.0
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_ar_pht_is_computed_from_slope_in_either_direction(sign: int) -> None:
+    # Both segments lie on the same slope, but neither ends at Vpeak / sqrt(2).
+    first = DopplerIntervalMarker("AR PHT", 100, 500, start_velocity_cm_s=sign * 400, end_velocity_cm_s=sign * 300)
+    second = DopplerIntervalMarker("AR PHT", 100, 300, start_velocity_cm_s=sign * 400, end_velocity_cm_s=sign * 350)
+    for marker in (first, second):
+        assert compute(DopplerMeasurementDTO((), (marker,), ())).ar_pht_ms == pytest.approx(468.62915)
+
+
+@pytest.mark.parametrize("end,v2", [(100, 300), (50, 300), (500, 400), (500, 450), (500, -300), (500, None)])
+def test_invalid_ar_slope_is_not_reported_as_an_interval(end: float, v2: float | None) -> None:
+    marker = DopplerIntervalMarker("AR PHT", 100, end, start_velocity_cm_s=400, end_velocity_cm_s=v2)
+    assert compute(DopplerMeasurementDTO((), (marker,), ())).ar_pht_ms is None
+
+
+def test_legacy_ar_pht_is_excluded_from_results() -> None:
+    marker = DopplerIntervalMarker("AR PHT", 100, 500)
+    result = compute(DopplerMeasurementDTO((), (marker,), ()))
+    assert result.ar_pht_ms is None
+    assert not result.intervals
+
+    slope = DopplerIntervalMarker("AR PHT", 100, 500, start_velocity_cm_s=400, end_velocity_cm_s=300)
+    result = compute(DopplerMeasurementDTO((), (marker, slope), ()))
+    assert result.ar_pht_ms == pytest.approx(468.62915)
+    assert result.intervals == (slope,)
+
+
+@pytest.mark.parametrize(
+    "label, field", [("MV PHT", "mv_pht_ms"), ("PHT", "mv_pht_ms"), ("TV PHT", "tv_pht_ms"), ("PR PHT", "pr_pht_ms")]
+)
+def test_pht_tools_ignore_legacy_intervals_and_compute_from_slope(label, field):
+    legacy = DopplerIntervalMarker(label, 0, 123)
+    slope = DopplerIntervalMarker(label, 0, 200, start_velocity_cm_s=200, end_velocity_cm_s=150)
+    assert getattr(compute(DopplerMeasurementDTO((), (legacy,), ())), field) is None
+    result = compute(DopplerMeasurementDTO((), (legacy, slope), ()))
+    assert getattr(result, field) == pytest.approx(234.314575)
+    assert result.intervals == (slope,)

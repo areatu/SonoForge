@@ -73,7 +73,7 @@ def _doppler(dto: DopplerMeasurementDTO):
 # ── Doppler aggregates ─────────────────────────────────────────────────
 
 
-def test_a_vmax_aggregate_cites_every_measurement_it_averaged() -> None:
+def test_av_vmax_cites_the_highest_velocity_clip_not_an_average_across_windows() -> None:
     dto = DopplerMeasurementDTO(
         peaks=(
             DopplerPeakMarker(
@@ -102,8 +102,8 @@ def test_a_vmax_aggregate_cites_every_measurement_it_averaged() -> None:
     assert origin.method_id == METHOD_DOPPLER_AGGREGATE
     assert origin.measurement_id == "p-1"
     assert origin.freshness == Freshness.FRESH.value
-    assert {(clip.sop_instance_uid, clip.frame_index) for clip in origin.clips} == {(UID, 4), (UID2, 7)}
-    assert len(origin.inputs) == 2
+    assert {(clip.sop_instance_uid, clip.frame_index) for clip in origin.clips} == {(UID, 4)}
+    assert len(origin.inputs) == 1
     assert all(item.source == "measured" for item in origin.inputs)
     assert all(item.value.endswith(("cm/s", "m/s")) for item in origin.inputs)
 
@@ -148,7 +148,7 @@ def test_a_vti_trace_carries_its_clip_and_measurement_identity() -> None:
     assert origin.clips[0].frame_index == 9
 
 
-def test_vmean_lists_the_vti_and_et_it_was_derived_from() -> None:
+def test_vmean_cites_the_trace_not_the_independent_et() -> None:
     trace = DopplerTrace(
         label="AV VTI",
         points=((0.0, 0.0), (100.0, 100.0), (200.0, 0.0)),
@@ -168,8 +168,8 @@ def test_vmean_lists_the_vti_and_et_it_was_derived_from() -> None:
     row = _row(MeasurementSnapshot(doppler=_doppler(dto)), flow_label("AV", "Vmean"))
     origin = row.origin
     assert origin is not None
-    identifiers = {item.id for item in origin.inputs}
-    assert identifiers == {"VTI", "ET"}
+    assert not origin.inputs
+    assert origin.measurement_id == "t-1"
     assert {clip.frame_index for clip in origin.clips} == {9}
 
 
@@ -399,3 +399,46 @@ def test_a_dpdt_card_names_the_fixed_gradient_beside_the_measured_interval(
     assert measured[0].value.endswith("ms")
     assert origin.measurement_id == "i-dpdt"
     assert {clip.frame_index for clip in origin.clips} == {7}
+
+
+def test_report_omits_time_only_ar_pht_and_cites_the_corrected_slope() -> None:
+    legacy = DopplerIntervalMarker("AR PHT", 100, 500, measurement_id="legacy")
+    slope = DopplerIntervalMarker(
+        "AR PHT", 100, 500, measurement_id="slope", start_velocity_cm_s=-400.0, end_velocity_cm_s=-300.0
+    )
+
+    def ar_pht_rows(intervals):
+        doppler = _doppler(DopplerMeasurementDTO((), intervals, ()))
+        return [
+            row
+            for group in build_report_groups(MeasurementSnapshot(doppler=doppler))
+            for row in group.values
+            if row.parameter_id == "ar.pht"
+        ]
+
+    assert not ar_pht_rows((legacy,))
+    (row,) = ar_pht_rows((legacy, slope))
+    assert row.value == "469"
+    assert row.origin is not None and row.origin.measurement_id == "slope"
+
+
+def test_gradient_report_cites_accepted_trace_when_all_peaks_were_rejected():
+    peak = DopplerPeakMarker("AV Vmax", 0, 450, measurement_id="rejected", accepted=False, sop_instance_uid="1.2.1")
+    trace = DopplerTrace("AV VTI", ((0, 0), (100, 200), (200, 0)), measurement_id="trace", sop_instance_uid="1.2.2")
+    dto = DopplerMeasurementDTO((peak,), (), (trace,))
+    row = _row(MeasurementSnapshot(doppler=_doppler(dto)), flow_label("AV", "PGmax"))
+    assert row.value == "16"
+    assert row.origin is not None and row.origin.measurement_id == "trace"
+    assert row.origin.inputs[0].source == "derived"
+
+
+def test_single_septal_e_over_e_prime_remains_site_specific_in_overlay_and_report():
+    from echo_personal_tool.domain.services.measurement_results_formatter import build_overlay_rows
+
+    dto = DopplerMeasurementDTO((DopplerPeakMarker("E", 0, 100), DopplerPeakMarker("e_prime_sept", 0, 6)), (), ())
+    snapshot = MeasurementSnapshot(doppler=_doppler(dto))
+    overlay = {row.measurement_id: row for row in build_overlay_rows(snapshot)}
+    report = {row.parameter_id for row in _rows(snapshot)}
+    assert "tdi.e_e_sept" in overlay and "tdi.e_e_sept" in report
+    assert overlay["tdi.e_e_sept"].param_id != "e_e_prime_avg"
+    assert "mv.e_e_avg" not in overlay and "mv.e_e_avg" not in report

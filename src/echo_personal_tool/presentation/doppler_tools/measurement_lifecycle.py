@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from echo_personal_tool.domain.calculations.doppler_metrics import interval_value_ms
 from echo_personal_tool.domain.doppler_catalog import (
     canonical_interval_label,
     canonical_peak_label,
@@ -31,7 +32,10 @@ def load_measurement_dto(t: Any, dto: DopplerMeasurementDTO) -> None:
     # bound trims the oldest entries per canonical label.
     t._peak_markers = list(keep_newest_per_label(dto.peaks, label_of=lambda marker: canonical_peak_label(marker.label)))
     t._interval_markers = list(
-        keep_newest_per_label(dto.intervals, label_of=lambda marker: canonical_interval_label(marker.label))
+        keep_newest_per_label(
+            (marker for marker in dto.intervals if interval_value_ms(marker) is not None),
+            label_of=lambda marker: canonical_interval_label(marker.label),
+        )
     )
     t._traces = list(keep_newest_per_label(dto.traces, label_of=lambda trace: canonical_trace_label(trace.label)))
     t._refresh_peak_scatter()
@@ -144,6 +148,10 @@ def remove_measurement_near(t: Any, x_px: float, y_px: float, *, tol_px: float =
         x_end = mapping.x_from_time_ms(interval_marker.end_time_ms)
         y_bar = float(t._interval_guide.baseline_y())
         if min(x_start, x_end) - tol_px <= x_px <= max(x_start, x_end) + tol_px:
+            v1, v2 = interval_marker.start_velocity_cm_s, interval_marker.end_velocity_cm_s
+            if v1 is not None and v2 is not None and x_end != x_start:
+                fraction = min(1.0, max(0.0, (x_px - x_start) / (x_end - x_start)))
+                y_bar = mapping.y_from_velocity_cm_s(v1 + fraction * (v2 - v1))
             distance = abs(y_px - y_bar)
             if distance <= tol_px and (best is None or distance < best[0]):
                 best = (distance, "interval", index)

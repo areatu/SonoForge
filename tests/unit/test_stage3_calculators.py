@@ -205,7 +205,9 @@ def test_study_inputs_from_calipers_doppler_and_intervals() -> None:
             DopplerPeakMarker("TR Vmax", 100.0, -300.0, "tr", "CW"),
         ),
         intervals=(
-            DopplerIntervalMarker("MV PHT", 100.0, 320.0, "pht"),
+            DopplerIntervalMarker(
+                "MV PHT", 100.0, 320.0, "pht", start_velocity_cm_s=200, end_velocity_cm_s=200 / 2**0.5
+            ),
             DopplerIntervalMarker("RVOT AT", 50.0, 150.0, "at"),
         ),
         traces=(_trace("RVOT VTI", 15.0, "rv"),),
@@ -335,3 +337,31 @@ def test_panel_shows_reference_note_and_stage3_cards() -> None:
     hints = panel.findChild(QLabel, "calcHints_pisa_mr").text()
     assert "Elliptical orifice" in hints
     assert "<i>*" in hints
+
+
+def test_tavr_calculator_criteria_and_proximal_bernoulli():
+    from echo_personal_tool.domain.calculators.models import SOURCE_MANUAL, InputValue
+
+    values = dict(
+        lvot_d=2.0, lvot_vti=20.0, av_vti=80.0, av_vmax=2.8, lvot_vmax=180, bsa=2.0, av_mean_gradient=20, av_stj_d=2.0
+    )
+    result = evaluate({key: InputValue(key, value, SOURCE_MANUAL) for key, value in values.items()}).result(
+        "aortic_valve_area"
+    )
+    expected = {
+        "avai": math.pi / 8,
+        "as_svi": 10 * math.pi,
+        "as_vmax": 2.8,
+        "as_pgmean": 20,
+        "as_eli": math.pi / 6,
+    }
+    for output_id, value in expected.items():
+        assert result.output(output_id).value == pytest.approx(value)
+
+
+def test_impossible_ar_jet_ratio_does_not_grade_as_severe():
+    from echo_personal_tool.domain.calculations.regurgitation_grade import ar_grade_from_jet_width_ratio_percent
+
+    assert ar_grade_from_jet_width_ratio_percent(101.0) is None
+    assert ar_grade_from_jet_width_ratio_percent(float("nan")) is None
+    assert ar_grade_from_jet_width_ratio_percent(65.0) == 3

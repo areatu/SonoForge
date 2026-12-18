@@ -71,7 +71,7 @@ def test_compute_cw_scenario() -> None:
     assert result.pgpeak_mmhg == 36.0
     assert result.at_ms == 300.0
     assert result.et_ms == 300.0
-    assert result.vmean_cm_s == expected_vti / 0.3
+    assert result.vmean_cm_s == expected_vti / 0.2
     assert result.pgmean_mmhg == pytest.approx(4.0 * (200.0 / 100.0) ** 2 / 3.0)
 
 
@@ -255,8 +255,8 @@ def test_compute_vmean_from_trace_duration_when_no_et() -> None:
     assert result.pgmean_mmhg == pytest.approx(4.0 * (200.0 / 100.0) ** 2 / 3.0)
 
 
-def test_compute_vmean_uses_et_over_trace_duration() -> None:
-    """ET interval takes priority over trace duration for Vmean."""
+def test_compute_vmean_uses_trace_duration_not_independent_et() -> None:
+    """An independent ET is not evidence of the traced beat duration."""
     trace = DopplerTrace(
         label="vti",
         points=((0.0, 0.0), (100.0, 200.0), (200.0, 0.0)),
@@ -266,7 +266,7 @@ def test_compute_vmean_uses_et_over_trace_duration() -> None:
     result = compute(dto)
 
     expected_vti = float(np.trapezoid([0.0, 200.0, 0.0], [0.0, 100.0, 200.0])) / 1000.0
-    expected_vmean = expected_vti / 0.3
+    expected_vmean = expected_vti / 0.2
     assert result.vmean_cm_s == pytest.approx(expected_vmean)
 
 
@@ -283,17 +283,22 @@ def test_compute_pgmean_integrates_instantaneous_gradient_not_vmean_sq() -> None
     assert result.pgmean_mmhg == pytest.approx(16.0 / 3.0)
 
 
-def test_compute_pgmean_uses_et_window_when_fully_covered() -> None:
-    """ET bounds (when fully inside the trace span) limit the gradient average."""
+def test_compute_pgmean_ignores_overlapping_et_from_another_clip() -> None:
+    """Even ET bounds wholly inside a trace do not identify its beat."""
     trace = DopplerTrace(
         label="vti",
+        sop_instance_uid="1.2.3",
+        frame_index=1,
         points=((0.0, 0.0), (100.0, 0.0), (200.0, 200.0), (300.0, 0.0), (400.0, 0.0)),
     )
-    et = DopplerIntervalMarker(label="ET", start_time_ms=100.0, end_time_ms=300.0)
+    et = DopplerIntervalMarker(
+        label="ET", start_time_ms=100.0, end_time_ms=300.0, sop_instance_uid="1.2.4", frame_index=1
+    )
     dto = DopplerMeasurementDTO(peaks=(), intervals=(et,), traces=(trace,))
     result = compute(dto)
 
-    assert result.pgmean_mmhg == pytest.approx(16.0 / 3.0)
+    assert result.vmean_cm_s == pytest.approx(50.0)
+    assert result.pgmean_mmhg == pytest.approx(8.0 / 3.0)
 
 
 def test_compute_pgmean_falls_back_to_full_trace_when_et_not_covered() -> None:
@@ -454,3 +459,28 @@ def test_compute_doppler_heart_rate_averages_latest_three_valid_rates() -> None:
     # Like other repeated parameters, average the measured rates (60, 75, 100),
     # not the reciprocal of the mean interval. Invalid repeats do not enter it.
     assert compute(dto).heart_rate_bpm == pytest.approx((60.0 + 75.0 + 100.0) / 3.0)
+
+
+def test_single_annular_site_does_not_supply_average_e_over_e_prime():
+    dto = DopplerMeasurementDTO((DopplerPeakMarker("E", 0, 100), DopplerPeakMarker("e_prime_sept", 0, 6)), (), ())
+    result = compute(dto)
+    assert result.e_over_e_prime_sept == pytest.approx(100 / 6)
+    assert result.e_prime_avg_cm_s is None
+    assert result.e_over_e_prime is None
+    assert result.e_over_e_prime_lat is None
+
+
+def test_av_windows_are_not_averaged_and_simplified_pgmax_is_withheld_at_high_proximal_speed():
+    peaks = (
+        DopplerPeakMarker("AV Vmax", 0, 420, sop_instance_uid="high"),
+        DopplerPeakMarker("AV Vmax", 1, 400, sop_instance_uid="high"),
+        DopplerPeakMarker("AV Vmax", 0, 330, sop_instance_uid="low"),
+        DopplerPeakMarker("LVOT Vmax", 0, 180),
+    )
+    traces = (DopplerTrace("AV VTI", ((0, 0), (100, 330), (200, 0)), sop_instance_uid="low"),)
+    result = compute(DopplerMeasurementDTO(peaks, (), traces))
+    flow = result.flow("AV")
+    assert flow.vmax_cm_s == 410
+    assert flow.vmax_stats.n == 2
+    assert flow.vti_cm is None  # A tracing from the other window must not supply the gradient or continuity AVA.
+    assert flow.pgmax_mmhg is None

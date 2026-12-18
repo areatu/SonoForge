@@ -6,6 +6,7 @@ from typing import Any
 
 import pyqtgraph as pg
 
+from echo_personal_tool.domain.calculations.doppler_metrics import interval_value_ms
 from echo_personal_tool.domain.doppler_catalog import (
     canonical_interval_label,
     canonical_peak_label,
@@ -142,6 +143,8 @@ def record_labeled_interval(
         end_time_ms=float(end_time_ms),
         measurement_id=new_measurement_id(),
     )
+    if interval_value_ms(marker) is None:
+        return
     intervals: list[DopplerIntervalMarker] = t._interval_markers
     intervals.append(marker)
     t._interval_markers = list(

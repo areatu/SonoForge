@@ -307,6 +307,7 @@ class DopplerOverlayTools(QWidget):
         self._tool_mode = "none"
         self._active_partial_points: list[tuple[float, float]] = []
         self._active_interval_start: float | None = None
+        self._active_interval_velocity: float | None = None
         self._peak_label_index = 0
         self._interval_label_index = 0
         self._trace_label = "VTI"
@@ -598,11 +599,17 @@ class DopplerOverlayTools(QWidget):
         self._single_shot_peak = single_shot
 
     def set_interval_label(self, label: str, *, single_shot: bool = True) -> None:
-        self._interval_label_index = self._resolve_label_index(canonical_interval_label(label), _INTERVAL_LABELS)
+        label_index = self._resolve_label_index(canonical_interval_label(label), _INTERVAL_LABELS)
+        if label_index != self._interval_label_index and self._active_interval_start is not None:
+            self._active_interval_start = None
+            self._active_interval_velocity = None
+            self._interval_guide.clear_preview()
+        self._interval_label_index = label_index
         self._single_shot_interval = single_shot
         self._interval_guide.refresh()
 
     def prefill_interval_start(self, time_ms: float) -> None:
+        self._active_interval_velocity = None
         self._active_interval_start = float(time_ms)
         self._interval_guide.refresh_preview()
 
@@ -895,6 +902,7 @@ class DopplerOverlayTools(QWidget):
     def _clear_partial_state(self) -> None:
         self._active_partial_points = []
         self._active_interval_start = None
+        self._active_interval_velocity = None
         self._trace_stroke_active = False
         self._trace_suppress_click = False
         self._trace_last_plot_xy = None
@@ -976,8 +984,8 @@ class DopplerOverlayTools(QWidget):
     def _add_peak_marker(self, time_ms: float, velocity_cm_s: float) -> None:
         _add_peak_marker_impl(self, time_ms, velocity_cm_s)
 
-    def _add_interval_marker(self, end_time_ms: float) -> None:
-        _add_interval_marker_impl(self, end_time_ms)
+    def _add_interval_marker(self, end_time_ms: float, end_velocity_cm_s: float | None = None) -> None:
+        _add_interval_marker_impl(self, end_time_ms, end_velocity_cm_s)
 
     def _add_trace_point(self, time_ms: float, velocity_cm_s: float) -> None:
         self._active_partial_points.append((float(time_ms), float(velocity_cm_s)))

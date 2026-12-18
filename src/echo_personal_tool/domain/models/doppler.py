@@ -54,6 +54,9 @@ class DopplerIntervalMarker:
     frame_index: int | None = None
     #: Explicit repeat selection (issue 559), see :class:`DopplerPeakMarker`.
     accepted: bool = True
+    # Signed slope endpoints; absent on legacy time-only intervals.
+    start_velocity_cm_s: float | None = None
+    end_velocity_cm_s: float | None = None
 
 
 @dataclass(frozen=True)

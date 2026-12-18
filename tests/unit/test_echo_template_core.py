@@ -150,7 +150,7 @@ def test_preprocess_round_trip_and_coordinate_channels_are_shared():
 def test_review_proposals_do_not_change_fac_strain_or_report_inputs():
     prediction = decode()
     proposals = template_review_contours(prediction, frame_index=0, sop_instance_uid="synthetic")
-    es = tuple(replace(c, phase="ES", points=[(x, y * 0.8) for x, y in c.points]) for c in proposals)
+    es = tuple(replace(c, phase="ES", frame_index=1, points=[(x, y * 0.8) for x, y in c.points]) for c in proposals)
     assert from_rv_contours(proposals + es, (0.5, 0.5)) is None
     assert select_rv_free_wall_contour(proposals, sop_instance_uid="synthetic", view="A4C") is None
     accepted = tuple(replace(c, review_pending=False) for c in proposals + es)

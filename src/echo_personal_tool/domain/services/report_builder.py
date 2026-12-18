@@ -225,9 +225,9 @@ def format_norm(norm: NormRange | None, *, scale: float = 1.0) -> str:
     if low is not None and high is not None:
         return f"{_fmt(low)}–{_fmt(high)}"
     if high is not None:
-        return f"≤{_fmt(high)}"
+        return f"{'<' if norm.high_exclusive else '≤'}{_fmt(high)}"
     if low is not None:
-        return f"≥{_fmt(low)}"
+        return f"{'>' if norm.low_exclusive else '≥'}{_fmt(low)}"
     return ""
 
 
@@ -732,7 +732,15 @@ def _append_left_atrium_values(values: list[ReportValue], snapshot: MeasurementS
         rows = _la_simpson_rows(snapshot.la_simpson, ctx)
     elif snapshot.la_volume is not None:
         # The area-length record stores no contour lineage (honest gap).
-        rows = [_Row("LAV", "la.lav_al", snapshot.la_volume.volume_ml, "mL", origin=derived_origin(METHOD_PLANIMETER))]
+        rows = [
+            _Row(
+                _label_catalog("la.lav_al"),
+                "la.lav_al",
+                snapshot.la_volume.volume_ml,
+                "mL",
+                origin=derived_origin(METHOD_PLANIMETER),
+            )
+        ]
     else:
         return
     _add_rows(values, rows, sex=ctx.sex, group=GROUP_LEFT_ATRIUM)

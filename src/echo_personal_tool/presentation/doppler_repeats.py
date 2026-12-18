@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from echo_personal_tool.application.localization import tr
+from echo_personal_tool.domain.calculations.doppler_metrics import interval_value_ms
 from echo_personal_tool.domain.doppler_catalog import (
     canonical_interval_label,
     canonical_peak_label,
@@ -223,19 +224,21 @@ class DopplerRepeatsDialog(QDialog):
                 )
             )
 
-        intervals: dict[str, list[tuple[int, DopplerIntervalMarker]]] = {}
+        intervals: dict[str, list[tuple[int, DopplerIntervalMarker, float]]] = {}
         for position, interval_marker in enumerate(self._dto.intervals):
-            intervals.setdefault(canonical_interval_label(interval_marker.label), []).append(
-                (position, interval_marker)
-            )
+            value = interval_value_ms(interval_marker)
+            if value is not None:
+                intervals.setdefault(canonical_interval_label(interval_marker.label), []).append(
+                    (position, interval_marker, value)
+                )
         for interval_label, interval_entries in intervals.items():
             groups.append(
                 (
                     _KIND_INTERVAL,
                     interval_label,
-                    tuple(interval_entries),
-                    [abs(float(marker.end_time_ms - marker.start_time_ms)) for _, marker in interval_entries],
-                    [marker.accepted for _, marker in interval_entries],
+                    tuple((index, marker) for index, marker, _ in interval_entries),
+                    [value for _, _, value in interval_entries],
+                    [marker.accepted for _, marker, _ in interval_entries],
                 )
             )
 

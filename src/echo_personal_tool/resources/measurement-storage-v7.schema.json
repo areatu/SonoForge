@@ -646,6 +646,12 @@
         "label": {
           "type": "string"
         },
+        "start_velocity_cm_s": {
+          "type": "number"
+        },
+        "end_velocity_cm_s": {
+          "type": "number"
+        },
         "start_time_ms": {
           "type": "number"
         },

@@ -32,7 +32,7 @@ from echo_personal_tool.domain.services.strain_metrics import (
 )
 from echo_personal_tool.domain.translation import tr_for_language
 
-RULESET_VERSION: Final[str] = "adult-tte-conservative-2"
+RULESET_VERSION: Final[str] = "adult-tte-conservative-3"
 
 SOURCE_CHAMBERS_2015: Final[str] = "ASE/EACVI 2015 chamber quantification"
 SOURCE_RIGHT_HEART_2025: Final[str] = "ASE 2025 right heart"
@@ -518,9 +518,9 @@ def _right_ventricle_findings(snapshot: MeasurementSnapshot) -> list[ConclusionF
 def _tapse_category(value: float) -> str:
     if value > 17.0:
         return "normal"
-    if value > 13.0:
+    if value >= 13.0:
         return "mild"
-    if value > 10.0:
+    if value >= 10.0:
         return "moderate"
     return "severe"
 
@@ -528,9 +528,9 @@ def _tapse_category(value: float) -> str:
 def _fac_category(value: float) -> str:
     if value > 35.0:
         return "normal"
-    if value > 29.0:
+    if value >= 30.0:
         return "mild"
-    if value > 22.0:
+    if value >= 23.0:
         return "moderate"
     return "severe"
 
@@ -613,7 +613,7 @@ def _with_valve_candidates(snapshot: MeasurementSnapshot, item: ConclusionFindin
     if prefix == "ms":
         values = (_output(result, "mva_pht"), _output(result, "mva_pisa"), _mean_gradient(snapshot, "MV"))
         areas = [v for v in values[:2] if v is not None]
-        if not areas or values[2] is None:
+        if not areas or any(v > 2.5 for v in areas) or values[2] is None:
             return item
         bands = {_ms_area_category(v) for v in areas} | {_ms_gradient_category(values[2])}
     else:
@@ -642,21 +642,52 @@ def _with_valve_candidates(snapshot: MeasurementSnapshot, item: ConclusionFindin
 def _as_finding(snapshot: MeasurementSnapshot) -> ConclusionFinding | None:
     result = _result(snapshot, "aortic_valve_area")
     vmax = _input(snapshot, "av_vmax")
-    gradient = _mean_gradient(snapshot, "AV")
+    gradient = _input(snapshot, "av_mean_gradient")
+    if gradient is None:
+        gradient = _mean_gradient(snapshot, "AV")
     ava_vti = _output(result, "ava_vti")
     ava_vmax = _output(result, "ava_vmax")
     ava = ava_vti if ava_vti is not None else ava_vmax
     dvi = _output(result, "dvi_vti")
     if dvi is None:
         dvi = _output(result, "dvi_vmax")
-    evidence = ("av_vmax", "av_mean_gradient", "ava", "dvi")
-    sources = (SOURCE_AS_2017,)
-    if vmax is None and gradient is None and ava is None and dvi is None:
+    avai = _output(result, "avai")
+    svi = _output(result, "as_svi")
+    evidence = ("av_vmax", "av_mean_gradient", "ava", "avai", "dvi", "svi")
+    sources = (SOURCE_AS_2017, "ASE 2018 Echocardiographic Imaging for TAVR, Table 1")
+    if vmax is None and gradient is None and ava is None and dvi is None and avai is None:
         return None
     if result is not None and result.warnings:
         return _finding("av.stenosis", "as.review", _REVIEW, evidence, sources)
     if ava_vti is not None and ava_vmax is not None and _ava_band(ava_vti) != _ava_band(ava_vmax):
         return _finding("av.stenosis", "as.review", _REVIEW, evidence, sources)
+
+    if (
+        svi is not None
+        and svi < 35.0
+        and gradient is not None
+        and gradient < 40.0
+        and (vmax is None or vmax < 4.0)
+        and ava is not None
+        and ava <= 1.0
+    ):
+        return _finding("av.stenosis", "as.low_flow_review", _REVIEW, evidence, sources)
+    # AVAi is related to AVA and must not cast a second independent vote.
+    # When indexing is useful in small adults, flag a discordant severe AVAi.
+    bsa = _input(snapshot, "bsa")
+    height, weight = snapshot.height_cm, snapshot.weight_kg
+    bmi = weight / (height / 100.0) ** 2 if height and height > 0 and weight and weight > 0 else None
+    if (
+        avai is not None
+        and avai <= 0.6
+        and ava is not None
+        and ava > 1.0
+        and bsa is not None
+        and bsa < 1.5
+        and bmi is not None
+        and bmi < 30.0
+    ):
+        return _finding("av.stenosis", "as.indexed_discordance", _REVIEW, evidence, sources)
 
     if (
         vmax is not None
@@ -682,7 +713,7 @@ def _as_finding(snapshot: MeasurementSnapshot) -> ConclusionFinding | None:
 def _ava_band(value: float) -> str:
     if value > 1.5:
         return "large"
-    if value >= 1.0:
+    if value > 1.0:
         return "moderate"
     return "small"
 
@@ -694,34 +725,34 @@ def _as_grade(vmax: float | None, gradient: float | None, ava: float | None, dvi
         (
             vmax is not None and vmax >= 4.0,
             gradient is not None and gradient >= 40.0,
-            ava is not None and ava < 1.0,
+            ava is not None and ava <= 1.0,
         )
     )
     moderate_votes = sum(
         (
             vmax is not None and 3.0 <= vmax < 4.0,
             gradient is not None and 20.0 <= gradient < 40.0,
-            ava is not None and 1.0 <= ava <= 1.5,
+            ava is not None and 1.0 < ava <= 1.5,
         )
     )
     if severe_votes >= 2:
         if (
             (vmax is not None and vmax < 4.0)
             or (gradient is not None and gradient < 40.0)
-            or (ava is not None and ava >= 1.0)
+            or (ava is not None and ava > 1.0)
         ):
             return None
-        if dvi is not None and dvi >= 0.25:
+        if dvi is not None and dvi > 0.25:
             return None
         return "severe"
     if moderate_votes >= 2:
         if (
             (vmax is not None and not 3.0 <= vmax < 4.0)
             or (gradient is not None and not 20.0 <= gradient < 40.0)
-            or (ava is not None and not 1.0 <= ava <= 1.5)
+            or (ava is not None and not 1.0 < ava <= 1.5)
         ):
             return None
-        if dvi is not None and not 0.25 <= dvi <= 0.50:
+        if dvi is not None and not 0.25 < dvi <= 0.50:
             return None
         return "moderate"
     if (
@@ -799,6 +830,8 @@ def _ms_finding(snapshot: MeasurementSnapshot) -> ConclusionFinding | None:
     areas = [value for value in (pht, pisa) if value is not None]
     if not areas or gradient is None:
         return _finding("mv.stenosis", "ms.review", _REVIEW, evidence, sources)
+    if any(value > 2.5 for value in areas):
+        return _finding("mv.stenosis", "ms.review", _REVIEW, evidence, sources)
     categories = {_ms_area_category(value) for value in areas}
     if len(categories) != 1:
         return _finding("mv.stenosis", "ms.review", _REVIEW, evidence, sources)
@@ -810,8 +843,6 @@ def _ms_finding(snapshot: MeasurementSnapshot) -> ConclusionFinding | None:
 
 
 def _ms_area_category(value: float) -> str:
-    if value > 2.5:
-        return "mild"
     if value > 1.5:
         return "moderate"
     return "severe"
