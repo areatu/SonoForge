@@ -196,6 +196,31 @@ class TestIllustration:
         assert window._source_label.text()
         assert "ASE" in window._source_label.text()
 
+    def test_clicking_the_illustration_opens_a_fullscreen_viewer(self, window, qtbot):
+        window.open_at("lvedd")
+        window.show()
+        qtbot.wait(50)
+        qtbot.mouseClick(window._image_label, Qt.MouseButton.LeftButton)
+
+        viewer = window._fullscreen_viewer
+        assert viewer is not None
+        assert viewer.isVisible()
+        assert viewer.isFullScreen()
+        viewer.accept()
+        window.hide()
+
+    def test_pathology_switch_keeps_the_pathology_tabs_visible(self, window):
+        buttons = dict(window._chip_buttons)
+        geometry = buttons["Геометрия и гипертрофия"]
+
+        geometry.click()
+
+        assert window._pathology_name == "Геометрия и гипертрофия"
+        assert not window._chips_scroll.isHidden()
+        assert window._chips_scroll.height() > 0
+        assert window._chip_buttons["Геометрия и гипертрофия"] is geometry
+        assert all(not button.isHidden() for button in window._chip_buttons.values())
+
 
 class TestTheme:
     def test_the_window_paints_itself_from_tokens(self, window, monkeypatch):

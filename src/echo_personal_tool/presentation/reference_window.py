@@ -219,6 +219,112 @@ class _ReferenceCaption(QWidget):
         )
 
 
+class _ClickableImageLabel(QLabel):
+    """Centered reference illustration which opens its full-size viewer."""
+
+    clicked = Signal()
+
+    def mousePressEvent(self, event) -> None:  # Qt
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
+class _FullscreenImageViewer(QDialog):
+    """Fullscreen, keyboard-navigable viewer for a reference illustration."""
+
+    def __init__(self, image_paths: tuple[str, ...], index: int, parent: QWidget) -> None:
+        super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self._image_paths = image_paths
+        self._index = index
+        self._original_pixmap: QPixmap | None = None
+        self.setObjectName("referenceFullscreenImage")
+        self.setModal(True)
+        tokens = get_theme_tokens()
+        self.setStyleSheet(f"QDialog#referenceFullscreenImage {{ background: {tokens['surface.0']}; }}")
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(8)
+        toolbar = QHBoxLayout()
+        self._previous = QPushButton("‹", self)
+        self._previous.setToolTip(tr("ref_window.image_previous"))
+        self._previous.clicked.connect(self.previous_image)
+        self._counter = QLabel(self)
+        self._counter.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._next = QPushButton("›", self)
+        self._next.setToolTip(tr("ref_window.image_next"))
+        self._next.clicked.connect(self.next_image)
+        close = QPushButton("×", self)
+        close.setToolTip(tr("ref_window.image_close"))
+        close.clicked.connect(self.accept)
+        toolbar.addStretch(1)
+        toolbar.addWidget(self._previous)
+        toolbar.addWidget(self._counter)
+        toolbar.addWidget(self._next)
+        toolbar.addSpacing(12)
+        toolbar.addWidget(close)
+        layout.addLayout(toolbar)
+
+        self._image = QLabel(self)
+        self._image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._image.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        layout.addWidget(self._image, stretch=1)
+        self._render_image()
+
+    def _render_image(self) -> None:
+        if not self._image_paths:
+            self._original_pixmap = None
+            self._image.clear()
+            self._counter.setText("")
+            return
+        path = _images_dir() / self._image_paths[self._index]
+        pixmap = QPixmap(str(path))
+        self._original_pixmap = None if pixmap.isNull() else pixmap
+        self._counter.setText(f"{self._index + 1} / {len(self._image_paths)}")
+        self._previous.setEnabled(len(self._image_paths) > 1)
+        self._next.setEnabled(len(self._image_paths) > 1)
+        self._rescale_image()
+
+    def _rescale_image(self) -> None:
+        if self._original_pixmap is None:
+            return
+        self._image.setPixmap(
+            self._original_pixmap.scaled(
+                max(self._image.width() - 8, 1),
+                max(self._image.height() - 8, 1),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+
+    def resizeEvent(self, event) -> None:  # Qt
+        super().resizeEvent(event)
+        self._rescale_image()
+
+    def previous_image(self) -> None:
+        if len(self._image_paths) > 1:
+            self._index = (self._index - 1) % len(self._image_paths)
+            self._render_image()
+
+    def next_image(self) -> None:
+        if len(self._image_paths) > 1:
+            self._index = (self._index + 1) % len(self._image_paths)
+            self._render_image()
+
+    def keyPressEvent(self, event) -> None:  # Qt
+        if event.key() == Qt.Key.Key_Escape:
+            self.accept()
+        elif event.key() == Qt.Key.Key_Left:
+            self.previous_image()
+        elif event.key() == Qt.Key.Key_Right:
+            self.next_image()
+        else:
+            super().keyPressEvent(event)
+
+
 class _TopicRow(QWidget):
     """One topic of the left navigation: name on the left, count on the right."""
 
@@ -272,7 +378,11 @@ class ReferenceWindow(QDialog):
         self._search_needle = ""
         self._image_paths: tuple[str, ...] = ()
         self._image_index = 0
+        self._chip_names: tuple[str, ...] = ()
+        self._chip_topic_slug = ""
+        self._chip_buttons: dict[str, QPushButton] = {}
         self._original_pixmap: QPixmap | None = None
+        self._fullscreen_viewer: _FullscreenImageViewer | None = None
         self._normal_geometry = None
         self._rescale_timer = QTimer(self)
         self._rescale_timer.setSingleShot(True)
@@ -441,9 +551,12 @@ class ReferenceWindow(QDialog):
         header.addWidget(self._btn_next)
         layout.addLayout(header)
 
-        self._image_label = QLabel(panel)
+        self._image_label = _ClickableImageLabel(panel)
         self._image_label.setObjectName("referenceImage")
         self._image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._image_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._image_label.setToolTip(tr("ref_window.image_open_fullscreen"))
+        self._image_label.clicked.connect(self._open_fullscreen_image)
         self._image_label.setMinimumHeight(220)
         self._image_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._image_label.installEventFilter(self)
@@ -750,20 +863,37 @@ class ReferenceWindow(QDialog):
                 self._refresh()
 
     def _rebuild_chips(self, names: tuple[str, ...]) -> None:
-        for button in self._chip_group.buttons():
-            self._chip_group.removeButton(button)
-            button.setParent(None)
-            button.deleteLater()
+        # Selecting a pathology calls _refresh(), but the tab labels do not
+        # change. Keep the existing widgets in that common path: deleting the
+        # clicked button during its own signal delivery made the chip row
+        # intermittently collapse in Qt layouts.
         topic_name = self._store.get_topic(self._topic_slug)
+        if names == self._chip_names and self._topic_slug == self._chip_topic_slug:
+            for name, button in self._chip_buttons.items():
+                button.setChecked(name == self._pathology_name)
+            return
+
+        while self._chips_layout.count():
+            item = self._chips_layout.takeAt(0)
+            button = item.widget()
+            if button is not None:
+                self._chip_group.removeButton(button)
+                button.deleteLater()
+        self._chip_buttons.clear()
+        self._chip_names = names
+        self._chip_topic_slug = self._topic_slug
+
         for name in names:
-            button = QPushButton(chip_label(name, topic_name.name if topic_name else ""), self)
+            button = QPushButton(chip_label(name, topic_name.name if topic_name else ""), self._chips_host)
             button.setToolTip(name)
             button.setCheckable(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setChecked(name == self._pathology_name)
             button.clicked.connect(lambda _checked, value=name: self.set_pathology(value))
             self._chip_group.addButton(button)
-            self._chips_layout.insertWidget(self._chips_layout.count() - 1, button)
+            self._chip_buttons[name] = button
+            self._chips_layout.addWidget(button)
+        self._chips_layout.addStretch(1)
         self._chips_host.adjustSize()
         # Leave room for the horizontal scrollbar when the window is narrow.
         height = self._chips_host.sizeHint().height()
@@ -992,6 +1122,19 @@ class ReferenceWindow(QDialog):
         self._original_pixmap = None if pixmap.isNull() else pixmap
         self._rescale_image()
         self._rescale_timer.start()
+
+    def _open_fullscreen_image(self) -> None:
+        if not self._image_paths or self._original_pixmap is None:
+            return
+        if self._fullscreen_viewer is None:
+            self._fullscreen_viewer = _FullscreenImageViewer(self._image_paths, self._image_index, self)
+        else:
+            self._fullscreen_viewer._image_paths = self._image_paths
+            self._fullscreen_viewer._index = self._image_index
+            self._fullscreen_viewer._render_image()
+        self._fullscreen_viewer.showFullScreen()
+        self._fullscreen_viewer.raise_()
+        self._fullscreen_viewer.activateWindow()
 
     def _rescale_image(self) -> None:
         if self._original_pixmap is None:
