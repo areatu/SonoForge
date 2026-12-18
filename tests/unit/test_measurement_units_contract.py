@@ -162,4 +162,7 @@ def test_confirmed_true_biplane_gets_a_biplane_status_line() -> None:
     lines = chamber_volume_status_lines(snapshot, chamber="LA", view="A4C")
     assert "LAV 4C: 50 mL" in lines
     assert "LAV Bi: 54 mL" in lines
+    # On the A2C frame the active contour is A2C, but the paired biplane
+    # result is still emitted into the overlay once both views are available.
+    assert chamber_volume_status_lines(snapshot, chamber="LA", view="A2C") == ("LAV Bi: 54 mL",)
     assert "ОЛП Биплан: 54 mL" in format_results_overlay(snapshot)
