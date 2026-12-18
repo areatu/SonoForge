@@ -30,9 +30,15 @@ def test_from_measurements_computes_lav_from_contour_and_caliper() -> None:
         phase="ES",
         view="A4C",
         chamber="LA",
+        sop_instance_uid="1.2.3",
+        frame_index=0,
         points=[(0.0, 0.0), (100.0, 0.0), (100.0, 50.0), (0.0, 50.0)],
     )
-    measurements = (LinearMeasurement(label="LAL", pixel_length=50.0, millimeter_length=50.0),)
+    measurements = (
+        LinearMeasurement(
+            label="LAL", pixel_length=50.0, millimeter_length=50.0, sop_instance_uid="1.2.3", frame_index=0
+        ),
+    )
     result = from_measurements((la_contour,), measurements, (1.0, 1.0))
     assert result is not None
     assert result.area_cm2 == pytest.approx(50.0)
@@ -58,6 +64,8 @@ def test_pending_la_contour_does_not_contribute_area_or_volume() -> None:
         phase="ES",
         view="A4C",
         chamber="LA",
+        sop_instance_uid="1.2.3",
+        frame_index=0,
         points=[(0.0, 0.0), (200.0, 0.0), (200.0, 200.0), (0.0, 200.0)],
         review_pending=True,
     )
@@ -65,9 +73,15 @@ def test_pending_la_contour_does_not_contribute_area_or_volume() -> None:
         phase="ES",
         view="A4C",
         chamber="LA",
+        sop_instance_uid="1.2.3",
+        frame_index=0,
         points=[(0.0, 0.0), (100.0, 0.0), (100.0, 50.0), (0.0, 50.0)],
     )
-    measurements = (LinearMeasurement(label="LAL", pixel_length=50.0, millimeter_length=50.0),)
+    measurements = (
+        LinearMeasurement(
+            label="LAL", pixel_length=50.0, millimeter_length=50.0, sop_instance_uid="1.2.3", frame_index=0
+        ),
+    )
 
     assert from_measurements((pending,), measurements, (1.0, 1.0)) == from_measurements((), measurements, (1.0, 1.0))
     assert from_measurements((pending, accepted), measurements, (1.0, 1.0)) == from_measurements(
@@ -83,3 +97,19 @@ def test_from_measurements_ignores_lv_contours() -> None:
     )
     result = from_measurements((lv_contour,), (), (1.0, 1.0))
     assert result is None
+
+
+@pytest.mark.parametrize("uid, frame, phase", [("1.2.4", 2, "ES"), ("1.2.3", 3, "ES"), ("1.2.3", 2, "ED")])
+def test_la_area_length_does_not_join_unrelated_inputs(uid, frame, phase):
+    contour = Contour(
+        phase=phase,
+        chamber="LA",
+        sop_instance_uid=uid,
+        frame_index=frame,
+        points=[(0.0, 0.0), (100.0, 0.0), (0.0, 100.0)],
+    )
+    length = LinearMeasurement(
+        label="LAL", pixel_length=50, millimeter_length=50, sop_instance_uid="1.2.3", frame_index=2
+    )
+    result = from_measurements((contour,), (length,), (1.0, 1.0))
+    assert result is not None and result.volume_ml is None

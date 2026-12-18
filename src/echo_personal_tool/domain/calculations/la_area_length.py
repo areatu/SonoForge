@@ -1,4 +1,4 @@
-"""Left atrial volume by ASE area-length method."""
+"""Single-plane left atrial area-length estimate (not biplane LAV)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from echo_personal_tool.domain.models import Contour, LinearMeasurement
 from echo_personal_tool.domain.models.measurements import LaVolumeResult
 from echo_personal_tool.domain.services.contour_geometry import polygon_area_mm2
 
-# ASE/EACVI: V (mL) = (8 × A²) / (3π × L), A in cm², L in cm
+# Single-plane geometric estimate: V (mL) = 8 A² / (3π L).
 _AREA_LENGTH_FACTOR = 8.0 / (3.0 * math.pi)
 
 
@@ -33,7 +33,11 @@ def from_measurements(
         return None
 
     la_contour = next(
-        (contour for contour in contours if contour.chamber.upper() == "LA" and not contour.review_pending),
+        (
+            contour
+            for contour in contours
+            if contour.chamber.upper() == "LA" and contour.phase.upper() == "ES" and not contour.review_pending
+        ),
         None,
     )
     area_cm2: float | None = None
@@ -48,6 +52,13 @@ def from_measurements(
             continue
         if measurement.millimeter_length is None or measurement.millimeter_length <= 0.0:
             continue
+        if la_contour is not None and (
+            not la_contour.sop_instance_uid
+            or la_contour.frame_index is None
+            or la_contour.sop_instance_uid != measurement.sop_instance_uid
+            or la_contour.frame_index != measurement.frame_index
+        ):
+            continue
         length_cm = measurement.millimeter_length / 10.0
         break
 
@@ -55,7 +66,7 @@ def from_measurements(
         return None
 
     volume: float | None = None
-    if area_cm2 is not None and length_cm is not None:
+    if area_cm2 is not None and length_cm is not None and la_contour is not None:
         volume = volume_ml(area_cm2, length_cm)
         if volume <= 0.0:
             volume = None
