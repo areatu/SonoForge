@@ -215,11 +215,7 @@ class TestIllustration:
     def test_pathology_switch_keeps_the_pathology_tabs_visible(self, window):
         pathology = "Геометрия и гипертрофия левого желудочка"
         tabs = window.findChild(QScrollArea, "referencePathologyTabs")
-        geometry = next(
-            button
-            for button in window.findChildren(QPushButton)
-            if button.toolTip() == pathology
-        )
+        geometry = next(button for button in window.findChildren(QPushButton) if button.toolTip() == pathology)
 
         geometry.click()
 
@@ -227,15 +223,8 @@ class TestIllustration:
         assert all(row.pathology_name == pathology for row in window.rows_on_screen())
         assert not tabs.isHidden()
         assert tabs.height() > 0
-        assert next(
-            button
-            for button in window.findChildren(QPushButton)
-            if button.toolTip() == pathology
-        ) is geometry
-        assert all(
-            not button.isHidden()
-            for button in tabs.findChildren(QPushButton)
-        )
+        assert next(button for button in window.findChildren(QPushButton) if button.toolTip() == pathology) is geometry
+        assert all(not button.isHidden() for button in tabs.findChildren(QPushButton))
 
 
 class TestTheme:
