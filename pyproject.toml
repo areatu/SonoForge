@@ -195,6 +195,7 @@ ignore = ["E402", "E501", "UP042", "E741"]
 python_version = "3.11"
 mypy_path = ["src"]
 files = [
+    "src/echo_personal_tool/launch.py",
     "src/echo_personal_tool/domain",
     "src/echo_personal_tool/imaging",
     "src/echo_personal_tool/application",
@@ -291,6 +292,7 @@ files = [
     "src/echo_personal_tool/presentation/speckle_overlay.py",
     "src/echo_personal_tool/presentation/speckle_settings_dialog.py",
     "src/echo_personal_tool/presentation/start_page_compact.py",
+    "src/echo_personal_tool/presentation/startup_splash.py",
     "src/echo_personal_tool/presentation/ste/__init__.py",
     "src/echo_personal_tool/presentation/ste/gold_contour.py",
     "src/echo_personal_tool/presentation/ste/overview_screen.py",

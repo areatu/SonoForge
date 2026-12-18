@@ -6,6 +6,11 @@ import logging
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from echo_personal_tool.infrastructure.user_preferences import UserPreferences
+    from echo_personal_tool.presentation.startup_splash import StartupSplash
 
 _LOG = logging.getLogger(__name__)
 
@@ -304,7 +309,14 @@ def _maybe_show_ui_scale_hint(window: MainWindow) -> None:
         log_boundary_failure(_LOG, "runtime.startup", exc, code="unexpected", level=logging.DEBUG)
 
 
-def main(*, profile: ProfileName | None = None, services: AppServices | None = None) -> int:
+def main(
+    *,
+    profile: ProfileName | None = None,
+    services: AppServices | None = None,
+    app: QApplication | None = None,
+    preferences: UserPreferences | None = None,
+    splash: StartupSplash | None = None,
+) -> int:
     resolved_profile: ProfileName = (
         services.profile if services is not None else (profile if profile is not None else get_profile())
     )
@@ -319,14 +331,14 @@ def main(*, profile: ProfileName | None = None, services: AppServices | None = N
     # Read preferences before QApplication: the UI scale multiplier is an
     # environment variable that only has an effect before the first window
     # system call, and the DPI rounding policy is a static property.
-    preferences = services.preferences if services is not None else load_user_preferences()
-    apply_ui_scale_environment(getattr(preferences, "ui_scale_percent", UI_SCALE_AUTO))
-    configure_high_dpi_rounding()
-
-    # QtWebEngine (web reference viewer) and the pyqtgraph QOpenGLWidget must
-    # share OpenGL contexts. This attribute has to be set before QApplication.
-    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
-    app = QApplication(sys.argv)
+    preferences = services.preferences if services is not None else (preferences or load_user_preferences())
+    if app is None:
+        apply_ui_scale_environment(getattr(preferences, "ui_scale_percent", UI_SCALE_AUTO))
+        configure_high_dpi_rounding()
+        QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+        app = QApplication(sys.argv)
+    if splash is not None:
+        splash.stage("services")
     resolved_services = (
         services if services is not None else build_app_services(resolved_profile, preferences=preferences)
     )
@@ -346,7 +358,7 @@ def main(*, profile: ProfileName | None = None, services: AppServices | None = N
     configure_logging(app)
     _begin_winmm()
     try:
-        return _run_application(app, resolved_services)
+        return _run_application(app, resolved_services, splash=splash)
     finally:
         resolved_services.persistence.close()
         _cleanup_winmm()
@@ -357,10 +369,19 @@ def main(*, profile: ProfileName | None = None, services: AppServices | None = N
         shutdown_logging()
 
 
-def _run_application(app: QApplication, services: AppServices) -> int:
+def _run_application(app: QApplication, services: AppServices, *, splash: StartupSplash | None = None) -> int:
     """Configure optional features and enter Qt's event loop."""
     capabilities = services.capabilities
     preferences = services.preferences
+    if splash is not None:
+        splash.stage("appearance")
+    ensure_bundled_fonts_loaded()
+    from echo_personal_tool.infrastructure.i18n import set_language
+
+    set_language(preferences.language)
+    app.setFont(ui_font(pixel_size=preferences.ui_font_size))
+    if splash is not None:
+        splash.stage("graphics")
     patch_pyqtgraph_export_dialog()
 
     # OpenGL for the pyqtgraph viewport - only when a real GPU backs it. On software GL
@@ -405,14 +426,13 @@ def _run_application(app: QApplication, services: AppServices) -> int:
             )
 
             if not check_models():
+                if splash is not None:
+                    splash.hide()
                 show_setup_dialog()
+                if splash is not None:
+                    splash.present()
         except Exception as exc:  # noqa: BLE001
             log_boundary_failure(_LOG, "runtime.setup", exc, code="unexpected", level=logging.WARNING)
-    ensure_bundled_fonts_loaded()
-    from echo_personal_tool.infrastructure.i18n import set_language
-
-    set_language(preferences.language)
-    app.setFont(ui_font(pixel_size=preferences.ui_font_size))
     user_session = services.user_session
     if user_session is not None and user_session.is_multi_user_enabled() and user_session.current_user is None:
         from dataclasses import replace
@@ -422,6 +442,8 @@ def _run_application(app: QApplication, services: AppServices) -> int:
         from echo_personal_tool.application.composition import clamp_preferences_for_capabilities
         from echo_personal_tool.presentation.user_login_dialog import UserLoginDialog
 
+        if splash is not None:
+            splash.hide()
         login_dialog = UserLoginDialog(user_session, base_preferences=preferences)
         if login_dialog.exec() != QDialog.DialogCode.Accepted:
             return 0
@@ -432,6 +454,10 @@ def _run_application(app: QApplication, services: AppServices) -> int:
         services.persistence.enabled = bool(
             getattr(preferences, "measurement_persistence_enabled", capabilities.measurement_storage_default)
         )
+    if splash is not None:
+        splash.configure(preferences)
+        splash.stage("workspace")
+        splash.present()
     controller = AppController(services)
     view_coordinator = ViewRecognitionCoordinator(
         services.view_workflow,
@@ -451,8 +477,13 @@ def _run_application(app: QApplication, services: AppServices) -> int:
         services=services,
         view_coordinator=view_coordinator,
     )
-    scheduled = _schedule_last_session(window, preferences)
-    if scheduled != "none":
+    if splash is not None:
+        splash.stage("window")
+        splash.finish_after_paint(window)
+    scheduled = "deferred" if splash is not None else _schedule_last_session(window, preferences)
+    if splash is not None:
+        splash.ready.connect(lambda: _schedule_last_session(window, preferences))
+    if scheduled not in ("none", "deferred"):
         _LOG.info("Startup: last session restored (%s)", scheduled)
     # Deferred maximize: reliable on Windows (showMaximized in __init__ often leaves a small window).
     QTimer.singleShot(0, lambda: apply_maximized_to_work_area(window))

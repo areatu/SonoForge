@@ -70,8 +70,9 @@ QT_QPA_PLATFORM=offscreen python lay_run.py lay_final     # только рау�
   не обрезает текст — это то же правило, что теперь действует в самом ряду
   (`presentation/tool_buttons/row.py`).
 
-## Компактный splash (предложение)
+## Компактный splash — реальный виджет
 
-- `splash_proposal.py` — карточка 480 × 280 DIP, результат
-  `docs/images/splash-proposal.png`. Это макет для согласования, не код запуска.
-- Спецификация: [ожидание и запуск](../../docs/startup-and-waiting-feedback-ru.md).
+- `splash_proposal.py` снимает действующий `StartupSplash` 420 × 260 логических
+  пикселей; результат при 100% — `docs/images/splash-runtime-420x260.png`.
+- Приложение и Presenter показывают этот же виджет до загрузки основного интерфейса.
+- Поведение и ограничения: [ожидание и запуск](../../docs/startup-and-waiting-feedback-ru.md).
