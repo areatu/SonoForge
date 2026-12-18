@@ -132,7 +132,7 @@ def test_two_d_context_has_quick_tiles_and_favourites() -> None:
     # 71 + the two M-mode IVC tools: the IVC diameters are not 2D-context tools.
     # The release-hidden research tools are excluded from total_count instead of
     # being counted here.
-    assert view.hidden_count == 73
+    assert view.hidden_count == 77
 
 
 def test_doppler_context_offers_only_doppler_tools() -> None:

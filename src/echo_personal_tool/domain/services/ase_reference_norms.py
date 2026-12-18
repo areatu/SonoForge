@@ -44,9 +44,11 @@ AO_PROX_INDEX_MM_M2 = NormRange(None, 17.0)
 
 
 def is_outside_norm(value: float, norm: NormRange) -> bool:
-    if norm.low is not None and (value < norm.low or (norm.low_exclusive and value == norm.low)):
+    if norm.low is not None and (value < norm.low or (getattr(norm, "low_exclusive", False) and value == norm.low)):
         return True
-    return norm.high is not None and (value > norm.high or (norm.high_exclusive and value == norm.high))
+    return norm.high is not None and (
+        value > norm.high or (getattr(norm, "high_exclusive", False) and value == norm.high)
+    )
 
 
 def linear_norm_for_label(label: str) -> NormRange | None:

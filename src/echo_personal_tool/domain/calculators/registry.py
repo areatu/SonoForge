@@ -494,7 +494,10 @@ AORTIC_VALVE_AREA = CalculatorSpec(
         ),
     ),
     assumptions_key="calc.assumptions.aortic_valve_area",
-    references=(_REF_BAUMGARTNER_2017, "ASE 2018 Echocardiographic Imaging for Transcatheter Aortic Valve Replacement"),
+    references=(
+        _REF_BAUMGARTNER_2017,
+        "Zoghbi et al. Echocardiographic Imaging for Transcatheter Aortic Valve Replacement. J Am Soc Echocardiogr 2018;31:183–219.",
+    ),
 )
 
 

@@ -1426,7 +1426,7 @@ def tools_in_section(section_id: str) -> tuple[ToolSpec, ...]:
                 group = 0
             elif ".vti.auto" in tool_id:
                 group = 1
-            elif tool_id.endswith(".vmax"):
+            elif tool.payload.doppler_peak:
                 group = 2
             else:
                 group = 3

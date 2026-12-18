@@ -114,6 +114,7 @@ _LABEL_I18N_KEY: dict[str, str] = {
     "PISA MS": "caliper.pisa_ms",
     "PISA MR": "caliper.pisa_mr",
     "PISA AR": "caliper.pisa_ar",
+    "PISA TR": "menu.pisa_tr",
 }
 
 #: Labels whose ``millimeter_length`` holds a percentage, not a length.
@@ -150,6 +151,7 @@ ANATOMICAL_CALIPER_LABELS = frozenset(
         "M-mode",
         "MVd",
         "PISA AR",
+        "PISA TR",
         "PISA MR",
         "PISA MS",
         "Prox Ao",

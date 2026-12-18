@@ -97,7 +97,7 @@ def test_every_menu_button_has_a_catalog_alias() -> None:
     buttons = [(group, button) for group, btns in tool_menu_catalog() for button in btns]
     from echo_personal_tool.domain.release_visibility import HIDDEN_TOOL_IDS
 
-    assert len(CATALOG) == 174  # 169 + Auto-EF biplane + A2C ED/ES auto (#640) + spleen length/width
+    assert len(CATALOG) == 181  # includes seven regurgitation tools
     assert len(buttons) == len(CATALOG) - len(HIDDEN_TOOL_IDS)
     missing = [button.tool_id for _, button in buttons if button.tool_id not in LEGACY_ALIASES]
     assert missing == []
