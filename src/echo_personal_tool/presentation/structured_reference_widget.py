@@ -116,22 +116,35 @@ def _parse_norm_range_str(text: str) -> dict | None:
     if not text or text == "\u2014":
         return None
     text = text.replace(",", ".")
-    if text.startswith("\u2265") or text.startswith(">="):
+    if not _DASH_RE.search(text) and (text.startswith("\u2265") or text.startswith(">=")):
         try:
             return {"low": float(text.lstrip("\u2265>="))}
         except ValueError:
             return None
-    if text.startswith("\u2264") or text.startswith("<="):
+    if not _DASH_RE.search(text) and (text.startswith("\u2264") or text.startswith("<=")):
         try:
             return {"high": float(text.lstrip("\u2264<="))}
         except ValueError:
             return None
     parts = _DASH_RE.split(text, maxsplit=1)
     if len(parts) == 2:
+        low, high = (part.strip() for part in parts)
         try:
-            lo = float(parts[0].strip()) if parts[0].strip() else None
-            hi = float(parts[1].strip()) if parts[1].strip() else None
-            return {"low": lo, "high": hi}
+            result = {
+                "low": float(low.lstrip("≥>")) if low else None,
+                "high": float(high.lstrip("≤<")) if high else None,
+            }
+            if low.startswith(">"):
+                result["low_exclusive"] = True
+            if high.startswith("<"):
+                result["high_exclusive"] = True
+            return result
+        except ValueError:
+            return None
+    if text.startswith((">", "<")):
+        side = "low" if text.startswith(">") else "high"
+        try:
+            return {side: float(text[1:]), f"{side}_exclusive": True}
         except ValueError:
             return None
     try:
@@ -1262,12 +1275,16 @@ class StructuredReferenceWidget(QWidget):
         """Format a NormRange directly (for table view)."""
         if norm is None:
             return ""
+        low_symbol = ">" if getattr(norm, "low_exclusive", False) else "≥"
+        high_symbol = "<" if getattr(norm, "high_exclusive", False) else "≤"
         if norm.low is not None and norm.high is not None:
-            return f"{norm.low}\u2013{norm.high}"
+            if low_symbol == ">" or high_symbol == "<":
+                return f"{low_symbol}{norm.low}–{high_symbol}{norm.high}"
+            return f"{norm.low}–{norm.high}"
         if norm.low is not None:
-            return f"\u2265{norm.low}"
+            return f"{low_symbol}{norm.low}"
         if norm.high is not None:
-            return f"\u2264{norm.high}"
+            return f"{high_symbol}{norm.high}"
         return ""
 
     def _load_image(self) -> None:

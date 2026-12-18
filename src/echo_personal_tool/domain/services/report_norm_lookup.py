@@ -14,10 +14,9 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from functools import lru_cache
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from echo_personal_tool.domain.services.reference_data_store import ReferenceDataStore
+from echo_personal_tool.domain.services.ase_reference_norms import is_outside_norm
+from echo_personal_tool.domain.services.reference_data_store import ReferenceDataStore
 
 logger = logging.getLogger(__name__)
 
@@ -253,9 +252,7 @@ def norm_grade_for(
             rng = (gradation.range_female if female else gradation.range_male) or gradation.range_male
             if rng is None:
                 continue
-            low_ok = rng.low is None or ref_value >= rng.low
-            high_ok = rng.high is None or ref_value <= rng.high
-            if low_ok and high_ok:
+            if not is_outside_norm(ref_value, rng):
                 return str(gradation.name)
         return ""
     return ""

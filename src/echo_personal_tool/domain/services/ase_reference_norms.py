@@ -9,6 +9,8 @@ from dataclasses import dataclass
 class NormRange:
     low: float | None = None
     high: float | None = None
+    low_exclusive: bool = False
+    high_exclusive: bool = False
 
 
 # Section 1 — LV (References ASE+.md)
@@ -42,9 +44,9 @@ AO_PROX_INDEX_MM_M2 = NormRange(None, 17.0)
 
 
 def is_outside_norm(value: float, norm: NormRange) -> bool:
-    if norm.low is not None and value < norm.low:
+    if norm.low is not None and (value < norm.low or (norm.low_exclusive and value == norm.low)):
         return True
-    return norm.high is not None and value > norm.high
+    return norm.high is not None and (value > norm.high or (norm.high_exclusive and value == norm.high))
 
 
 def linear_norm_for_label(label: str) -> NormRange | None:

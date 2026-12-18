@@ -53,13 +53,17 @@ def _number(value: float) -> str:
     return text if "." in text else f"{value:.1f}"
 
 
-def format_range(low: float | None, high: float | None) -> str:
+def format_range(
+    low: float | None, high: float | None, *, low_exclusive: bool = False, high_exclusive: bool = False
+) -> str:
     if low is not None and high is not None:
+        if low_exclusive or high_exclusive:
+            return f"{'>' if low_exclusive else '≥'}{_number(low)}–{'<' if high_exclusive else '≤'}{_number(high)}"
         return f"{_number(low)}–{_number(high)}"
     if high is not None:
-        return f"≤{_number(high)}"
+        return f"{'<' if high_exclusive else '≤'}{_number(high)}"
     if low is not None:
-        return f"≥{_number(low)}"
+        return f"{'>' if low_exclusive else '≥'}{_number(low)}"
     return ""
 
 
@@ -89,7 +93,9 @@ def reference_hint(reference_id: str | None, language: str = "en") -> ReferenceH
             norm = gradation.range_male or gradation.range_female
             if norm is None:
                 continue
-            text = format_range(norm.low, norm.high)
+            text = format_range(
+                norm.low, norm.high, low_exclusive=norm.low_exclusive, high_exclusive=norm.high_exclusive
+            )
             if text:
                 gradations.append(GradationHint(gradation.name, text))
         if not gradations:

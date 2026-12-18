@@ -326,7 +326,7 @@ def test_echo_handbook_parameters_carry_bilingual_how_to_and_pass_schema(languag
                 assert param.get("source"), param["id"]
                 seen_ids.add(param["id"])
 
-    assert len(seen_ids) == 124
+    assert len(seen_ids) == 126
     assert {"lvedd", "fac", "fac_rv", "asc_aorta", "heart_rate"} <= seen_ids
 
     lvedd = build_reference_card("lvedd", value=48.0, unit="мм", sex="F", language=language)
@@ -423,3 +423,19 @@ def test_grade_cut_range_text(low, high, text) -> None:
 )
 def test_grade_cut_bounds_are_closed(low, high, value, inside) -> None:
     assert GradeCut(name="g", low=low, high=high).contains(value) is inside
+
+
+def test_as_reference_boundaries_and_rv_normal_limits_use_the_correct_inequality():
+    from echo_personal_tool.domain.calculators.reference_hints import reference_hint
+    from echo_personal_tool.domain.services.ase_reference_norms import is_outside_norm
+    from echo_personal_tool.domain.services.reference_card import find_parameter
+
+    for label, bound in (("tapss", 17), ("fac_rv", 35)):
+        param = find_parameter(label, "en")
+        assert is_outside_norm(bound, param.norm_male)
+        assert not is_outside_norm(bound + 0.01, param.norm_male)
+    hint = reference_hint("as_ava_indexed", "en")
+    mild, moderate, severe = (g.range_text for g in hint.gradations)
+    assert mild == ">0.85"
+    assert moderate.startswith(">0.6") and moderate.endswith("≤0.85")
+    assert severe.startswith("≤") and float(severe[1:]) == 0.6
