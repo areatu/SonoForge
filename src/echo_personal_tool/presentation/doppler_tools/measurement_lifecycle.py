@@ -33,7 +33,7 @@ def load_measurement_dto(t: Any, dto: DopplerMeasurementDTO) -> None:
     t._peak_markers = list(keep_newest_per_label(dto.peaks, label_of=lambda marker: canonical_peak_label(marker.label)))
     t._interval_markers = list(
         keep_newest_per_label(
-            (marker for marker in dto.intervals if interval_value_ms(marker) is not None),
+            tuple(marker for marker in dto.intervals if interval_value_ms(marker) is not None),
             label_of=lambda marker: canonical_interval_label(marker.label),
         )
     )
