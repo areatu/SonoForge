@@ -1,0 +1,1 @@
+- `docs(readme)`: ссылка на обезличенные файлы-примеры `sample-data-v1` в «Быстром старте» README и README_RU: пять DICOM (Samsung RS85, Philips EPIQ CVx/Elite, GE Vivid E95; апикальные 4-камерные клипы и допплер), экспорт профилем PS3.15, лицензия CC BY 4.0, SHA-256 в описании релиза. Кода не меняет.
