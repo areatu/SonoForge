@@ -358,6 +358,7 @@ Full-profile models, DICOM cache, fonts, and logs use the OS data directory by d
 
 - **Local Folder:** File -> Open Folder -> Select directory with DICOM/MP4/JPEG files
 - **PACS Server:** File -> Load from Server -> Select Orthanc/DICOMweb server
+- **No DICOM at hand?** Download the de-identified [sample files](https://github.com/areatu/SonoForge/releases/tag/sample-data-v1) (Samsung, Philips, GE: apical 4-chamber cines and Doppler; CC BY 4.0) into one folder and open it.
 
 ### 2. Navigate Studies
 
