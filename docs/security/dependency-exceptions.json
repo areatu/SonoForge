@@ -1,8 +1,18 @@
 {
   "schema": "sonoforge.dependency-exceptions/1",
-  "reviewed_on": "2026-11-12",
+  "reviewed_on": "2026-12-23",
   "next_review_on": "2027-02-12",
-  "vulnerabilities": [],
+  "vulnerabilities": [
+    {
+      "id": "CVE-2026-137940",
+      "packages": [
+        "pillow"
+      ],
+      "scope": "pip-audit runtime contour (blocking)",
+      "reason": "Pillow 13.0.0 is the latest release at review time and pip-audit lists no fix version for CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): PIL.ImageMath integer divide/modulo traps (SIGFPE) on INT32_MIN / -1 from a crafted mode-I TIFF. SonoForge never uses PIL.ImageMath (no reference in src/, tests/, tools/ or scripts/, and none in reportlab, the package that pulls Pillow into the runtime contour); Pillow is used only through PIL.Image/ImageDraw/ImageFont for burn-in and DICOM export, so the vulnerable code path is unreachable in the shipped runtime. No upstream fix exists yet, so the blocking pip-audit contour passes this one id via --ignore-vuln derived from this register. Re-review on the first Pillow release fixing the advisory or by review_by, whichever is earlier, and drop the entry (and the derived ignore) once the lock moves to a fixed Pillow.",
+      "review_by": "2027-02-12"
+    }
+  ],
   "licenses": [
     {
       "id": "pyside6-lgpl-branch",

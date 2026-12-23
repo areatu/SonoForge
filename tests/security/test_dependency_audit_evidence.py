@@ -238,3 +238,54 @@ def test_ci_leaves_the_dated_evidence_artifact_and_requires_its_test() -> None:
         assert "/tmp/pip-audit-runtime.json" in workflow
         assert "dependency-audit-evidence.json" in workflow
     assert "tests/security/test_dependency_audit_evidence.py" in required
+
+
+def test_evidence_runtime_command_carries_reviewed_vulnerability_exceptions(tmp_path: Path) -> None:
+    exceptions_path = tmp_path / "exceptions.json"
+    exceptions_path.write_text(
+        json.dumps(
+            {
+                "schema": evidence.EXCEPTIONS_SCHEMA,
+                "reviewed_on": _TODAY,
+                "next_review_on": "2027-02-12",
+                "vulnerabilities": [
+                    {
+                        "id": "CVE-2026-137940",
+                        "packages": ["pillow"],
+                        "scope": "pip-audit runtime contour (blocking)",
+                        "reason": "reviewed: vulnerable path unreachable, no fix released yet",
+                        "review_by": "2027-02-12",
+                    }
+                ],
+                "licenses": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    document = evidence.build_evidence(
+        lock_path=_lock(tmp_path / "uv.lock"),
+        runtime_report=_report(tmp_path / "runtime.json", vulnerable=False),
+        dev_report=_report(tmp_path / "dev.json", vulnerable=False),
+        runtime_requirements=_requirements(tmp_path / "runtime.txt"),
+        dev_requirements=_requirements(tmp_path / "dev.txt"),
+        exceptions_path=exceptions_path,
+        generated_at=_GENERATED_AT,
+        pip_audit_version="2.10.1",
+    )
+
+    assert "--ignore-vuln CVE-2026-137940" in document["commands"]["runtime"]
+    assert document["exceptions"]["vulnerabilities"][0]["id"] == "CVE-2026-137940"
+    assert document["exceptions"]["vulnerabilities"][0]["packages"] == ["pillow"]
+
+
+def test_workflows_derive_pip_audit_ignores_from_the_exception_register() -> None:
+    shipped = json.loads((ROOT / "docs" / "security" / "dependency-exceptions.json").read_text(encoding="utf-8"))
+
+    assert shipped["vulnerabilities"]
+    assert all(entry["id"] and entry["packages"] for entry in shipped["vulnerabilities"])
+    for workflow_name in ("ci.yml", "security-audit.yml"):
+        workflow = (ROOT / ".github" / "workflows" / workflow_name).read_text(encoding="utf-8")
+        assert "docs/security/dependency-exceptions.json" in workflow
+        assert "--ignore-vuln" in workflow
+        assert "ignore_vulns" in workflow

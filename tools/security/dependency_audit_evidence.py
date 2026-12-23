@@ -46,9 +46,13 @@ SCHEMA = "sonoforge.dependency-audit/1"
 EXCEPTIONS_SCHEMA = "sonoforge.dependency-exceptions/1"
 DEFAULT_EXCEPTIONS = Path("docs/security/dependency-exceptions.json")
 
-RUNTIME_COMMAND = (
-    "pip-audit -r <runtime-requirements> --no-deps --progress-spinner off --format json --output <runtime-report>"
-)
+# Base runtime command; build_evidence inserts one `--ignore-vuln <id>` per
+# reviewed vulnerability exception in the register (before --format, matching
+# the workflows, which derive the same flags from
+# docs/security/dependency-exceptions.json).
+RUNTIME_COMMAND_PREFIX = "pip-audit -r <runtime-requirements> --no-deps --progress-spinner off"
+RUNTIME_COMMAND_SUFFIX = "--format json --output <runtime-report>"
+RUNTIME_COMMAND = f"{RUNTIME_COMMAND_PREFIX} {RUNTIME_COMMAND_SUFFIX}"
 DEV_COMMAND = "pip-audit -r <dev-requirements> --no-deps --progress-spinner off --format json --output <dev-report>"
 
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -214,12 +218,20 @@ def build_evidence(
             raise EvidenceError("pip-audit is not installed") from exc
     runtime = summarise_report(_read_json(runtime_report, "runtime audit report"))
     dev = summarise_report(_read_json(dev_report, "dev audit report"))
+    exceptions = load_exceptions(exceptions_path, today=today)
+    ignored_vulns = "".join(
+        f" --ignore-vuln {entry['id']}"
+        for entry in sorted(exceptions["vulnerabilities"], key=lambda entry: entry["id"])
+    )
     return {
         "schema": SCHEMA,
         "generated_at": timestamp,
         "python": platform.python_version(),
         "pip_audit": pip_audit_version,
-        "commands": {"runtime": RUNTIME_COMMAND, "dev": DEV_COMMAND},
+        "commands": {
+            "runtime": f"{RUNTIME_COMMAND_PREFIX}{ignored_vulns} {RUNTIME_COMMAND_SUFFIX}",
+            "dev": DEV_COMMAND,
+        },
         "lock": _lock_facts(lock_path),
         "contours": {
             "runtime": {
@@ -233,7 +245,7 @@ def build_evidence(
                 **dev,
             },
         },
-        "exceptions": load_exceptions(exceptions_path, today=today),
+        "exceptions": exceptions,
     }
 
 
