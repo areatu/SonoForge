@@ -268,7 +268,7 @@ def reference_wl_display_uint8(
         level_offset=level_offset,
     )
     span = max(high - low, 1.0)
-    out = np.clip((gray_f - low) / span * 255.0, 0.0, 255.0)
+    out = np.asarray(np.clip((gray_f - low) / span * 255.0, 0.0, 255.0))
     return out.astype(np.uint8)
 
 

@@ -740,8 +740,8 @@ def _gray_channel(pixel_array: np.ndarray, channel_order: str) -> np.ndarray:
     if pixel_array.ndim != 3:
         return np.asarray(pixel_array, dtype=np.float32)
     if channel_order == "bgr":
-        return 0.114 * pixel_array[..., 0] + 0.587 * pixel_array[..., 1] + 0.299 * pixel_array[..., 2]
-    return 0.299 * pixel_array[..., 0] + 0.587 * pixel_array[..., 1] + 0.114 * pixel_array[..., 2]
+        return np.asarray(0.114 * pixel_array[..., 0] + 0.587 * pixel_array[..., 1] + 0.299 * pixel_array[..., 2])
+    return np.asarray(0.299 * pixel_array[..., 0] + 0.587 * pixel_array[..., 1] + 0.114 * pixel_array[..., 2])
 
 
 def _bottom_velocity_scale(

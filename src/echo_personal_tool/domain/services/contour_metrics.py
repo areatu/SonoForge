@@ -63,7 +63,7 @@ def _scaled(points: np.ndarray, pixel_spacing: tuple[float, float] | None) -> np
     if pixel_spacing is None:
         return points
     row_mm, col_mm = pixel_spacing
-    return points * np.array([col_mm, row_mm], dtype=np.float64)
+    return np.asarray(points * np.array([col_mm, row_mm], dtype=np.float64))
 
 
 def resample_closed(points: np.ndarray, samples: int = DEFAULT_SAMPLES) -> np.ndarray:

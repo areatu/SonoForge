@@ -598,7 +598,7 @@ def strain_report_from_study(
     }
     if mw_by_view:
         for index, key in enumerate(("gwi_mmhg_pct", "gcw_mmhg_pct", "gww_mmhg_pct", "gwe_percent"), start=1):
-            mw_summary[key] = float(np.mean([row[index] for row in mw_by_view]))
+            mw_summary[key] = float(np.mean([float(row[index]) for row in mw_by_view]))
     return StrainReport(
         gls_by_view=tuple(gls_by_view),
         qc_by_view=tuple(qc_by_view),

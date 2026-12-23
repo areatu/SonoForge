@@ -117,7 +117,7 @@ def sector_cartesian(polar: object, probe_apex: tuple[float, float]) -> np.ndarr
     arr = points_array(polar)
     if np.any(arr[:, 0] < 0):
         raise ValueError("radius must be nonnegative")
-    return np.column_stack([arr[:, 0] * np.sin(arr[:, 1]), arr[:, 0] * np.cos(arr[:, 1])]) + probe_apex
+    return np.asarray(np.column_stack([arr[:, 0] * np.sin(arr[:, 1]), arr[:, 0] * np.cos(arr[:, 1])]) + probe_apex)
 
 
 def resample_arc(points: object, count: int, *, closed: bool = False) -> np.ndarray:

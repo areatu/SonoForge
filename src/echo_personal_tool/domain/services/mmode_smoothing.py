@@ -41,4 +41,4 @@ def temporal_smooth(
     """
     if previous is None:
         return current
-    return (alpha * current + (1.0 - alpha) * previous).astype(current.dtype)
+    return np.asarray((alpha * current + (1.0 - alpha) * previous).astype(current.dtype))
