@@ -264,7 +264,17 @@ jobs:
           uv export --locked --all-extras --format requirements-txt --no-hashes --no-emit-project -o /tmp/dev-requirements.txt
       - name: pip-audit runtime contour (blocking)
         run: |
+          # Reviewed vulnerability exceptions (#563 register in
+          # docs/security/dependency-exceptions.json) reach pip-audit as
+          # --ignore-vuln flags derived from the register itself, so the
+          # register stays the single source of truth; the evidence step
+          # below fails the job once an entry's review_by date passes.
+          ignore_vulns=()
+          while IFS= read -r vuln_id; do
+            ignore_vulns+=(--ignore-vuln "$vuln_id")
+          done < <(python -c "import json; register = json.load(open('docs/security/dependency-exceptions.json', encoding='utf-8')); [print(entry['id']) for entry in sorted(register.get('vulnerabilities', []), key=lambda entry: entry['id'])]")
           pip-audit -r /tmp/runtime-requirements.txt --no-deps --progress-spinner off \
+            "${ignore_vulns[@]}" \
             --format json --output /tmp/pip-audit-runtime.json
       - name: pip-audit dev contour (report only)
         if: always()

@@ -46,7 +46,7 @@ certifi==2026.10.19
 cffi==2.1.0
 charset-normalizer==3.4.7
 colorama==0.4.6
-cryptography==50.0.2
+cryptography==51.0.1
 h11==0.16.0
 httpcore==1.0.9
 httpx==0.29.0

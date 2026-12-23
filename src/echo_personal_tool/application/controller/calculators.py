@@ -89,8 +89,8 @@ def instance_metadata(w: Any, sop_instance_uid: str) -> InstanceMetadata | None:
         for series in study.series:
             for instance in series.instances:
                 if instance.sop_instance_uid == sop_instance_uid:
-                    found = instance
-                    return found
+                    match: InstanceMetadata | None = instance
+                    return match
     return None
 
 

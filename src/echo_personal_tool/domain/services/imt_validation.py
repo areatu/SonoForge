@@ -44,17 +44,25 @@ def validate_imt(draft: ImtDraft) -> None:
     geometric = measure_boundaries(
         draft.source, draft.policy, draft.lumen_intima, draft.media_adventitia, np.ones((y1 - y0, x1 - x0))
     )
-    allowed = dict(zip(geometric.accepted_sample_indices, geometric.distances_mm, strict=True))
+    # Plain zip, not zip(strict=True): the indices/distances lengths were
+    # proven equal above, and the geometric pair is length-checked here.
+    if len(geometric.accepted_sample_indices) != len(geometric.distances_mm):
+        raise ImtRefusal("invalid_imt_record")
+    allowed: dict[int, float] = dict(zip(geometric.accepted_sample_indices, geometric.distances_mm))
     if geometric.attempted_samples != draft.attempted_samples:
         raise ImtRefusal("invalid_imt_record")
-    if any(
-        i not in allowed or not isclose(d, allowed[i], rel_tol=1e-7, abs_tol=1e-8)
-        for i, d in zip(indices, distances, strict=True)
-    ):
-        raise ImtRefusal("invalid_imt_record")
-    expected = (np.mean(distances), np.max(distances), np.std(distances), geometric.sampled_length_mm)
+    for i, d in zip(indices, distances):
+        expected_distance: float | None = allowed.get(i)
+        if expected_distance is None:
+            raise ImtRefusal("invalid_imt_record")
+        if not isclose(d, expected_distance, rel_tol=1e-7, abs_tol=1e-8):
+            raise ImtRefusal("invalid_imt_record")
+    expected = (
+        float(np.mean(distances)),
+        float(np.max(distances)),
+        float(np.std(distances)),
+        geometric.sampled_length_mm,
+    )
     actual = (draft.mean_mm, draft.max_mm, draft.sd_mm, draft.sampled_length_mm)
-    if not all(
-        isfinite(a) and isclose(a, e, rel_tol=1e-7, abs_tol=1e-8) for a, e in zip(actual, expected, strict=True)
-    ):
+    if not all(isfinite(a) and isclose(a, e, rel_tol=1e-7, abs_tol=1e-8) for a, e in zip(actual, expected)):
         raise ImtRefusal("invalid_imt_record")

@@ -44,14 +44,14 @@ dependencies = [
     "reportlab>=4.0",
     "openpyxl>=3.1",
     "keyring>=25.0",
-    "cryptography>=44,<51",
+    "cryptography>=44,<52",
 ]
 
 [project.optional-dependencies]
 presenter = [
     # Encrypted portable secret store (Fernet) for the SonoForge Presenter
     # build; the full profile uses the OS keychain via `keyring` instead.
-    "cryptography>=44,<51",
+    "cryptography>=44,<52",
 ]
 # Build/release toolchain (QH-5a). Every packaging job installs these from
 # uv.lock instead of a floating `pip install pyinstaller` / `pip install

@@ -183,7 +183,7 @@ def resolve_window(
 def _linear_exact(values: np.ndarray, center: float, width: float) -> np.ndarray:
     low = center - width / 2.0
     scale = 255.0 / max(width, 1.0)
-    return np.clip((values - low) * scale, 0.0, 255.0)
+    return np.asarray(np.clip((values - low) * scale, 0.0, 255.0))
 
 
 def _linear(values: np.ndarray, center: float, width: float) -> np.ndarray:
@@ -192,12 +192,12 @@ def _linear(values: np.ndarray, center: float, width: float) -> np.ndarray:
         return np.where(values <= center - 0.5, 0.0, 255.0)
     low = center - 0.5 - (width - 1.0) / 2.0
     scale = 255.0 / (width - 1.0)
-    return np.clip((values - low) * scale, 0.0, 255.0)
+    return np.asarray(np.clip((values - low) * scale, 0.0, 255.0))
 
 
 def _sigmoid(values: np.ndarray, center: float, width: float) -> np.ndarray:
     exponent = np.clip(-4.0 * (values - center) / max(width, 1.0), -60.0, 60.0)
-    return 255.0 / (1.0 + np.exp(exponent))
+    return np.asarray(255.0 / (1.0 + np.exp(exponent)))
 
 
 def _apply_window(values: np.ndarray, center: float, width: float, function: str) -> np.ndarray:
