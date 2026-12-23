@@ -727,6 +727,52 @@ class TestSaveViewerImage:
         assert img is not None
         assert img.std() > 10
 
+    def test_without_measurements_saves_the_same_image_minus_the_overlays(self, viewer, qtbot, tmp_path, monkeypatch):
+        """Unchecked «Впечатать измерения» used to hide the image together with its parents."""
+        import cv2
+        from PySide6.QtCore import QRectF
+        from PySide6.QtWidgets import QLabel
+
+        viewer.resize(640, 480)
+        viewer.show()
+        qtbot.waitExposed(viewer)
+        viewer.contract.current_frame = np.zeros((16, 32), dtype=np.uint8)
+        gradient = np.tile(np.linspace(0, 255, 32, dtype=np.uint8), (16, 1))
+        viewer.contract.image_item.setImage(gradient, autoLevels=False)
+        viewer.contract.view.setRange(QRectF(0, 0, 32, 16), padding=0)
+
+        def export(name: str, *, include: bool) -> np.ndarray:
+            out = tmp_path / name
+            monkeypatch.setattr(
+                "echo_personal_tool.presentation.viewer.image_export.ask_include_measurements",
+                lambda _parent: include,
+            )
+            monkeypatch.setattr(
+                "echo_personal_tool.presentation.styled_dialogs.styled_save_file",
+                lambda *_args: (str(out), "PNG (*.png)"),
+            )
+            viewer.contract.save_viewer_image()
+            return cv2.imread(str(out))
+
+        plain = export("plain.png", include=True)
+        results = QLabel("results", viewer)
+        results.setStyleSheet("background: #ff00ff;")
+        results.setGeometry(viewer.contract.graphics.geometry().center().x(), 60, 90, 40)
+        results.show()
+
+        with_results = export("with.png", include=True)
+        without = export("without.png", include=False)
+
+        magenta = (255, 0, 255)
+        assert (with_results == magenta).all(axis=2).sum() > 1000
+        assert not (without == magenta).all(axis=2).any()
+        # The image itself is untouched and in place: the ramp of the gradient.
+        row = plain.shape[0] // 2
+        assert plain[row].std() > 50
+        np.testing.assert_array_equal(without[row], plain[row])
+        assert results.isVisible()
+        assert viewer.contract.image_item.isVisible()
+
     def test_shows_error_when_pixmap_save_fails(self, viewer, tmp_path):
         from unittest.mock import patch
 

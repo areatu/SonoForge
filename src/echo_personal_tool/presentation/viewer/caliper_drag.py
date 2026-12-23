@@ -235,7 +235,7 @@ def update_results_overlay_for_caliper_drag(v: Any, measurement: LinearMeasureme
     lines: list[str] = []
     for m in deduped.values():
         lines.append(m.display_text(length_unit=v._length_display_unit))
-    lines.extend(derived_volume_lines(deduped))
+    lines.extend(derived_volume_lines(v._stored_linear_measurements))
     html = "<br>".join(lines)
     v._results_overlay_label.setText(html)
     v._results_overlay_label.adjustSize()

@@ -442,3 +442,35 @@ def test_still_export_can_temporarily_hide_and_restore_measurement_layers(qapp: 
         assert label.isVisible()
     finally:
         owner.deleteLater()
+
+
+def test_hiding_measurements_keeps_the_parents_of_the_image(qapp: QApplication) -> None:
+    """The image sits inside a view box: hiding that box would hide the image too."""
+    from echo_personal_tool.presentation.viewer.image_export import _overlay_visibility
+
+    graphics = QGraphicsView()
+    scene = QGraphicsScene(graphics)
+    graphics.setScene(scene)
+    view_box = QGraphicsRectItem(0, 0, 50, 50)
+    scene.addItem(view_box)
+    group = QGraphicsRectItem(0, 0, 40, 40, view_box)
+    image = QGraphicsRectItem(0, 0, 20, 20, group)
+    trace = QGraphicsRectItem(2, 2, 5, 5, group)
+    node = QGraphicsRectItem(2, 2, 1, 1, trace)
+    hidden_node = QGraphicsRectItem(3, 3, 1, 1, trace)
+    hidden_node.setVisible(False)
+    hidden_trace = QGraphicsRectItem(8, 8, 5, 5, group)
+    hidden_trace.setVisible(False)
+    child_of_hidden = QGraphicsRectItem(8, 8, 1, 1, hidden_trace)
+    viewer = SimpleNamespace(_graphics=graphics, _image_item=image, children=lambda: [graphics])
+
+    with _overlay_visibility(viewer, False):
+        assert [item.isVisible() for item in (view_box, group, image)] == [True, True, True]
+        assert [item.isVisible() for item in (trace, node, hidden_node, hidden_trace)] == [False] * 4
+
+    assert [item.isVisible() for item in (view_box, group, image, trace, node)] == [True] * 5
+    assert not hidden_node.isVisible()
+    assert not hidden_trace.isVisible()
+    # A layer that was hidden through its parent comes back with it later.
+    hidden_trace.setVisible(True)
+    assert child_of_hidden.isVisible()

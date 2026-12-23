@@ -155,3 +155,62 @@ def test_a_session_without_doppler_produces_no_display_payload() -> None:
 
     call = controller.builder_calls[-1]
     assert call["display_doppler_dto"] is None
+
+
+# ── volumes from three dimensions ──────────────────────────────────
+
+_HERE = "1.2.3.4.5"
+
+
+def _overlay_volumes(*measurements) -> list[tuple[str, float]]:
+    from echo_personal_tool.domain.models.measurements import MeasurementSnapshot
+
+    controller = _FakeController()
+    controller.builder_result = MeasurementSnapshot()
+    controller._measurement_session.restore("study-1", StudyMeasurementData(linear_measurements=measurements))
+    snapshot = compute_overlay_snapshot(controller, _state(controller))
+    assert snapshot is not None
+    return [(volume.measurement_id, round(volume.volume_ml, 1)) for volume in snapshot.derived_volumes]
+
+
+def test_the_bladder_volume_reaches_the_overlay_with_the_third_dimension() -> None:
+    dimensions = (_linear("BL-L", _HERE, 100.0), _linear("BL-W", _HERE, 80.0), _linear("BL-D", _HERE, 60.0))
+    assert _overlay_volumes(*dimensions[:2]) == []
+    assert _overlay_volumes(*dimensions) == [("bladder.volume", 251.0)]
+
+
+def test_dimensions_from_several_clips_give_the_volume_on_each_of_them() -> None:
+    dimensions = (
+        _linear("ORGAN-VOL-1", "clip-2", 100.0),
+        _linear("ORGAN-VOL-2", "clip-2", 50.0),
+        _linear("ORGAN-VOL-3", _HERE, 40.0),
+    )
+    assert _overlay_volumes(*dimensions) == [("organ.volume", 104.6)]
+
+
+def test_a_clip_without_the_calipers_does_not_show_the_volume() -> None:
+    assert (
+        _overlay_volumes(
+            _linear("LVEDD", _HERE, 50.0),
+            _linear("BL-L", "clip-2", 100.0),
+            _linear("BL-W", "clip-2", 80.0),
+            _linear("BL-D", "clip-2", 60.0),
+        )
+        == []
+    )
+
+
+def test_the_calipers_of_the_shown_clip_win_over_a_repeat_on_another_one() -> None:
+    assert _overlay_volumes(
+        _linear("BL-L", _HERE, 100.0),
+        _linear("BL-W", _HERE, 80.0),
+        _linear("BL-D", _HERE, 60.0),
+        _linear("BL-D", "clip-2", 30.0),
+    ) == [("bladder.volume", 251.0)]
+
+
+def test_an_uncalibrated_dimension_gives_no_overlay_volume() -> None:
+    assert (
+        _overlay_volumes(_linear("BL-L", _HERE, 100.0), _linear("BL-W", _HERE, None), _linear("BL-D", _HERE, 60.0))
+        == []
+    )

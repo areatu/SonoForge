@@ -572,6 +572,9 @@ def _build_custom_rows(
             )
         )
 
+    for volume in snapshot.derived_volumes:
+        _push(rows, _catalog(volume.measurement_id), volume.measurement_id, volume.volume_ml, "mL")
+
     for vessel in snapshot.vessel_measurements:
         _push(rows, "PSV", "vessel.psv", vessel.psv_cm_s, "cm/s", in_text=False)
         _push(rows, "EDV", "vessel.edv", vessel.edv_cm_s, "cm/s", in_text=False)

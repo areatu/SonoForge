@@ -355,6 +355,15 @@ class PlanimeterResult:
 
 
 @dataclass(frozen=True)
+class DerivedVolume:
+    """A volume computed from three calipers, with the calipers it came from."""
+
+    measurement_id: str
+    volume_ml: float
+    sources: tuple[LinearMeasurement, ...]
+
+
+@dataclass(frozen=True)
 class MeasurementSnapshot:
     doppler: DopplerResults | None = None
     display_doppler: DopplerResults | None = None
@@ -378,6 +387,11 @@ class MeasurementSnapshot:
     #: the user scored something — the report then has no stress section.
     stress_echo: StressEchoAssessment | None = None
     linear_measurements: tuple[LinearMeasurement, ...] = ()
+    #: Volumes from three dimensions for the on-image results. Filled for the
+    #: overlay only: its ``linear_measurements`` hold one clip, while the
+    #: dimensions of one organ may come from several (the report derives its
+    #: rows from the study-wide calipers).
+    derived_volumes: tuple[DerivedVolume, ...] = ()
     #: Whether a physical 2D scale was available when the snapshot was built.
     #: The default is deliberately ``False``: a snapshot constructed without
     #: evidence must not claim clinical units (#555).  Code that knows the

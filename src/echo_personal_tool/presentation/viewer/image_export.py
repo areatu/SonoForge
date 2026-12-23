@@ -71,28 +71,38 @@ def ask_include_measurements(parent: QWidget) -> bool | None:
 
 @contextmanager
 def _overlay_visibility(viewer: Any, include_measurements: bool) -> Iterator[None]:
-    """Temporarily leave only the image item visible when export omits overlays."""
+    """Temporarily leave only the image visible when the export omits overlays.
+
+    The image lives inside the ``ViewBox`` and its item group, so those parents
+    have to stay: hiding a parent hides its children, and the export would be a
+    black sheet. Only layers that are visible now are touched — an item that is
+    hidden through its parent must not come back as hidden on its own.
+    """
     if include_measurements:
         yield
         return
     graphics = getattr(viewer, "_graphics", None)
     scene = graphics.scene() if graphics is not None and callable(getattr(graphics, "scene", None)) else None
-    image_item = getattr(viewer, "_image_item", None)
-    items = list(scene.items()) if scene is not None else []
-    saved_items = [(item, item.isVisible()) for item in items if item is not image_item]
-    children = [child for child in viewer.children() if isinstance(child, QWidget) and child is not graphics]
-    saved_children = [(child, child.isVisible()) for child in children]
+    keep: set[Any] = set()
+    item = getattr(viewer, "_image_item", None)
+    while item is not None:
+        keep.add(item)
+        item = item.parentItem()
+    layers = [item for item in scene.items() if item not in keep and item.isVisible()] if scene is not None else []
+    layers += [
+        child
+        for child in viewer.children()
+        if isinstance(child, QWidget) and child is not graphics and child.isVisible()
+    ]
+    for layer in layers:
+        layer.setVisible(False)
     try:
-        for item, _visible in saved_items:
-            item.setVisible(False)
-        for child, _visible in saved_children:
-            child.hide()
         yield
     finally:
-        for item, visible in saved_items:
-            item.setVisible(visible)
-        for child, visible in saved_children:
-            child.setVisible(visible)
+        # Parents come after their children in ``scene.items()``; showing them
+        # first lets every child return to its own state.
+        for layer in reversed(layers):
+            layer.setVisible(True)
 
 
 class ExportController:

@@ -14,10 +14,16 @@ import pytest
 from echo_personal_tool.domain.measurement_catalog import MEASUREMENTS
 from echo_personal_tool.domain.models.linear_measurement import LinearMeasurement
 from echo_personal_tool.domain.models.measurements import MeasurementSnapshot
+from echo_personal_tool.domain.services.measurement_results_formatter import (
+    format_results_overlay,
+    format_results_overlay_html,
+)
+from echo_personal_tool.domain.services.nomenclature import catalog_label
 from echo_personal_tool.domain.services.organ_volumes import (
     VOLUME_COEFFICIENT_ELLIPSOID,
     VOLUME_COEFFICIENT_THYROID,
     bladder_volume_ml,
+    derived_volumes,
     organ_volume_ml,
     thyroid_lobe_volume_ml,
     volume_ml,
@@ -223,3 +229,46 @@ class TestOrganVolumeSequence:
         )
         rows = _rows(snapshot)
         assert rows[MEASUREMENTS["organ.volume"].label("ru").short] == ("104.6", "mL", GROUP_PLANIMETRY)
+
+
+# ── the on-image results ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("labels", "measurement_id"),
+    [
+        (("ORGAN-VOL-1", "ORGAN-VOL-2", "ORGAN-VOL-3"), "organ.volume"),
+        (("BL-L", "BL-W", "BL-D"), "bladder.volume"),
+        (("BL-L", "BL-W", "BL-H"), "bladder.volume"),
+    ],
+)
+def test_the_overlay_prints_the_volume_the_report_prints(labels: tuple[str, ...], measurement_id: str) -> None:
+    calipers = tuple(_caliper(label, size) for label, size in zip(labels, (100.0, 80.0, 60.0), strict=True))
+    snapshot = MeasurementSnapshot(linear_measurements=calipers, derived_volumes=derived_volumes(calipers))
+    label = catalog_label(measurement_id)
+
+    assert _rows(snapshot)[label][:2] == ("251.0", "mL")
+    assert f"{label}: 251.0 mL" in format_results_overlay(snapshot).splitlines()
+    html = format_results_overlay_html(snapshot)
+    assert label in html
+    assert "251.0" in html
+
+
+def test_every_generic_triplet_has_its_own_overlay_row() -> None:
+    calipers = tuple(
+        _caliper(f"ORGAN-VOL-{index}", size)
+        for sizes in ((100.0, 80.0, 60.0), (100.0, 50.0, 40.0))
+        for index, size in enumerate(sizes, start=1)
+    )
+    snapshot = MeasurementSnapshot(linear_measurements=calipers, derived_volumes=derived_volumes(calipers))
+    label = catalog_label("organ.volume")
+    rows = [line for line in format_results_overlay(snapshot).splitlines() if line.startswith(label)]
+    assert rows == [f"{label}: 251.0 mL", f"{label}: 104.6 mL"]
+
+
+def test_a_repeated_dimension_counts_with_its_latest_caliper() -> None:
+    volumes = derived_volumes(
+        [_caliper("BL-L", 10.0), _caliper("BL-W", 80.0), _caliper("BL-D", 60.0), _caliper("BL-L", 100.0)]
+    )
+    assert [(volume.measurement_id, round(volume.volume_ml, 1)) for volume in volumes] == [("bladder.volume", 251.0)]
+    assert [source.millimeter_length for source in volumes[0].sources] == [100.0, 80.0, 60.0]
