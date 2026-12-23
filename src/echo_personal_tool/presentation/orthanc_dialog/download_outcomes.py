@@ -28,6 +28,7 @@ def on_progress(w: Any, current: int, total: int, series_uid: str) -> None:
     if total > 0:
         w._progress.setRange(0, total)
         w._progress.setValue(min(current, total))
+        w.download_batch.record_progress(current, total)
     short_uid = w._short_uid(series_uid)
     w._set_status(tr("orthanc.loading_detail", current=current, total=total, uid=short_uid))
 

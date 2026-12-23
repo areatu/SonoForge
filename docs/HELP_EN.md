@@ -963,6 +963,10 @@ highlighted study on the right.
    visible in the row itself (`downloading…` / `done` / `failed`).
 
 Thumbnails are requested from the server (Orthanc `/preview` or WADO-RS
+   `Continue working` hides the window while the download goes on: a ring in the
+   status bar of the main window shows how far it is (hover it for the percentage).
+   `Load from server…` brings the window back, and the same button hides it again
+   as often as needed.
 `rendered`); when the first frame of a loop is blank, a frame from the middle of
 the loop is used instead. They are kept in RAM only for the lifetime of the dialog, and can be turned
 off with the `Thumbnails` toggle — useful on slow links or when local policy

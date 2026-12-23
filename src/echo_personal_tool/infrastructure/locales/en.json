@@ -862,6 +862,7 @@
   "orthanc.finish_download_before_exit": "Wait for or cancel the download before exiting.",
   "orthanc.continue_work": "Continue working",
   "orthanc.continue_work_hint": "The download window will hide while the download continues; you can work in the main window.",
+  "orthanc.background_progress": "Server download: {percent}% (study {current} of {total})",
   "orthanc.completed_header": "Completed",
   "orthanc.completion_hint": "The right checkbox marks a completed study; the left selects it for download.",
   "orthanc.cancel_download": "Cancel download",

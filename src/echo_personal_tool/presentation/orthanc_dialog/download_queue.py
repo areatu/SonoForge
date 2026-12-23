@@ -53,7 +53,8 @@ def continue_in_background(w: Any) -> None:
     if not w._downloading:
         return
     w.download_batch.request_background()
-    w._background_btn.hide()
+    # The button stays: the PACS action brings this window back to show the
+    # progress, and the user has to be able to send it away again.
     w.hide()
     w.setWindowModality(Qt.WindowModality.NonModal)
 

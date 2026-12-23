@@ -235,6 +235,7 @@ files = [
     "src/echo_personal_tool/presentation/doppler_tools/graphics_redraw.py",
     "src/echo_personal_tool/presentation/doppler_tools/measurement_lifecycle.py",
     "src/echo_personal_tool/presentation/doppler_tools/trace_recording.py",
+    "src/echo_personal_tool/presentation/download_progress_ring.py",
     "src/echo_personal_tool/presentation/ecg_strip_loader.py",
     "src/echo_personal_tool/presentation/focus_mode.py",
     "src/echo_personal_tool/presentation/focus_widgets.py",

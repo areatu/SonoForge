@@ -13,7 +13,7 @@ next batch starts with :meth:`start`.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -34,6 +34,8 @@ class DownloadBatchSnapshot:
     downloaded_studies: tuple[StudyMetadata, ...]
     warnings: tuple[str, ...]
     result: tuple[str, str] | None
+    #: Share of the whole batch that is done, 0.0–1.0.
+    progress: float = 0.0
 
 
 @dataclass
@@ -49,6 +51,11 @@ class DownloadBatch:
     warnings: list[str] = field(default_factory=list)
     downloaded_studies: list[StudyMetadata] = field(default_factory=list)
     result: tuple[str, str] | None = None
+    #: Share of the study that is being downloaded right now, 0.0–1.0.
+    study_progress: float = 0.0
+    #: Called after every change of the run state or of the progress, so the
+    #: main window can mirror a download whose dialog is hidden.
+    on_change: Callable[[], None] | None = field(default=None, repr=False, compare=False)
 
     def start(self, series: Sequence[tuple[str, list[str]]]) -> None:
         """Begin a fresh batch; a previous batch's counters never leak in."""
@@ -61,28 +68,42 @@ class DownloadBatch:
         self.warnings = []
         self.downloaded_studies = []
         self.result = None
+        self.study_progress = 0.0
+        self._notify()
 
     def finish(self) -> None:
         """Mark the batch as no longer running, keeping its outcome visible."""
 
         self.active = False
+        self._notify()
 
     def request_background(self) -> None:
         self.background_requested = True
+        self._notify()
 
     def next_item(self) -> tuple[str, list[str]]:
         """Take the next study; the caller has already checked ``queue``."""
 
         return self.queue.pop(0)
 
+    def record_progress(self, done: int, total: int) -> None:
+        """Remember how many instances of the current study have arrived."""
+
+        if total <= 0:
+            return
+        self.study_progress = min(1.0, done / total)
+        self._notify()
+
     def record_completed(self) -> None:
         self.completed += 1
+        self.study_progress = 0.0
+        self._notify()
 
     def record_failed(self) -> None:
         # A failed study still consumed its slot, so both counters move: the
         # number of successfully saved studies is ``completed - failed``.
-        self.completed += 1
         self.failed += 1
+        self.record_completed()
 
     def add_studies(self, studies: Sequence[StudyMetadata]) -> None:
         self.downloaded_studies.extend(studies)
@@ -100,6 +121,18 @@ class DownloadBatch:
 
     def set_result(self, session_id: str, study_uid: str) -> None:
         self.result = (session_id, study_uid)
+
+    def _notify(self) -> None:
+        if self.on_change is not None:
+            self.on_change()
+
+    @property
+    def progress(self) -> float:
+        """Share of the whole batch that is done; every study weighs the same."""
+
+        if self.total <= 0:
+            return 0.0
+        return min(1.0, (self.completed + self.study_progress) / self.total)
 
     @property
     def pending(self) -> int:
@@ -125,6 +158,7 @@ class DownloadBatch:
             downloaded_studies=tuple(self.downloaded_studies),
             warnings=tuple(self.warnings),
             result=self.result,
+            progress=self.progress,
         )
 
 

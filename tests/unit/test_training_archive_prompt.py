@@ -3,8 +3,8 @@
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from echo_personal_tool.presentation.training_archive_prompt import (
     TrainingArchivePrompt,
@@ -183,3 +183,79 @@ def test_prompt_without_controller_hides_extras(prompt):
     overlay, *_ = prompt
     assert overlay.material is None
     assert not overlay.auto_view.isVisibleTo(overlay) and not overlay.gold.isVisibleTo(overlay)
+
+
+# ── keyboard focus: it stays on the image, never drifts to the gallery ──
+
+
+class _Viewer(QWidget):
+    """The one thing the prompt needs from the viewer: the image it covers."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._graphics = self.frame = QWidget(self)
+
+
+@pytest.fixture
+def focused(qtbot, setup_archive, monkeypatch):
+    """The installed prompt over a focused image; the gallery is next in the tab chain."""
+    archive, capture, context, image, contour, _ = setup_archive
+    monkeypatch.setattr(
+        "echo_personal_tool.application.composition.services_of", lambda _: SimpleNamespace(training_archive=capture)
+    )
+    window = QWidget()
+    qtbot.addWidget(window)
+    window.resize(800, 700)
+    viewer = _Viewer(window)
+    frame = viewer.frame
+    window._viewer, window._controller = viewer, None
+    install_training_archive_prompt(window)
+    overlay = viewer.findChild(TrainingArchivePrompt)
+    gallery = QWidget(window)  # created last: follows the prompt in the tab chain
+    layout = QVBoxLayout(window)
+    layout.addWidget(viewer, 1)
+    layout.addWidget(gallery, 1)
+    for widget in (frame, gallery):
+        widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow)
+    frame.setFocus()
+    capture.observe([contour], image, 2, context)
+    capture.confirm(context.instance_key, 2)
+    assert overlay.isVisible() and frame.hasFocus()
+    yield overlay, frame, gallery
+    window.close()  # also keeps the only reference to the window until here
+
+
+@pytest.mark.parametrize("answer", ["yes", "no"])
+def test_answering_leaves_the_focus_on_the_image(focused, qtbot, answer):
+    overlay, frame, gallery = focused
+    qtbot.mouseClick(getattr(overlay, answer), Qt.MouseButton.LeftButton)
+    assert not overlay.isVisible()
+    assert frame.hasFocus() and not gallery.hasFocus()
+
+
+def test_ticking_an_extra_leaves_the_focus_on_the_image(focused, qtbot):
+    overlay, frame, _ = focused
+    overlay.gold.setEnabled(True)
+    overlay.gold.setVisible(True)
+    qtbot.mouseClick(overlay.gold, Qt.MouseButton.LeftButton, pos=QPoint(8, overlay.gold.height() // 2))
+    assert overlay.gold.isChecked() and overlay.isVisible()
+    assert frame.hasFocus()
+
+
+def test_a_keyboard_answer_returns_the_focus_to_the_image(focused, qtbot):
+    overlay, frame, _ = focused
+    overlay.yes.setFocus(Qt.FocusReason.TabFocusReason)
+    assert overlay.yes.hasFocus()  # the buttons stay reachable without a mouse
+    qtbot.keyClick(overlay.yes, Qt.Key.Key_Space)
+    assert not overlay.isVisible() and frame.hasFocus()
+
+
+def test_auto_yes_does_not_steal_the_focus_from_another_field(focused, qtbot):
+    overlay, _, gallery = focused
+    gallery.setFocus()
+    overlay.timer.start(1)
+    qtbot.waitUntil(lambda: not overlay.isVisible())
+    assert gallery.hasFocus()

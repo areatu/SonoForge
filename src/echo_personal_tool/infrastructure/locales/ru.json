@@ -862,6 +862,7 @@
   "orthanc.finish_download_before_exit": "Дождитесь завершения или отмените загрузку перед выходом.",
   "orthanc.continue_work": "Продолжить работу",
   "orthanc.continue_work_hint": "Окно загрузки скроется, загрузка продолжится; можно работать в основном окне.",
+  "orthanc.background_progress": "Загрузка с сервера: {percent} % (исследование {current} из {total})",
   "orthanc.completed_header": "Выполнено",
   "orthanc.completion_hint": "Флажок справа — исследование выполнено; слева — выбор для загрузки.",
   "orthanc.cancel_download": "Отменить загрузку",

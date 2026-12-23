@@ -5,8 +5,17 @@ from __future__ import annotations
 from collections import deque
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, QTimer
-from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from echo_personal_tool.application import training_archive_runtime
 from echo_personal_tool.application.confirmed_material import ConfirmedMaterial, material_for_receipt
@@ -26,11 +35,25 @@ class TrainingArchivePrompt(QFrame):
     Two opt-in checkboxes (default off) fan the same confirmation out to the
     separate Auto-view and Gold sinks. Touching a checkbox stops the auto-Yes
     timer, so those sinks are only ever written after an explicit button click.
+
+    The keyboard focus stays on ``frame`` (the image under the prompt): a click
+    here hands it over, and closing the prompt never lets Qt pass it on to the
+    next widget of the tab chain, which used to be the thumbnail gallery.
     """
 
-    def __init__(self, parent: QWidget, capture: MeasurementArchiveCapture, controller: object | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget,
+        capture: MeasurementArchiveCapture,
+        controller: object | None = None,
+        *,
+        frame: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("trainingArchivePrompt")
+        self.frame = frame if frame is not None else parent
+        self.setFocusPolicy(Qt.FocusPolicy.WheelFocus)
+        self.setFocusProxy(self.frame)
         self.capture = capture
         self.controller = controller
         self.pending: deque[tuple[ArchiveDecision, ConfirmedMaterial | None]] = deque(maxlen=32)
@@ -55,6 +78,9 @@ class TrainingArchivePrompt(QFrame):
         buttons.addWidget(self.yes)
         buttons.addWidget(self.no)
         layout.addLayout(buttons)
+        for control in (self.auto_view, self.gold, self.yes, self.no):
+            # Reachable with Tab, but a click falls through to the focus proxy.
+            control.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setInterval(8000)
@@ -85,6 +111,7 @@ class TrainingArchivePrompt(QFrame):
         self.current, self.material = self.pending.popleft() if self.pending else (None, None)
         self.extras_done = False
         if self.current is None or self.capture.paused:
+            self.release_focus()
             self.hide()
             return
         self.refresh_extras()
@@ -111,6 +138,16 @@ class TrainingArchivePrompt(QFrame):
         self.show()
         self.raise_()
         self.timer.start()
+
+    def release_focus(self) -> None:
+        """Return a focus held by one of the controls to the image.
+
+        A focus that is somewhere else (the timer may fire while the user types
+        in a search field) is left alone.
+        """
+        focused = QApplication.focusWidget()
+        if focused is not None and self.isAncestorOf(focused):
+            self.frame.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def refresh_extras(self) -> None:
         """Reset both opt-in boxes to unchecked and reflect each sink's gate."""
@@ -189,4 +226,4 @@ def install_training_archive_prompt(window: Any) -> None:
     services = services_of(window._controller)
     capture = services.training_archive if services is not None else None
     if capture is not None and window._viewer.findChild(TrainingArchivePrompt) is None:
-        TrainingArchivePrompt(window._viewer, capture, window._controller)
+        TrainingArchivePrompt(window._viewer, capture, window._controller, frame=window._viewer._graphics)
