@@ -1,0 +1,26 @@
+name: Auto Label
+
+# The categories in .github/release-drafter.yml are label-based, but the
+# draft workflow (release-drafter.yml) only runs on pushes to main — by
+# design, since a pull_request run targets the ephemeral
+# refs/pull/N/merge ref. Nothing applied the `autolabeler:` labels to open
+# PRs, so merged PRs landed in the draft uncategorized (e.g. #804).
+# Upstream v8 splits this into its own action/workflow; this is it.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  auto_label:
+    name: Auto label
+    permissions:
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Auto-label pull request
+        uses: release-drafter/release-drafter/autolabeler@v8
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

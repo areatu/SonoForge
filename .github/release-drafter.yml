@@ -1,64 +1,77 @@
 name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
 
+# Migrated to the release-drafter v8 schema (see
+# https://github.com/release-drafter/release-drafter/pull/1558):
+# changelog labels live in each category's `when`, and the old top-level
+# `version-resolver` block is expressed as `type: version-resolver`
+# categories with `semver-increment`. Keep this in step with major
+# bumps of the action in .github/workflows/release-drafter.yml —
+# dependabot bumped the action v7 -> v8 (#803) without this migration,
+# and v8 fails hard on the removed unprefixed $TITLE/$AUTHOR/$NUMBER
+# variables in `change-template`.
 categories:
   - title: "Features"
-    labels:
-      - "feature"
-      - "enhancement"
-      - "feat"
+    semver-increment: "minor"
+    when:
+      labels:
+        - "feature"
+        - "enhancement"
+        - "feat"
   - title: "Bug Fixes"
-    labels:
-      - "fix"
-      - "bugfix"
-      - "bug"
+    semver-increment: "patch"
+    when:
+      labels:
+        - "fix"
+        - "bugfix"
+        - "bug"
   - title: "Maintenance"
-    labels:
-      - "chore"
-      - "deps"
-      - "dependencies"
-      - "refactor"
-      - "style"
+    semver-increment: "patch"
+    when:
+      labels:
+        - "chore"
+        - "deps"
+        - "dependencies"
+        - "refactor"
+        - "style"
   - title: "Documentation"
-    labels:
-      - "docs"
-      - "documentation"
+    semver-increment: "patch"
+    when:
+      labels:
+        - "docs"
+        - "documentation"
   - title: "CI/CD"
-    labels:
-      - "ci"
-      - "cd"
-      - "build"
+    semver-increment: "patch"
+    when:
+      labels:
+        - "ci"
+        - "cd"
+        - "build"
+  - type: "version-resolver"
+    semver-increment: "major"
+    when:
+      label: "major"
+  - type: "version-resolver"
+    semver-increment: "minor"
+    when:
+      labels:
+        - "minor"
+  - type: "version-resolver"
+    semver-increment: "patch"
+    when:
+      labels:
+        - "patch"
+  # Fallback with no `when` = the old `version-resolver.default: patch`.
+  - type: "version-resolver"
+    semver-increment: "patch"
 
-change-template: "- $TITLE @$AUTHOR (#$NUMBER)"
+# Old v6/v7 equivalent: "- $TITLE @$AUTHOR (#$NUMBER)". $CHANGE_AUTHORS
+# would also list commit co-author bots; $CHANGE_AUTHOR keeps the
+# single primary-author rendering the drafts have always used.
+change-template: "- $CHANGE_TITLE @$CHANGE_AUTHOR ($CHANGE_REFERENCE)"
 change-title-escapes: '\<*_&'
 
 no-changes-template: "No changes since last release."
-
-version-resolver:
-  major:
-    labels:
-      - "major"
-  minor:
-    labels:
-      - "minor"
-      - "feature"
-      - "enhancement"
-  patch:
-    labels:
-      - "patch"
-      - "fix"
-      - "bugfix"
-      - "bug"
-      - "chore"
-      - "deps"
-      - "dependencies"
-      - "refactor"
-      - "style"
-      - "docs"
-      - "ci"
-      - "cd"
-      - "build"
-  default: patch
 
 autolabeler:
   - label: "chore"
@@ -88,6 +101,3 @@ template: |
   $CHANGES
 
   **Full Changelog**: https://github.com/$OWNER/$REPOSITORY/compare/$PREVIOUS_TAG...v$RESOLVED_VERSION
-
-contributors: |
-  Thanks to all contributors who helped with this release!
