@@ -326,9 +326,10 @@ class WindowMeasurementActionsMixin:
         restarting here: two dimensions measured on the first frame, a press on
         another frame and the third caliper completes the same triplet.  The
         segments are independent (``chain=False``) — a width does not start
-        where the length ended.  The report builder derives the millilitres from
-        the three labels once they are in the study, so the button only arms the
-        caliper; the result row appears in the report without a fourth click.
+        where the length ended.  ``organ_volumes.derived_volumes`` computes the
+        millilitres from the three labels once they are in the study, so the
+        button only arms the caliper; the volume appears in the on-image results
+        and in the report without a fourth click.
         """
         from echo_personal_tool.domain.services.organ_volumes import organ_volume_remaining_labels
 

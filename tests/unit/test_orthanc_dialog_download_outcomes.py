@@ -90,12 +90,14 @@ class _FakeOutcomeHost:
 
 def test_progress_and_series_error_update_bar_and_status() -> None:
     host = _FakeOutcomeHost()
+    host.download_batch.start([("s1", ["ser1"]), ("s2", ["ser2"])])
 
     on_progress(host, 3, 10, "1.2.840.999999")
     on_series_done(host, "1.2.840.999999", "failed")
 
     host._progress.setRange.assert_called_once_with(0, 10)
     host._progress.setValue.assert_called_once_with(3)
+    assert host.download_batch.progress == 0.15  # for whoever mirrors a hidden dialog
     assert len(host.statuses) == 2
 
 

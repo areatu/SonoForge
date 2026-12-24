@@ -80,11 +80,7 @@ from echo_personal_tool.domain.services.nomenclature import (
 from echo_personal_tool.domain.services.nomenclature import indexed_label as _label_index
 from echo_personal_tool.domain.services.nomenclature import overlay_label as _label
 from echo_personal_tool.domain.services.nomenclature import strain_label as _strain
-from echo_personal_tool.domain.services.organ_volumes import (
-    bladder_volume_ml,
-    organ_volume_ml,
-    thyroid_lobe_volume_ml,
-)
+from echo_personal_tool.domain.services.organ_volumes import derived_volumes
 from echo_personal_tool.domain.services.reference_data_store import ReferenceDataStore, register_cache_invalidator
 from echo_personal_tool.domain.services.report_document import PatientInfo as PatientInfo
 from echo_personal_tool.domain.services.report_document import ReportDocument as ReportDocument
@@ -1399,14 +1395,12 @@ def _volume_origin(measurements: Iterable[object]) -> ValueOrigin:
 def _volume_row(
     values: list[ReportValue],
     measurement_id: str,
-    volume_ml: float | None,
+    volume_ml: float,
     *,
     group: str,
     measurements: Iterable[object],
 ) -> None:
     """Append one derived volume row in millilitres (item 11)."""
-    if volume_ml is None:
-        return
     entry = _value(
         _label_catalog(measurement_id),
         measurement_id,
@@ -1418,87 +1412,12 @@ def _volume_row(
     _add(values, entry)
 
 
-#: The three calipers of each thyroid lobe (height, width, thickness).
-_THYROID_LOBES: tuple[tuple[str, tuple[str, str, str]], ...] = (
-    ("r", ("TH-R-H", "TH-R-W", "TH-R-TH")),
-    ("l", ("TH-L-H", "TH-L-W", "TH-L-TH")),
-)
-
-#: Position of each generic «объём по трём измерениям» caliper in its triplet.
-_ORGAN_TRIPLET_STEP: Mapping[str, int] = {"ORGAN-VOL-1": 0, "ORGAN-VOL-2": 1, "ORGAN-VOL-3": 2}
-
-
-def _calibrated_by_label(snapshot: MeasurementSnapshot) -> dict[str, LinearMeasurement]:
-    """First calibrated caliper of each label (pixel lengths cannot make a millilitre)."""
-    by_label: dict[str, LinearMeasurement] = {}
-    for measurement in snapshot.linear_measurements:
-        if measurement.millimeter_length is not None:
-            by_label.setdefault(measurement.label, measurement)
-    return by_label
-
-
-def _three_sizes(by_label: Mapping[str, LinearMeasurement], labels: tuple[str, str, str]) -> tuple[float, ...] | None:
-    """The three millimetre sizes of ``labels``, or ``None`` when one is missing."""
-    sizes = tuple(by_label[label].millimeter_length for label in labels if label in by_label)
-    if len(sizes) != 3 or any(size is None for size in sizes):
-        return None
-    return tuple(float(size) for size in sizes if size is not None)
-
-
-def _append_bladder_volume(values: list[ReportValue], by_label: Mapping[str, LinearMeasurement]) -> None:
-    """Bladder volume (length × width × depth, ellipsoid)."""
-    # «Высота» is the old name of the third bladder dimension; documents that
-    # measured it still get their volume instead of a silent gap.
-    labels = ("BL-L", "BL-W", "BL-D" if "BL-D" in by_label else "BL-H")
-    sizes = _three_sizes(by_label, labels)
-    if sizes is None:
-        return
-    measurements = tuple(by_label[label] for label in labels)
-    _volume_row(values, "bladder.volume", bladder_volume_ml(*sizes), group=GROUP_KIDNEY, measurements=measurements)
-
-
-def _append_thyroid_volumes(values: list[ReportValue], by_label: Mapping[str, LinearMeasurement]) -> None:
-    """Each thyroid lobe (Brunn), plus the total volume when both lobes are complete."""
-    lobe_volumes: list[float] = []
-    for side, labels in _THYROID_LOBES:
-        sizes = _three_sizes(by_label, labels)
-        if sizes is None:
-            continue
-        volume = thyroid_lobe_volume_ml(*sizes)
-        measurements = tuple(by_label[label] for label in labels)
-        _volume_row(values, f"thyroid.{side}_volume", volume, group=GROUP_THYROID, measurements=measurements)
-        if volume is not None:
-            lobe_volumes.append(volume)
-    if len(lobe_volumes) == 2:
-        every_caliper = tuple(by_label[label] for _side, labels in _THYROID_LOBES for label in labels)
-        _volume_row(values, "thyroid.volume", sum(lobe_volumes), group=GROUP_THYROID, measurements=every_caliper)
-
-
-def _append_organ_triplet_volume(values: list[ReportValue], triplet: list[LinearMeasurement]) -> None:
-    sides = [float(item.millimeter_length or 0.0) for item in triplet]
-    if all(side > 0.0 for side in sides):
-        volume = organ_volume_ml(sides[0], sides[1], sides[2])
-        _volume_row(values, "organ.volume", volume, group=GROUP_PLANIMETRY, measurements=tuple(triplet))
-
-
-def _append_organ_triplet_volumes(values: list[ReportValue], snapshot: MeasurementSnapshot) -> None:
-    """Generic triplets: three consecutive ``ORGAN-VOL-1/2/3`` calipers, ellipsoid coefficient.
-
-    A caliper out of sequence (or another ``ORGAN-VOL-`` label) breaks the
-    triplet; a new ``ORGAN-VOL-1`` always starts one.
-    """
-    triplet: list[LinearMeasurement] = []
-    for measurement in snapshot.linear_measurements:
-        step = _ORGAN_TRIPLET_STEP.get(measurement.label)
-        if step == 0:
-            triplet = [measurement]
-        elif step is not None and len(triplet) == step:
-            triplet.append(measurement)
-        elif measurement.label.startswith("ORGAN-VOL-"):
-            triplet = []
-        if len(triplet) == 3:
-            _append_organ_triplet_volume(values, triplet)
-            triplet = []
+#: Report section of each derived volume, by the organ prefix of its id.
+_DERIVED_VOLUME_GROUPS: Mapping[str, str] = {
+    "bladder": GROUP_KIDNEY,
+    "thyroid": GROUP_THYROID,
+    "organ": GROUP_PLANIMETRY,
+}
 
 
 def _append_derived_volume_report_values(
@@ -1519,10 +1438,9 @@ def _append_derived_volume_report_values(
     Only calibrated calipers can produce a volume: pixel lengths are not
     millimetres and a guessed scale must not become a printed millilitre.
     """
-    by_label = _calibrated_by_label(snapshot)
-    _append_bladder_volume(values, by_label)
-    _append_thyroid_volumes(values, by_label)
-    _append_organ_triplet_volumes(values, snapshot)
+    for volume in derived_volumes(snapshot.linear_measurements):
+        group = _DERIVED_VOLUME_GROUPS[volume.measurement_id.partition(".")[0]]
+        _volume_row(values, volume.measurement_id, volume.volume_ml, group=group, measurements=volume.sources)
 
 
 # ── vessels and IMT ─────────────────────────────────────────────────────────

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -34,7 +33,6 @@ _FONT_FILES = (
     "JetBrainsMono-Bold.ttf",
 )
 
-_FONT_CACHE_DIR = fonts_cache_dir()
 _loaded = False
 
 
@@ -148,12 +146,14 @@ def resource_font_path(file_name: str) -> Path:
     return _resolved_font_path(file_name)
 
 
-@lru_cache(maxsize=len(_FONT_FILES))
 def _resolved_font_path(file_name: str) -> Path:
-    dest = _FONT_CACHE_DIR / file_name
+    # Resolved per call, not at import: the data directory follows the
+    # environment, and a module imported early must not pin a stale one.
+    cache_dir = fonts_cache_dir()
+    dest = cache_dir / file_name
     if dest.is_file():
         return dest
-    _FONT_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cache_dir.mkdir(parents=True, exist_ok=True)
     ref = resources.files("echo_personal_tool.resources.fonts").joinpath(file_name)
     # Atomic publish: pytest-xdist workers share this cache, and a sibling
     # must never observe a half-written file (addApplicationFont then fails

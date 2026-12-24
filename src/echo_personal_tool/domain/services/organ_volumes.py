@@ -13,11 +13,16 @@ in one formula used for every organ:
 Dimensions enter in millimetres (the application's default linear unit) and the
 result is millilitres: ``1 mL = 1000 mm³``.  The module is pure domain — no Qt,
 no report vocabulary — so the report, the panel and the tests share one formula.
+:func:`derived_volumes` is the one place that decides *which* calipers make a
+volume; the report and the on-image results both print what it returns.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+
+from echo_personal_tool.domain.models.linear_measurement import LinearMeasurement
+from echo_personal_tool.domain.models.measurements import DerivedVolume
 
 #: Ellipsoid coefficient ``π / 6``; kidney, bladder and the generic organ tool.
 VOLUME_COEFFICIENT_ELLIPSOID = 0.523
@@ -104,3 +109,107 @@ def organ_volume_remaining_labels(labels: Sequence[str | None]) -> tuple[str, ..
     next_label = next_organ_volume_label(labels)
     start = ORGAN_VOLUME_LABELS.index(next_label)
     return ORGAN_VOLUME_LABELS[start:]
+
+
+#: The three calipers of each thyroid lobe (height, width, thickness).
+_THYROID_LOBES: tuple[tuple[str, tuple[str, str, str]], ...] = (
+    ("thyroid.r_volume", ("TH-R-H", "TH-R-W", "TH-R-TH")),
+    ("thyroid.l_volume", ("TH-L-H", "TH-L-W", "TH-L-TH")),
+)
+
+
+def derived_volumes(measurements: Iterable[LinearMeasurement]) -> tuple[DerivedVolume, ...]:
+    """Every volume the calipers add up to, in the order the report prints them.
+
+    * the bladder (length × width × depth) and each thyroid lobe, plus the total
+      thyroid volume once both lobes are complete; a re-measured dimension
+      counts with its latest caliper;
+    * each run of three consecutive ``ORGAN-VOL-1/2/3`` calipers of the generic
+      tool — ``measurements`` must be in acquisition order for that.
+
+    Only calibrated calipers can produce a volume: pixel lengths are not
+    millimetres and a guessed scale must not become a printed millilitre.
+    """
+    items = tuple(measurements)
+    by_label = {item.label: item for item in items if item.millimeter_length is not None}
+    # «Высота» is the old name of the third bladder dimension; documents that
+    # measured it still get their volume instead of a silent gap.
+    bladder = ("BL-L", "BL-W", "BL-D" if "BL-D" in by_label else "BL-H")
+    volumes = [_labelled_volume("bladder.volume", by_label, bladder, bladder_volume_ml)]
+    lobes = [
+        _labelled_volume(measurement_id, by_label, labels, thyroid_lobe_volume_ml)
+        for measurement_id, labels in _THYROID_LOBES
+    ]
+    volumes += lobes
+    complete = [lobe for lobe in lobes if lobe is not None]
+    if len(complete) == len(_THYROID_LOBES):
+        sources = tuple(source for lobe in complete for source in lobe.sources)
+        volumes.append(DerivedVolume("thyroid.volume", sum(lobe.volume_ml for lobe in complete), sources))
+    volumes += [_volume_of("organ.volume", triplet, organ_volume_ml) for triplet in _organ_volume_triplets(items)]
+    return tuple(volume for volume in volumes if volume is not None)
+
+
+def derived_volumes_of_clip(
+    measurements: Sequence[LinearMeasurement], sop_instance_uid: str
+) -> tuple[DerivedVolume, ...]:
+    """The volumes of a study that at least one caliper of this clip belongs to.
+
+    The dimensions of one organ are often taken on different clips, so a volume
+    is derived from the whole study and shown on every clip that contributed to
+    it.  A dimension this clip has itself wins over a repeat on another clip:
+    the number has to match the calipers drawn next to it.
+    """
+    own = tuple(item for item in measurements if item.sop_instance_uid == sop_instance_uid)
+    labelled = derived_volumes((*(item for item in measurements if item.sop_instance_uid != sop_instance_uid), *own))
+    volumes = (
+        *(volume for volume in labelled if volume.measurement_id != "organ.volume"),
+        # The generic triplets are runs of the acquisition order: never reorder.
+        *(volume for volume in derived_volumes(measurements) if volume.measurement_id == "organ.volume"),
+    )
+    return tuple(
+        volume for volume in volumes if any(source.sop_instance_uid == sop_instance_uid for source in volume.sources)
+    )
+
+
+def _labelled_volume(
+    measurement_id: str,
+    by_label: Mapping[str, LinearMeasurement],
+    labels: tuple[str, str, str],
+    formula: Callable[[float, float, float], float | None],
+) -> DerivedVolume | None:
+    if any(label not in by_label for label in labels):
+        return None
+    return _volume_of(measurement_id, tuple(by_label[label] for label in labels), formula)
+
+
+def _volume_of(
+    measurement_id: str,
+    sources: tuple[LinearMeasurement, ...],
+    formula: Callable[[float, float, float], float | None],
+) -> DerivedVolume | None:
+    first, second, third = (source.millimeter_length or 0.0 for source in sources)
+    volume = formula(first, second, third)
+    return None if volume is None else DerivedVolume(measurement_id, volume, sources)
+
+
+def _organ_volume_triplets(items: Iterable[LinearMeasurement]) -> list[tuple[LinearMeasurement, ...]]:
+    """Three consecutive ``ORGAN-VOL-1/2/3`` calipers each.
+
+    A caliper out of sequence breaks the triplet; a new first dimension always
+    starts one, and calipers of other tools in between do not matter.
+    """
+    triplets: list[tuple[LinearMeasurement, ...]] = []
+    current: list[LinearMeasurement] = []
+    for item in items:
+        if not item.label.startswith("ORGAN-VOL-"):
+            continue
+        if item.label == ORGAN_VOLUME_LABELS[0]:
+            current = [item]
+        elif current and item.label == ORGAN_VOLUME_LABELS[len(current)]:
+            current.append(item)
+        else:
+            current = []
+        if len(current) == len(ORGAN_VOLUME_LABELS):
+            triplets.append(tuple(current))
+            current = []
+    return triplets

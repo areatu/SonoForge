@@ -155,11 +155,12 @@ def test_max_entries_validation() -> None:
 
 @pytest.mark.gui
 class TestViewerUndoRedo:
-    def test_contour_delete_undo_redo(self, tmp_path, monkeypatch) -> None:
+    def test_contour_delete_undo_redo(self, qtbot) -> None:
         """Delete contour → undo restores it → redo removes it again."""
         from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 
         viewer = ViewerWidget()
+        qtbot.addWidget(viewer)
         _set_current_frame_zero(viewer)
 
         contour = _make_contour(frame_index=0, view="A4C")
@@ -184,11 +185,12 @@ class TestViewerUndoRedo:
         assert not viewer.can_redo()
         assert viewer.can_undo()
 
-    def test_linear_measurement_delete_undo_redo(self, tmp_path, monkeypatch) -> None:
+    def test_linear_measurement_delete_undo_redo(self, qtbot) -> None:
         """Delete caliper → undo restores it → redo removes it again."""
         from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 
         viewer = ViewerWidget()
+        qtbot.addWidget(viewer)
         measurement = _make_measurement()
         key = ("1.2.3", 0)
         viewer._stored_linear_measurements[key] = measurement
@@ -212,11 +214,12 @@ class TestViewerUndoRedo:
         assert not viewer.can_redo()
         assert viewer.can_undo()
 
-    def test_clear_undo_redo_on_close(self, tmp_path, monkeypatch) -> None:
+    def test_clear_undo_redo_on_close(self, qtbot) -> None:
         """Undo/redo stack is cleared on viewer dispose (tab close)."""
         from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 
         viewer = ViewerWidget()
+        qtbot.addWidget(viewer)
         _set_current_frame_zero(viewer)
         contour = _make_contour()
         viewer._stored_contours = [contour]
@@ -227,10 +230,11 @@ class TestViewerUndoRedo:
         assert not viewer.can_undo()
         assert not viewer.can_redo()
 
-    def test_undo_no_op_when_empty(self, tmp_path, monkeypatch) -> None:
+    def test_undo_no_op_when_empty(self, qtbot) -> None:
         from echo_personal_tool.presentation.viewer_widget import ViewerWidget
 
         viewer = ViewerWidget()
+        qtbot.addWidget(viewer)
         assert viewer._caliper_drag_active is False
         assert viewer.undo() is False
         assert viewer.redo() is False

@@ -140,7 +140,7 @@ The central viewer displays the current frame, calipers, contours, result overla
 - a context menu with `Save as…`, properties, overlay/reset commands, calibration actions, and DICOM windows;
 - an optional DICOM tag inspector.
 
-`Save as…` saves a screenshot of the viewer area as PNG or JPEG. It is not a PDF report and is not a reliable structured-measurement export.
+`Save as…` saves a screenshot of the viewer area as PNG. The `Burn measurements and results into the image` checkbox of the save dialog decides whether calipers, contours, and result rows get into the file; without it only the image is saved. It is not a PDF report and is not a reliable structured-measurement export.
 
 DICOM instances that carry a display chain get a `DICOM window` submenu in the context menu. It lists the header windows (`WindowCenter`/`WindowWidth`, including several pairs) and `Numeric W/L…`, where center and width are entered in modality units separated by a comma. `Header window` restores the default. The W/L/DR sliders keep working and replace the selected window once moved; the numeric window is remembered per clip and restored when you return.
 
@@ -373,6 +373,8 @@ For `Area` or `Volume` in polygon mode:
 4. check that there are at least three points and no self-intersection.
 
 `Settings → Measurement → Area tool mode` selects `Polygon (clicks)` or `Freehand drawing`. Freehand input is simplified to a finite set of points. Magnetic snap, auto-snap, and optical-flow correction are not applied to a freehand trace (LV, atrial, or freehand area); click polygons and landmark contours still use magnetic snap when it is enabled. `Area comparison` collects two valid closed areas before displaying the comparison.
+
+**Volume from three dimensions.** `General → Volume 3D` places three independent calipers one after another; they can be measured on different frames and clips of one study. After the third dimension the `Volume 3D` row (mL, coefficient 0.523) appears in the on-image results of every clip that holds at least one of these dimensions, and in the report. The bladder volume (after length, width, and depth) and the thyroid lobe volumes are shown the same way. Without spatial calibration no volume is calculated.
 
 ### 7.2 Manual LV contour and Simpson
 
@@ -961,6 +963,10 @@ highlighted study on the right.
    - `Save to Disk` to pick a permanent directory and store the DICOM files.
 9. Watch progress and errors; the download can be cancelled. Per-study state is
    visible in the row itself (`downloading…` / `done` / `failed`).
+   `Continue working` hides the window while the download goes on: a ring in the
+   status bar of the main window shows how far it is (hover it for the percentage).
+   `Load from server…` brings the window back, and the same button hides it again
+   as often as needed.
 
 Thumbnails are requested from the server (Orthanc `/preview` or WADO-RS
 `rendered`); when the first frame of a loop is blank, a frame from the middle of
@@ -980,7 +986,7 @@ forbids extra PHI requests.
 |---|---|---|
 | `Copy DICOM file…` | copy of the original local DICOM | No, unless the original already contained them. |
 | `Export to MP4…` | MP4 conversion or copy of an existing video | No structured report or measurement annotations. |
-| Viewer `Save as…` | PNG/JPEG screenshot | Image of the viewer area; not a PDF or structured export. |
+| Viewer `Save as…` | PNG screenshot | Image of the viewer area; not a PDF or structured export. |
 | `Measurement Results → Export PDF` | text PDF report | Current completed snapshot values when their inputs are valid. |
 | `Send to server…` | STOW-RS or DIMSE C-STORE payload | May include Graphic Annotation Sequence for supported current calipers/contours. |
 

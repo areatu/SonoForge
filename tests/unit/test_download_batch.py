@@ -110,3 +110,44 @@ def test_compatibility_attribute_reads_and_writes_the_owner() -> None:
     owner.downloading = True
     assert owner.downloading is True
     assert owner.download_batch.active is True
+
+
+def test_progress_covers_the_whole_batch_and_resets_per_study() -> None:
+    batch = DownloadBatch()
+    assert batch.progress == 0.0
+
+    batch.start([("one", ["s"]), ("two", ["s"])])
+    batch.record_progress(5, 10)
+    assert batch.progress == 0.25
+    batch.record_progress(1, 0)  # a worker that does not know its total yet
+    assert batch.progress == 0.25
+
+    batch.record_completed()
+    assert batch.progress == 0.5
+    batch.record_progress(12, 10)
+    assert batch.snapshot().progress == 1.0
+    batch.record_failed()
+    assert batch.progress == 1.0
+
+    batch.start([("three", ["s"])])
+    assert batch.progress == 0.0
+
+
+def test_on_change_reports_run_state_and_progress() -> None:
+    batch = DownloadBatch()
+    seen: list[tuple[bool, bool, float]] = []
+    batch.on_change = lambda: seen.append((batch.active, batch.background_requested, batch.progress))
+
+    batch.start([("one", ["s"])])
+    batch.request_background()
+    batch.record_progress(1, 4)
+    batch.record_failed()
+    batch.finish()
+
+    assert seen == [
+        (True, False, 0.0),
+        (True, True, 0.0),
+        (True, True, 0.25),
+        (True, True, 1.0),
+        (False, True, 1.0),
+    ]

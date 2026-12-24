@@ -15,8 +15,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QPushButton
 
+from echo_personal_tool.application.localization import tr
 from echo_personal_tool.domain.models import StudyMetadata
 
 pytestmark = pytest.mark.gui
@@ -77,7 +78,12 @@ def _qapp():
 
 
 @pytest.fixture()
-def dialog(monkeypatch):
+def pool() -> _FakePool:
+    return _FakePool()
+
+
+@pytest.fixture()
+def dialog(monkeypatch, pool):
     from PySide6.QtCore import QTimer
 
     from echo_personal_tool.presentation.orthanc_study_dialog import OrthancStudyDialog
@@ -96,7 +102,7 @@ def dialog(monkeypatch):
     d._init_timer.stop()
     # Every worker started by the batch lands in this pool, including the
     # next study started from a done/failed callback.
-    d._characterization_pool = _FakePool()
+    d._characterization_pool = pool
     monkeypatch.setattr(
         "echo_personal_tool.presentation.orthanc_study_dialog.QThreadPool.globalInstance",
         lambda: d._characterization_pool,
@@ -217,6 +223,24 @@ def test_continue_in_background_then_batch_restores_the_dialog(dialog):
     assert dialog.isVisible() is True
     assert dialog.downloaded_studies() == [study]
     accepted.assert_called_once()
+
+
+def test_a_reopened_download_can_be_sent_to_the_background_again(dialog, pool):
+    """The PACS action brings the window back; «Продолжить работу» has to be there."""
+
+    button = next(b for b in dialog.findChildren(QPushButton) if b.text() == tr("orthanc.continue_work"))
+    _start(dialog, pool, [("study-1", ["s1"])])
+    dialog.show()
+
+    for _visit in range(2):
+        assert button.isVisible()
+        button.click()
+        assert not dialog.isVisible()
+        dialog.show()
+
+    with patch.object(dialog, "accept"):
+        pool.workers[0].signals.done.emit("test-session", "study-1")
+    assert dialog.isVisible() and not button.isVisible()  # nothing left to send away
 
 
 def test_disk_export_survives_batch_and_forgets_cache_session(dialog, tmp_path):

@@ -19,6 +19,7 @@ roadmap row N-08.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 
 from echo_personal_tool.application.app_controller import AppController
 from echo_personal_tool.application.diagnostics import log_boundary_failure
+from echo_personal_tool.application.download_batch import DownloadBatchSnapshot
 from echo_personal_tool.application.download_history import DownloadHistory
 from echo_personal_tool.application.localization import tr
 from echo_personal_tool.application.server_io import (
@@ -95,6 +97,7 @@ class DownloadCoordinator:
         #: Cache sessions of closed tabs; deleted once nothing uses them (D-27).
         self._pending_purges: set[str] = set()
         self._dialog: OrthancStudyDialog | None = None
+        self._progress_listener: Callable[[DownloadBatchSnapshot | None], None] | None = None
 
     # ── resources ───────────────────────────────────────────────────
 
@@ -239,6 +242,7 @@ class DownloadCoordinator:
                 )
             )
         self._dialog = dialog
+        dialog.download_batch.on_change = self._publish_progress
         dialog.finished.connect(lambda _result: self._finish_dialog(dialog, client))
         ensure_dialog_outline(dialog)
         dialog.open()
@@ -246,6 +250,7 @@ class DownloadCoordinator:
     def _finish_dialog(self, dialog: OrthancStudyDialog, client: object) -> None:
         """Hand off only after the asynchronous dialog has finished."""
         self._dialog = None
+        self._publish_progress()
         window = self._window
         try:
             close_dicom_web_client(client)
@@ -302,6 +307,14 @@ class DownloadCoordinator:
         window._tab_coordinator.refresh_strip()
         window._show_status(tr("orthanc.background_complete", count=len(studies)))
         return True
+
+    def set_progress_listener(self, listener: Callable[[DownloadBatchSnapshot | None], None]) -> None:
+        """Report the batch of the open dialog; ``None`` once there is no dialog."""
+        self._progress_listener = listener
+
+    def _publish_progress(self) -> None:
+        if self._progress_listener is not None:
+            self._progress_listener(self._dialog.batch_snapshot() if self._dialog is not None else None)
 
     def has_active_download(self) -> bool:
         return self._dialog is not None and self._dialog.batch_snapshot().active

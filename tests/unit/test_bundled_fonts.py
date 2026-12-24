@@ -29,6 +29,25 @@ def test_report_font_path_exists() -> None:
     assert path.suffix.lower() == ".ttf"
 
 
+def test_font_cache_follows_the_current_data_directory(tmp_path, monkeypatch) -> None:
+    """The data directory was read once at import, so an early import pinned a stale path.
+
+    ``test_composition_root.py`` run on its own hit this: its first test imports
+    the module under a non-existent ``$HOME`` and the next one could not extract
+    a font.
+    """
+    from echo_personal_tool.resources import bundled_fonts
+
+    # Extracted under the real directory first: the answer must not be remembered.
+    assert bundled_fonts.resource_font_path("Inter-Regular.ttf").is_file()
+
+    monkeypatch.setattr(bundled_fonts, "fonts_cache_dir", lambda: tmp_path / "fonts")
+    path = bundled_fonts.resource_font_path("Inter-Regular.ttf")
+
+    assert path == tmp_path / "fonts" / "Inter-Regular.ttf"
+    assert path.stat().st_size > 0
+
+
 def test_ui_and_mono_fonts_are_not_grid_fitted(qapp: QApplication) -> None:
     """Item 8 (2026-11-16) + item «шрифт» (2026-11-17): no glyph-grid fitting.
 
