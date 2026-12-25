@@ -68,6 +68,23 @@ class FakeOverlayLabel:
         self.raised += 1
 
 
+class FakeOverlayController:
+    """The overlay box owner: decides whether the text may be shown at all."""
+
+    def __init__(self, label: FakeOverlayLabel, *, hidden: bool = False) -> None:
+        self.label = label
+        self.hidden = hidden
+        self.texts: list[str] = []
+
+    def set_text(self, html: str) -> None:
+        self.texts.append(html)
+        self.label.setText(html)
+        self.label.adjustSize()
+        if not self.hidden:
+            self.label.show()
+        self.label.raise_()
+
+
 class FakeNode:
     def __init__(self) -> None:
         self.pens: list[Any] = []
@@ -130,6 +147,7 @@ class FakeViewer:
         self._length_display_unit = "mm"
         self._measurement_label = FakeLabel()
         self._results_overlay_label: Any = None
+        self._results_overlay_controller: Any = None
         self._undo_redo = FakeManager()
         self.constrain_result: Any = None
         self.remeasured: list[tuple[Any, Any, str, bool]] = []
@@ -346,6 +364,7 @@ def test_results_overlay_dedupes_by_label_and_appends_derived(
         lambda deduped: ["derived-line"],
     )
     owner._results_overlay_label = FakeOverlayLabel()
+    owner._results_overlay_controller = FakeOverlayController(owner._results_overlay_label)
     owner._stored_linear_measurements = {
         ("Dist1", 3): _m("Dist1"),
         ("Dist1", 5): replace(_m("Dist1"), pixel_length=7.0),
@@ -357,6 +376,23 @@ def test_results_overlay_dedupes_by_label_and_appends_derived(
     assert "derived-line" in lines
     assert owner._results_overlay_label.sized == 1
     assert owner._results_overlay_label.shown == 1
+
+
+def test_a_hidden_results_box_stays_hidden_while_a_caliper_is_dragged(
+    owner: FakeViewer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """«Скрыть» is a decision of the operator — dragging must not undo it."""
+    monkeypatch.setattr(
+        "echo_personal_tool.presentation.viewer.caliper_drag.derived_volume_lines",
+        lambda deduped: ["derived-line"],
+    )
+    label = FakeOverlayLabel()
+    owner._results_overlay_label = label
+    owner._results_overlay_controller = FakeOverlayController(label, hidden=True)
+    owner._stored_linear_measurements = {("Dist1", 3): _m("Dist1")}
+    update_results_overlay_for_caliper_drag(owner, _m())
+    assert owner._results_overlay_controller.texts == [label.html]  # the text is kept up to date
+    assert label.shown == 0
 
 
 def test_results_overlay_without_label_is_noop(owner: FakeViewer) -> None:

@@ -206,3 +206,73 @@ def test_a_manual_bsa_wins_for_the_whole_study() -> None:
     )
     assert snapshot.indexed is not None
     assert snapshot.indexed.bsa_m2 == pytest.approx(1.55)
+
+
+# ── the on-image snapshot is scoped to the clip on screen (2026-12-25) ────
+
+
+def _doppler_of_one_clip():
+    from echo_personal_tool.domain.models import DopplerPeakMarker
+
+    return DopplerMeasurementDTO(
+        peaks=(DopplerPeakMarker(label="MR Vmax", time_ms=120.0, velocity_cm_s=421.4),),
+        intervals=(),
+        traces=(),
+    )
+
+
+def test_a_scoped_snapshot_marks_itself_and_keeps_the_study_wide_calculations() -> None:
+    """The image shows one clip; the calculators still read the whole study."""
+    controller = _FakeController()
+    controller.statuses = {"calculations": "CALC"}
+    study_dto = _doppler_of_one_clip()
+
+    snapshot = build_measurement_snapshot(
+        controller,
+        contours=(),
+        linear_measurements=(),
+        doppler_dto=study_dto,
+        display_doppler_dto=None,
+        state=_state(controller),
+        session=StudyMeasurementData(),
+        doppler_scoped=True,
+    )
+
+    assert snapshot.doppler_scoped is True
+    assert snapshot.display_doppler is None
+    assert snapshot.doppler is not None  # study-wide, for the calculators
+    assert snapshot.calculations == "CALC"
+
+
+def test_an_unscoped_snapshot_is_not_marked() -> None:
+    controller = _FakeController()
+
+    snapshot = build_measurement_snapshot(
+        controller,
+        contours=(),
+        linear_measurements=(),
+        doppler_dto=_doppler_of_one_clip(),
+        display_doppler_dto=None,
+        state=_state(controller),
+        session=StudyMeasurementData(),
+    )
+
+    assert snapshot.doppler_scoped is False
+
+
+def test_a_scoped_snapshot_has_no_diastology_grade_from_another_clip() -> None:
+    """The diastolic verdict belongs to the image whose Doppler produced it."""
+    controller = _FakeController()
+
+    scoped = build_measurement_snapshot(
+        controller,
+        contours=(),
+        linear_measurements=(),
+        doppler_dto=_doppler_of_one_clip(),
+        display_doppler_dto=None,
+        state=_state(controller),
+        session=StudyMeasurementData(),
+        doppler_scoped=True,
+    )
+
+    assert scoped.diastology_grade is None

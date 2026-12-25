@@ -5,7 +5,7 @@ Hand-checkable worked example used throughout:
 * MV PHT 220 ms → MVA 220/220 = 1.00 cm².
 * PISA MS: r 1.0 cm, Va 40 cm/s, MV Vmax 1.6 m/s, α 120° →
   2π·1²·40 · 120/180 / 160 = 1.05 cm².
-* TR Vmax 3.0 m/s → TR PGmax 36 mmHg; RAP 8 → PASP 44 mmHg;
+* TR Vmax 3.0 m/s → TR PGmax 36.0 mmHg; RAP 8 → PASP 44 mmHg;
   mPAP (Chemla) 0.61·44 + 2 = 28.8; RVOT AT 100 ms → mPAP (Mahan) 79 − 45 = 34.
 * PVR (Abbas): 10 · 3.0 / 15 + 0.16 = 2.16 WU.
 * Qp:Qs: RVOTd 2.4 cm, RVOT VTI 25 cm → Qp 113.1 mL; LVOTd 2.0, VTI 20 →
@@ -145,7 +145,7 @@ def test_stage3_calculators_are_registered_in_order() -> None:
 def test_worked_example() -> None:
     assert _outputs(_MS, "mitral_valve_area") == {"mva_pht": "1.00", "mva_pisa": "1.05"}
     assert _outputs(_PULM, "pulmonary_pressure") == {
-        "tr_pg": "36",
+        "tr_pg": "36.0",  # pressure gradients are shown to tenths
         "pasp": "44",
         "mpap_pasp": "29",
         "mpap_at": "34",

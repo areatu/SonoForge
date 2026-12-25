@@ -67,6 +67,7 @@ class FakeWindow:
         last_overlay_state=None,
         focus_layout_active=False,
         multiview_enabled=False,
+        scroll_active=False,
     ) -> None:
         self.log: list = []
         self._tab_coordinator = SimpleNamespace(apply_pending_view=_recorder(self.log, "apply_pending_view"))
@@ -93,6 +94,7 @@ class FakeWindow:
         self._focus_layout_active = focus_layout_active
         self._sync_focus_view = _recorder(self.log, "_sync_focus_view")
         self._tool_panel = SimpleNamespace(set_calculations=_recorder(self.log, "set_calculations"))
+        self._controller = SimpleNamespace(is_scroll_active=lambda: scroll_active)
         self._multiview_enabled = lambda: multiview_enabled
         self._comparison = SimpleNamespace(sync_left_pane_from_controller=_recorder(self.log, "sync_left_pane"))
         self._multiview = SimpleNamespace(on_main_frame_changed=_recorder(self.log, "on_main_frame_changed"))
@@ -165,6 +167,45 @@ def test_a_repeated_frame_does_not_touch_the_overlay() -> None:
     state_changed.on_state_changed(w, state)
     assert ("_sync_results_overlay", (), {}) not in w.log
     assert ("request_refresh", (), {}) not in w.log
+
+
+def test_a_frame_change_rebuilds_the_overlay() -> None:
+    """The box belongs to the image under it (2026-12-25, item 3)."""
+    previous = _state(current_frame_index=5)
+    state = _state(current_frame_index=6)
+    w = FakeWindow(overlay_sync_uid=None, last_overlay_state=previous)
+    w._overlay_sync_instance_uid = None
+    state_changed.on_state_changed(w, state)
+    assert ("_sync_results_overlay", (state,), {}) in w.log
+    assert ("reset_results_overlay_cleared", (), {}) not in w.log
+    assert ("request_refresh", (), {}) not in w.log
+
+
+def test_playback_does_not_rebuild_the_overlay_on_every_frame() -> None:
+    previous = _state(current_frame_index=5, is_playing=True)
+    state = _state(current_frame_index=6, is_playing=True)
+    w = FakeWindow(overlay_sync_uid=None, last_overlay_state=previous)
+    w._overlay_sync_instance_uid = None
+    state_changed.on_state_changed(w, state)
+    assert ("_sync_results_overlay", (), {}) not in w.log
+
+
+def test_stopping_playback_rebuilds_the_overlay_once() -> None:
+    previous = _state(current_frame_index=6, is_playing=True)
+    state = _state(current_frame_index=6, is_playing=False)
+    w = FakeWindow(overlay_sync_uid=None, last_overlay_state=previous)
+    w._overlay_sync_instance_uid = None
+    state_changed.on_state_changed(w, state)
+    assert ("_sync_results_overlay", (state,), {}) in w.log
+
+
+def test_a_scroll_drag_defers_the_overlay() -> None:
+    previous = _state(current_frame_index=5)
+    state = _state(current_frame_index=9)
+    w = FakeWindow(overlay_sync_uid=None, last_overlay_state=previous, scroll_active=True)
+    w._overlay_sync_instance_uid = None
+    state_changed.on_state_changed(w, state)
+    assert ("_sync_results_overlay", (), {}) not in w.log
 
 
 def test_the_last_overlay_state_is_updated() -> None:

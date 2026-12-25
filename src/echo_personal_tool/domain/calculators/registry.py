@@ -77,6 +77,11 @@ SECTION_ORIFICE = "orifice"
 SECTION_PATIENT = "patient"
 SECTION_DIASTOLIC = "diastolic"
 
+#: Decimals of a pressure gradient (0.1 mmHg), matching the measurement
+#: catalog (``measurement_catalog._GRAD``): the machine prints «71.03 mmHg»,
+#: so a gradient computed here is shown to tenths as well.
+_GRAD_DECIMALS = 1
+
 
 @dataclass(frozen=True)
 class InputSpec:
@@ -755,7 +760,7 @@ PULMONARY_PRESSURE = CalculatorSpec(
             "TR PGmax",
             "calc.output.tr_pg",
             "mmHg",
-            0,
+            _GRAD_DECIMALS,
             "4 × TR Vmax²",
             ("tr_vmax",),
             lambda v: tr_gradient_mmhg(v.get("tr_vmax")),

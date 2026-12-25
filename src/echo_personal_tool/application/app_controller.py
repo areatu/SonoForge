@@ -962,8 +962,8 @@ class AppController(QObject):
         cannot reach the measurement store.  Returns an
         :class:`~echo_personal_tool.application.controller.burn_in.BurnInSource`
         with the calipers and contour traces of *each frame* of the clip plus
-        the study-wide results overlay rows, so the exported file shows exactly
-        what the monitor showed.
+        the results overlay rows of the clip on screen, so the exported file
+        shows exactly what the monitor showed.
 
         An instance that is not part of the measurement store (a cached
         thumbnail) yields an empty source — the export then stays a plain copy
@@ -1074,6 +1074,7 @@ class AppController(QObject):
         session: StudyMeasurementData,
         vessel_measurements: tuple[VesselMeasurement, ...] = (),
         report_choices: Mapping[str, str] | None = None,
+        doppler_scoped: bool = False,
     ) -> MeasurementSnapshot:
         return build_measurement_snapshot(
             self,
@@ -1085,6 +1086,7 @@ class AppController(QObject):
             session=session,
             vessel_measurements=vessel_measurements,
             report_choices=report_choices,
+            doppler_scoped=doppler_scoped,
         )
 
     def _bsa_record_status(self, session: StudyMeasurementData, current: BsaBasis) -> BsaRecordStatus | None:

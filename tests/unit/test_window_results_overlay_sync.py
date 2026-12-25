@@ -2,9 +2,9 @@
 
 ``presentation.window.results_overlay_sync`` rebuilds the overlay HTML
 from the controller's overlay snapshot for the current viewer state,
-caches it per instance (FIFO-capped at 500 entries, popped when empty),
-pushes it to the viewer and the presenter, mirrors patient metrics onto
-the tool panel and refreshes the Doppler tool availability.
+caches it per (clip, frame) — FIFO-capped at 500 entries, popped when
+empty — pushes it to the viewer and the presenter, mirrors patient
+metrics onto the tool panel and refreshes the Doppler tool availability.
 """
 
 from __future__ import annotations
@@ -93,21 +93,32 @@ def test_the_time_calibration_flag_reaches_the_formatter(monkeypatch) -> None:
     assert captured["time_calibrated"] is True
 
 
-def test_a_fresh_overlay_is_cached_per_instance(monkeypatch) -> None:
+def test_a_fresh_overlay_is_cached_per_clip_and_frame(monkeypatch) -> None:
     _patch_html(monkeypatch, html="HTML")
-    state = SimpleNamespace(instance=_instance("sop-7"), measurement_snapshot=None)
+    state = SimpleNamespace(instance=_instance("sop-7"), measurement_snapshot=None, current_frame_index=4)
     w = FakeWindow()
     results_overlay_sync.sync_results_overlay(w, state)
-    assert w._instance_overlay_cache["sop-7"] == "HTML"
+    # The text belongs to the image it was built for, so the key names both.
+    assert w._instance_overlay_cache[("sop-7", 4)] == "HTML"
+    assert "sop-7" not in w._instance_overlay_cache
+
+
+def test_two_frames_of_one_clip_are_cached_apart(monkeypatch) -> None:
+    _patch_html(monkeypatch, html="HTML")
+    w = FakeWindow()
+    for frame in (0, 3):
+        state = SimpleNamespace(instance=_instance("sop-7"), measurement_snapshot=None, current_frame_index=frame)
+        results_overlay_sync.sync_results_overlay(w, state)
+    assert set(w._instance_overlay_cache) == {("sop-7", 0), ("sop-7", 3)}
 
 
 def test_an_empty_overlay_evicts_the_cache_entry(monkeypatch) -> None:
     _patch_html(monkeypatch, html="  ")
-    state = SimpleNamespace(instance=_instance("sop-7"), measurement_snapshot=None)
+    state = SimpleNamespace(instance=_instance("sop-7"), measurement_snapshot=None, current_frame_index=0)
     w = FakeWindow()
-    w._instance_overlay_cache = {"sop-7": "OLD"}
+    w._instance_overlay_cache = {("sop-7", 0): "OLD"}
     results_overlay_sync.sync_results_overlay(w, state)
-    assert "sop-7" not in w._instance_overlay_cache
+    assert ("sop-7", 0) not in w._instance_overlay_cache
     assert ("set_results_overlay", ("",), {}) in w.log
 
 
@@ -122,14 +133,14 @@ def test_an_instanceless_state_shows_the_html_directly(monkeypatch) -> None:
 
 def test_the_overlay_cache_is_fifo_capped(monkeypatch) -> None:
     _patch_html(monkeypatch, html="HTML")
-    state = SimpleNamespace(instance=_instance("sop-NEW"), measurement_snapshot=None)
+    state = SimpleNamespace(instance=_instance("sop-NEW"), measurement_snapshot=None, current_frame_index=0)
     w = FakeWindow()
     for i in range(500):
-        w._instance_overlay_cache[f"sop-{i}"] = f"H{i}"
+        w._instance_overlay_cache[(f"sop-{i}", 0)] = f"H{i}"
     results_overlay_sync.sync_results_overlay(w, state)
-    assert "sop-NEW" in w._instance_overlay_cache
+    assert ("sop-NEW", 0) in w._instance_overlay_cache
     assert len(w._instance_overlay_cache) == 500
-    assert "sop-0" not in w._instance_overlay_cache
+    assert ("sop-0", 0) not in w._instance_overlay_cache
 
 
 def test_the_patient_metrics_mirror_the_snapshot(monkeypatch) -> None:

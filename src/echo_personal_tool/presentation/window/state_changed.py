@@ -4,8 +4,10 @@ A new :class:`ViewerState` applies the pending multiview view, keeps
 prepared-anatomy teaching polygons off stale frames, forwards the state
 to the presenter, syncs the phase timeline and the results overlay
 (instance change restores the overlay position; content change rebuilds
-it), refreshes the DICOM inspector, properties panel, focus view and
-calculation plate, and mirrors the frame into the comparison panes.
+it; a frame change rebuilds it too, because the box may only show the
+measurements of the image on screen), refreshes the DICOM inspector,
+properties panel, focus view and calculation plate, and mirrors the
+frame into the comparison panes.
 """
 
 from __future__ import annotations
@@ -13,6 +15,20 @@ from __future__ import annotations
 from typing import Any
 
 from echo_personal_tool.domain.models.viewer_state import ViewerState
+
+
+def _overlay_may_follow_the_frame(w: Any, state: ViewerState) -> bool:
+    """False while the frames fly past (cine playback, scroll drag).
+
+    Rebuilding the overlay recomputes every metric of the clip, so it runs
+    when the image stands still: on a single frame step and once playback or
+    the scroll settles, not thirty times a second.
+    """
+    if state.is_playing:
+        return False
+    controller = getattr(w, "_controller", None)
+    is_scroll_active = getattr(controller, "is_scroll_active", None)
+    return not (callable(is_scroll_active) and is_scroll_active() is True)
 
 
 def on_state_changed(w: Any, state: object) -> None:
@@ -33,6 +49,8 @@ def on_state_changed(w: Any, state: object) -> None:
     instance_changed = instance_uid != w._overlay_sync_instance_uid
     w._sync_phase_timeline(state, instance_uid)
     content_changed = False
+    frame_changed = False
+    playback_stopped = False
     if w._last_overlay_state is not None:
         previous = w._last_overlay_state
         content_changed = (
@@ -40,12 +58,20 @@ def on_state_changed(w: Any, state: object) -> None:
             or previous.linear_measurements != state.linear_measurements
             or previous.measurement_snapshot != state.measurement_snapshot
         )
+        frame_changed = previous.current_frame_index != state.current_frame_index
+        playback_stopped = previous.is_playing and not state.is_playing
     if instance_changed:
         w._overlay_sync_instance_uid = instance_uid
         w._viewer.reset_results_overlay_cleared()
         w._restore_results_overlay_position(instance_uid)
         w._sync_results_overlay(state)
     elif content_changed:
+        w._sync_results_overlay(state)
+    elif (frame_changed or playback_stopped) and _overlay_may_follow_the_frame(w, state):
+        # The results box belongs to the image under it: stepping to another
+        # frame has to rebuild it, or the previous frame's numbers stay on
+        # screen (2026-12-25).  Playback and a scroll drag stay on the cheap
+        # path — the rebuild happens once, when they stop.
         w._sync_results_overlay(state)
     if instance_changed or content_changed:
         # a measurement change rebuilds the sheet (debounced

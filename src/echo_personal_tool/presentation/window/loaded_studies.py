@@ -43,6 +43,8 @@ def on_loaded_studies(w: Any, studies: object) -> None:
     w._current_overlay_study_uid = None
     w._overlay_sync_instance_uid = None
     w._last_overlay_state = None
+    # A new study starts with a visible results box (2026-12-25, item 4).
+    w._viewer.results_overlay_controller.reset_hidden()
     w._viewer.set_results_overlay("")
     populate_started_at = perf_counter()
     if not w._ctmr.is_active:

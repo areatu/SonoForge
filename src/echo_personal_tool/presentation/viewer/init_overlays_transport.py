@@ -79,6 +79,7 @@ def _build_overlay_labels(v: Any) -> None:
     label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
     label.position_changed.connect(v.results_overlay_position_changed.emit)
     label.clear_requested.connect(v._on_results_overlay_clear)
+    label.hide_requested.connect(v._on_results_overlay_hide)
     label.reset_position_requested.connect(v._on_results_overlay_reset_position)
     label.pin_toggled.connect(v._on_results_overlay_pin_toggled)
     label.parameter_clicked.connect(v.results_overlay_parameter_clicked.emit)

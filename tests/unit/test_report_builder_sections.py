@@ -82,7 +82,7 @@ class TestCaliperKinds:
         rows = _rows(_calibrated(caliper))
 
         assert [row.label for row in rows] == ["TR Δt", "TR ΔV", "TR PGmax"]
-        assert [(row.value, row.unit) for row in rows] == [("120.0", "ms"), ("2.80", "m/s"), ("31", "mmHg")]
+        assert [(row.value, row.unit) for row in rows] == [("120.0", "ms"), ("2.80", "m/s"), ("31.4", "mmHg")]
         assert [row.parameter_id.rsplit(".", 1)[1] for row in rows] == ["dt", "dv", "pg"]
         assert {row.group for row in rows} == {GROUP_OTHER}
 

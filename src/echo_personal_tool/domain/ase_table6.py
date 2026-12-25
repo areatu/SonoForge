@@ -21,7 +21,10 @@ The table is a *reference*, not the display rule of the application:
 * spectral velocities are **cm/s** for PW and TDI, **m/s** for CW (D-05/D-17) —
   ASE writes ``m/s`` for the mitral/tricuspid inflow velocities;
 * the deviations of the project from the table are listed in
-  :data:`ASE_UNIT_DEVIATIONS` with a reason — nothing deviates silently.
+  :data:`ASE_UNIT_DEVIATIONS` with a reason — nothing deviates silently;
+* pressure gradients are printed with **one** decimal instead of the ASE
+  integer (the resolution of the ultrasound machine) — listed in
+  :data:`ASE_FINER_DECIMALS`.
 """
 
 from __future__ import annotations
@@ -218,6 +221,22 @@ ASE_UNIT_DEVIATIONS: Mapping[str, str] = MappingProxyType(
 
 Linear dimensions are **not** listed: the project shows mm by default and
 switches to «см (ASE)» in TP-1 (D-12), so the ASE unit is reachable.
+"""
+
+ASE_FINER_DECIMALS: Mapping[str, str] = MappingProxyType(
+    {
+        "av.pg_peak": "градиент давления показывается с десятыми (0.1 мм рт. ст.) — как на аппарате УЗИ.",
+        "av.pg_mean": "средний градиент давления показывается с десятыми (0.1 мм рт. ст.) — как на аппарате УЗИ.",
+        "tr.pg": "градиент давления ТР показывается с десятыми (0.1 мм рт. ст.) — как на аппарате УЗИ.",
+    }
+)
+"""Catalog id → why the app shows *more* decimals than the ASE row.
+
+The rule of the reconciliation is «the app never rounds **coarser** than ASE
+recommends»; the rows below round **finer** on purpose: pressure gradients are
+shown to tenths (``71.0`` / ``44.2`` mmHg) because that is the resolution the
+ultrasound machine itself prints and the physician compares against.  The
+stored value is unchanged — only the printed digits.
 """
 
 EN_LABEL_EXCEPTIONS: Mapping[str, str] = MappingProxyType(

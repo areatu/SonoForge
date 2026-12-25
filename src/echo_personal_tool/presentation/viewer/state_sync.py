@@ -22,6 +22,10 @@ def apply_viewer_state(v: Any, viewer_state: ViewerState) -> None:
     previous_instance = v._current_state.instance if v._current_state else None
     previous_frame = v._current_state.current_frame_index if v._current_state else None
     frame_changed = previous_frame != viewer_state.current_frame_index
+    # «Скрыть» is about the image on screen: the next clip — or the next frame
+    # of this one — brings the box back, with that image's own results.
+    if previous_instance != viewer_state.instance or frame_changed:
+        v._results_overlay_controller.reset_hidden()
     if previous_instance != viewer_state.instance:
         # Save WL/DR for the old instance
         if previous_instance is not None:

@@ -115,7 +115,7 @@ def test_the_outgoing_clip_persists_the_overlay_state() -> None:
     v = FakeViewer(custom_position=True, pinned=True)
     w = FakeWindow(v, previous=_instance("sop-1"))
     instance_selected.on_instance_selected(w, _instance())
-    assert w._instance_overlay_cache["sop-1"] == "TEXT"
+    assert w._instance_overlay_cache[("sop-1", 11)] == "TEXT"
     assert w._instance_overlay_positions["sop-1"] == (0.25, 0.75)
     assert w._study_overlay_positions["STUDY-1"] == (0.25, 0.75)
     assert ("resolve_study_uid", (w._controller.state_manager.snapshot.instance,), {}) in w.log

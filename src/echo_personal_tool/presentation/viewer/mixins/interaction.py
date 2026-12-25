@@ -139,6 +139,15 @@ class ViewerInteractionMixin:
         self._emit_stored_linear_measurements()
         self.set_results_overlay("")
 
+    def _on_results_overlay_hide(self: Any) -> None:
+        """«Скрыть» — remove the box from the image, keep every measurement.
+
+        Unlike «Очистить» no caliper, contour or Doppler marker is dropped and
+        nothing is emitted: the box simply disappears and returns by itself
+        when another clip or frame is opened (2026-12-25, item 4).
+        """
+        self._results_overlay_controller.hide()
+
     def _on_results_overlay_reset_position(self: Any) -> None:
         self.reset_results_overlay_to_default()
 

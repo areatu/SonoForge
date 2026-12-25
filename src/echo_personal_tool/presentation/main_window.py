@@ -244,7 +244,9 @@ class MainWindow(
         self._pending_swap_uid: str | None = None
         self._lav_bi_active = False
         self._rv_fac_awaiting_es = False
-        self._instance_overlay_cache: dict[str, str] = {}
+        #: Results overlay text per (clip UID, frame index) — the text belongs
+        #: to one image, so the key names one.
+        self._instance_overlay_cache: dict[tuple[str, int], str] = {}
         self._instance_overlay_positions: dict[str, tuple[float, float]] = {}
         self._study_overlay_positions: dict[str, tuple[float, float]] = {}
         self._last_overlay_position: tuple[float, float] | None = None
@@ -634,6 +636,9 @@ class MainWindow(
         self._restore_doppler_for_current_instance()
         self._restore_mmode_for_current_instance()
         self._sync_doppler_tool_availability()
+        # The overlay follows the frame (it was skipped while the strip was
+        # dragged): rebuild it once, on the frame the scroll landed on.
+        self._sync_results_overlay(self._controller.state_manager.snapshot)
         if _FREEZE_DIAG:
             _diag_log.warning(
                 "[scroll_settled] total_ms=%.2f",

@@ -62,7 +62,10 @@ class FakeWindow:
         self._current_overlay_study_uid = "study-1"
         self._overlay_sync_instance_uid = "sop-1"
         self._last_overlay_state = "state"
-        self._viewer = SimpleNamespace(set_results_overlay=_recorder(self.log, "set_results_overlay"))
+        self._viewer = SimpleNamespace(
+            set_results_overlay=_recorder(self.log, "set_results_overlay"),
+            results_overlay_controller=SimpleNamespace(reset_hidden=_recorder(self.log, "reset_hidden")),
+        )
         self._gallery = SimpleNamespace(
             populate=_recorder(self.log, "gallery_populate"),
             request_visible_previews=_recorder(self.log, "request_visible_previews"),
@@ -134,6 +137,7 @@ def test_the_overlay_caches_reset_on_every_load() -> None:
     assert w._current_overlay_study_uid is None
     assert w._overlay_sync_instance_uid is None
     assert w._last_overlay_state is None
+    assert ("reset_hidden", (), {}) in w.log, "a new study shows the box again"
     assert ("set_results_overlay", ("",), {}) in w.log
 
 

@@ -501,6 +501,8 @@ class ResultsOverlayLabel(QLabel):
 
     position_changed = Signal(float, float)
     clear_requested = Signal()
+    #: «Скрыть» — put the box away without touching a single measurement.
+    hide_requested = Signal()
     reset_position_requested = Signal()
     pin_toggled = Signal(bool)
     parameter_clicked = Signal(str)  # param_id when a link is clicked
@@ -616,11 +618,15 @@ class ResultsOverlayLabel(QLabel):
         from PySide6.QtWidgets import QMenu
 
         menu = QMenu(self)
+        hide_action = menu.addAction(tr("viewer.overlay_hide"))
         clear_action = menu.addAction(tr("viewer.overlay_clear"))
         reset_action = menu.addAction(tr("viewer.overlay_reset_position"))
         pin_action = menu.addAction(tr("viewer.overlay_unpin") if self._pinned else tr("viewer.overlay_pin"))
         action = menu.exec(event.globalPos())
-        if action == clear_action:
+        if action == hide_action:
+            # Only the box goes away: measurements, calipers and contours stay.
+            self.hide_requested.emit()
+        elif action == clear_action:
             self.clear_requested.emit()
         elif action == reset_action:
             self.reset_position_requested.emit()

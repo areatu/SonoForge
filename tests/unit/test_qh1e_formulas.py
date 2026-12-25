@@ -205,7 +205,7 @@ def test_disk_restore_structured_document_and_real_pdf_rounding(tmp_path, langua
         calculations = evaluate(inputs)
         output = calculations.result("pulmonary_pressure").output("tr_pg")
         assert output.value == _scalar(31.36)
-        assert output.formatted() == "31"  # panel uses OutputValue.formatted()
+        assert output.formatted() == "31.4"  # panel uses OutputValue.formatted()
         snapshots.append(MeasurementSnapshot(doppler=doppler, calculations=calculations))
     assert snapshots[0] == snapshots[1]
     from echo_personal_tool.domain.services.nomenclature import flow_label
@@ -214,15 +214,15 @@ def test_disk_restore_structured_document_and_real_pdf_rounding(tmp_path, langua
     pgmax_label = flow_label("TR", "PGmax")
     document = build_report_document(snapshots[1])
     rows = [(v.label, v.value) for group in document.groups for v in group.values]
-    assert (pgmax_label, "31") in rows
-    assert ("TR PGmax", "31") in rows
+    assert (pgmax_label, "31.4") in rows
+    assert ("TR PGmax", "31.4") in rows
     assert (vmax_label, "2.8") in rows
     path = export_report_document_pdf(document, tmp_path / "report.pdf")
     with pymupdf.open(path) as pdf:
         pdf_text = "\n".join(page.get_text() for page in pdf)
     assert f"{vmax_label}\n● 2.8 m/s" in pdf_text  # norm dot of the gradation (#277)
-    assert f"{pgmax_label}\n31 mmHg" in pdf_text
-    assert "TR PGmax\n31 mmHg" in pdf_text
+    assert f"{pgmax_label}\n31.4 mmHg" in pdf_text
+    assert "TR PGmax\n31.4 mmHg" in pdf_text
     # #482: every clinical surface formats from MEASUREMENTS (tr.vmax=1 dec, tr.pg=0 dec).
 
 
@@ -236,7 +236,7 @@ _CALCULATOR_CASES = [
     ("pisa_tr", "eroa_tr", {"pisa_r_tr": 1, "va_tr": 30, "tr_vmax": 3}, "va_tr", math.pi / 5, "0.63"),
     ("pulmonary_regurgitation", "pr_jet_width", {"pr_jet_ratio_pct": 60}, "pr_jet_ratio_pct", 60, "60.0"),
     ("mitral_valve_area", "mva_pht", {"mv_pht": 220}, "mv_pht", 1, "1.00"),
-    ("pulmonary_pressure", "tr_pg", {"tr_vmax": 2.8}, "tr_vmax", 31.36, "31"),
+    ("pulmonary_pressure", "tr_pg", {"tr_vmax": 2.8}, "tr_vmax", 31.36, "31.4"),
     ("qp_qs", "qp_qs", {"rvot_d": 2.4, "rvot_vti": 25, "lvot_d": 2, "lvot_vti": 20}, "lvot_vti", 1.8, "1.80"),
     ("teichholz", "edv_teich", {"lvedd": 5}, "lvedd", 875 / 7.4, "118"),
     ("dpdt", "lv_dpdt", {"mr_dpdt_dt": 20}, "mr_dpdt_dt", 1600, "1600"),

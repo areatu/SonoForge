@@ -427,7 +427,7 @@ def test_gradient_report_cites_accepted_trace_when_all_peaks_were_rejected():
     trace = DopplerTrace("AV VTI", ((0, 0), (100, 200), (200, 0)), measurement_id="trace", sop_instance_uid="1.2.2")
     dto = DopplerMeasurementDTO((peak,), (), (trace,))
     row = _row(MeasurementSnapshot(doppler=_doppler(dto)), flow_label("AV", "PGmax"))
-    assert row.value == "16"
+    assert row.value == "16.0"
     assert row.origin is not None and row.origin.measurement_id == "trace"
     assert row.origin.inputs[0].source == "derived"
 

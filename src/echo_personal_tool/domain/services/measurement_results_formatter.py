@@ -262,10 +262,19 @@ def _build_doppler_rows(
     *,
     time_calibrated: bool,
 ) -> None:
-    dop = snapshot.doppler
-    if dop is None:
-        return
-    ddop = snapshot.display_doppler or dop
+    if snapshot.doppler_scoped:
+        # The image may only repeat the measurements of the clip/frame it
+        # shows.  No study-wide fallback: another clip's Doppler is not a
+        # result of this frame (2026-12-25).
+        dop = snapshot.display_doppler
+        if dop is None:
+            return
+        ddop = dop
+    else:
+        dop = snapshot.doppler
+        if dop is None:
+            return
+        ddop = snapshot.display_doppler or dop
     _push(rows, _label("result.mv_e"), "mv.e", ddop.e_cm_s, "cm/s", param_id="ea_ratio")
     _push(rows, _label("result.mv_a"), "mv.a", ddop.a_cm_s, "cm/s", param_id="ea_ratio")
     _push(rows, _label("result.mv_ea_ratio"), "mv.ea", dop.e_a_ratio, "", param_id="ea_ratio")
