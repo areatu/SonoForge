@@ -42,6 +42,9 @@ def on_reset_measurements_requested(w: Any) -> None:
     w.protocol.study_changed()
     w._instance_overlay_cache.clear()
     w._viewer.cancel_active_tool()
+    # A reset also lifts a hidden results box: the operator asked for a clean
+    # sheet, so the next measurement must be visible again.
+    w._viewer.results_overlay_controller.reset_hidden()
     w._viewer.set_results_overlay("")
     w._viewer.doppler.clear_calibration_display(keep_time_scale=True)
     w._viewer.doppler.clear_measurements()

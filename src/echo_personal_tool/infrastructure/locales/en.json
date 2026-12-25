@@ -1619,6 +1619,7 @@
   "viewer.mmode_depth_prompt": "Known depth distance (cm):",
   "viewer.mmode_time_prompt": "Known time interval (ms) between marks:",
   "viewer.overlay_clear": "Clear",
+  "viewer.overlay_hide": "Hide",
   "viewer.overlay_pin": "Pin",
   "viewer.overlay_reset_position": "Reset Position",
   "viewer.overlay_unpin": "Unpin",

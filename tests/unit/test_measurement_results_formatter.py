@@ -137,7 +137,7 @@ def test_overlay_uses_flow_specific_vmax_and_pgmax_labels() -> None:
     # Unknown mode: a 420 cm/s jet reads in m/s, a 95 cm/s flow in cm/s (Э2);
     # precision comes from MEASUREMENTS (ASE 2025 Table 6, issue 482).
     assert "AR Vmax: 4.2 m/s" in text
-    assert "AR PGmax: 71 mmHg" in text
+    assert "AR PGmax: 70.6 mmHg" in text
     assert "LVOT Vmax: 95 cm/s" in text
     assert "LVOT VTI: 21 cm" in text
     assert "Vpeak" not in text
@@ -256,3 +256,62 @@ def test_rv_fac_overlay_links_to_canonical_rv_handbook_entry() -> None:
     reduced_html = format_results_overlay_html(MeasurementSnapshot(rv_fac_percent=28.0))
     assert 'href="fac_rv"' in reduced_html
     assert "#ff6b6b" in reduced_html
+
+
+def test_overlay_prints_pressure_gradients_to_tenths() -> None:
+    """PGmax/PGmean on the image keep the tenth, like the machine itself."""
+    snapshot = MeasurementSnapshot(
+        doppler=DopplerResults(
+            flow_results=(
+                DopplerFlowResult(site="MR", vmax_cm_s=421.4, pgmax_mmhg=71.03, pgmean_mmhg=44.23, mode="CW"),
+            )
+        )
+    )
+
+    text = format_results_overlay(snapshot, time_calibrated=True)
+
+    assert "MR Vmax: 4.2 m/s" in text
+    assert "MR PGmax: 71.0 mmHg" in text
+    assert "MR PGmean: 44.2 mmHg" in text
+
+
+# ── the image shows the clip on screen, and only it (2026-12-25, item 3) ──
+
+
+def _mr_study_wide_doppler() -> DopplerResults:
+    return DopplerResults(
+        flow_results=(DopplerFlowResult(site="MR", vmax_cm_s=421.4, pgmax_mmhg=71.03, pgmean_mmhg=44.23, mode="CW"),)
+    )
+
+
+def test_a_scoped_overlay_never_falls_back_to_the_study_wide_doppler() -> None:
+    """A thyroid frame must not repeat the mitral-regurgitation numbers."""
+    snapshot = MeasurementSnapshot(
+        doppler=_mr_study_wide_doppler(),
+        display_doppler=None,
+        doppler_scoped=True,
+    )
+
+    assert format_results_overlay(snapshot, time_calibrated=True) == ""
+    assert format_results_overlay_html(snapshot, time_calibrated=True) == ""
+
+
+def test_a_scoped_overlay_shows_only_the_measurements_of_this_clip() -> None:
+    snapshot = MeasurementSnapshot(
+        doppler=_mr_study_wide_doppler(),
+        display_doppler=DopplerResults(flow_results=(DopplerFlowResult(site="LVOT", vmax_cm_s=95.0, vti_cm=21.0),)),
+        doppler_scoped=True,
+    )
+
+    text = format_results_overlay(snapshot, time_calibrated=True)
+
+    assert "LVOT Vmax: 95 cm/s" in text
+    assert "MR Vmax" not in text
+    assert "MR PGmax" not in text
+
+
+def test_an_unscoped_snapshot_keeps_its_historical_fallback() -> None:
+    """Report/study snapshots (``doppler_scoped=False``) are unchanged."""
+    snapshot = MeasurementSnapshot(doppler=_mr_study_wide_doppler(), display_doppler=None)
+
+    assert "MR PGmax: 71.0 mmHg" in format_results_overlay(snapshot, time_calibrated=True)

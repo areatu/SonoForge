@@ -154,7 +154,7 @@ class TestDopplerCaliperMeasurement:
         text = m.display_text()
         assert "105.0 ms" in text
         assert "87.3 cm/s" in text
-        assert "PGmax 3 mmHg" in text
+        assert "PGmax 3.0 mmHg" in text
         # No B-mode millimeter length ("mmHg" of the gradient does not count).
         assert " mm" not in text.replace("mmHg", "")
         # Doppler Δt must not render the M-mode HR line.
@@ -170,7 +170,7 @@ class TestDopplerCaliperMeasurement:
             doppler=True,
         )
         assert "3.50 m/s" in m.display_text()
-        assert "PGmax 49 mmHg" in m.display_text()
+        assert "PGmax 49.0 mmHg" in m.display_text()
 
     def test_display_text_time_only(self) -> None:
         m = LinearMeasurement(
@@ -195,7 +195,7 @@ class TestDopplerCaliperMeasurement:
         # E2 sign normalization: magnitudes everywhere, like the protocol.
         assert "45.0 cm/s" in m.display_text()
         assert "-45.0" not in m.display_text()
-        assert "PGmax 1 mmHg" in m.display_text()
+        assert "PGmax 0.8 mmHg" in m.display_text()
 
     def test_display_text_velocity_follows_captured_mode(self) -> None:
         m = LinearMeasurement(
@@ -208,7 +208,7 @@ class TestDopplerCaliperMeasurement:
             doppler_mode="CW",
         )
         assert "0.95 m/s" in m.display_text()
-        assert "PGmax 4 mmHg" in m.display_text()
+        assert "PGmax 3.6 mmHg" in m.display_text()
 
     def test_display_text_time_only_has_no_pg(self) -> None:
         m = LinearMeasurement(
@@ -230,7 +230,7 @@ class TestDopplerCaliperMeasurement:
             doppler=True,
         )
         text = inline_caliper_text(m)
-        assert text == "Dist1 105.0 ms 87.3 cm/s PGmax 3 mmHg"
+        assert text == "Dist1 105.0 ms 87.3 cm/s PGmax 3.0 mmHg"
 
     def test_format_velocity_units(self) -> None:
         assert format_velocity_cm_s(99.9) == "99.9 cm/s"

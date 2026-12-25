@@ -20,6 +20,7 @@ from echo_personal_tool.domain.measurement_catalog import (
     ToolKind,
     display_unit,
     en_label_violations,
+    format_measurement,
     ru_label_violations,
 )
 
@@ -391,3 +392,54 @@ def test_tools_for_context() -> None:
     assert "lv.linear_ed.m" in {tool.id for tool in cat.tools_for_context("m")}
     with pytest.raises(ValueError):
         cat.tools_for_context("3d")
+
+
+# ── Pressure gradients are shown to tenths (2026-12-25, item 2) ───────
+
+
+class TestPressureGradientPrecision:
+    """PGmax/PGmean are printed with one decimal — like the ultrasound machine.
+
+    The machine prints «МаксРадДав МР 71.03 mmHg / СрГрадДав МР 44.23 mmHg»;
+    «71 / 44» threw away the digit the physician compares with the device.
+    Only the printed text changes — the stored value keeps full precision.
+    """
+
+    @pytest.mark.parametrize(
+        "measurement_id",
+        ["doppler.pg_peak", "doppler.pg_mean", "av.pg_peak", "av.pg_mean", "tr.pg"],
+    )
+    def test_gradient_catalog_entry_shows_tenths(self, measurement_id: str) -> None:
+        spec = MEASUREMENTS[measurement_id]
+        assert spec.quantity is Quantity.PRESSURE
+        assert spec.decimals_for("mmHg") == 1
+
+    @pytest.mark.parametrize(
+        "measurement_id,value,expected",
+        [
+            ("doppler.pg_peak", 71.03, "71.0"),
+            ("doppler.pg_mean", 44.23, "44.2"),
+            ("av.pg_peak", 70.62, "70.6"),
+            ("av.pg_mean", 44.2, "44.2"),
+            ("tr.pg", 31.36, "31.4"),
+        ],
+    )
+    def test_gradient_is_printed_with_one_decimal(self, measurement_id: str, value: float, expected: str) -> None:
+        assert format_measurement(measurement_id, value, "mmHg") == expected
+
+    def test_a_whole_gradient_keeps_the_tenth_digit(self) -> None:
+        assert format_measurement("doppler.pg_peak", 72.0, "mmHg") == "72.0"
+        assert format_measurement("doppler.pg_mean", 44.0, "mmHg") == "44.0"
+
+    def test_other_pressures_stay_whole_as_ase_recommends(self) -> None:
+        """Only *gradients* moved to tenths; PASP/RAP keep the ASE integer."""
+        assert MEASUREMENTS["pa.pasp"].decimals_for("mmHg") == 0
+        assert MEASUREMENTS["ra.rap"].decimals_for("mmHg") == 0
+
+    def test_stored_value_is_not_rounded(self) -> None:
+        """The printed digits changed, the number kept in the model did not."""
+        assert format_measurement("doppler.pg_peak", 71.03, "mmHg") == "71.0"
+        assert float(format_measurement("doppler.pg_peak", 71.03, "mmHg")) != 71.03
+        # Bernoulli on the raw 4.214 m/s jet still gives 71.03 mmHg; only the
+        # printed text is rounded to tenths.
+        assert 4.0 * 4.214**2 == pytest.approx(71.03, abs=0.01)

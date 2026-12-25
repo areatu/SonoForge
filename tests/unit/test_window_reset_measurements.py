@@ -49,6 +49,7 @@ class FakeWindow:
         self._viewer = SimpleNamespace(
             cancel_active_tool=_recorder(self.log, "cancel_active_tool"),
             set_results_overlay=_recorder(self.log, "set_results_overlay"),
+            results_overlay_controller=SimpleNamespace(reset_hidden=_recorder(self.log, "reset_hidden")),
             clear_speckle_overlay=_recorder(self.log, "clear_speckle"),
             reset_dist_caliper_serial=_recorder(self.log, "reset_dist_serial"),
             _current_frame=None if not has_frame else "FRAME",
@@ -146,6 +147,7 @@ def test_the_reset_clears_the_session_surfaces(_patch) -> None:
     assert ("clear_speckle", (), {}) in w.log
     assert ("reset_dist_serial", (), {}) in w.log
     assert ("reset_measurements", (), {}) in w.log
+    assert ("reset_hidden", (), {}) in w.log, "a reset shows the box again"
     assert [e for e in w.log if e[0] == "set_results_overlay" and e[1] == ("",)] != []
 
 

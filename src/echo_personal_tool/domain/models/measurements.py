@@ -366,7 +366,16 @@ class DerivedVolume:
 @dataclass(frozen=True)
 class MeasurementSnapshot:
     doppler: DopplerResults | None = None
+    #: Doppler of the clip/frame the *image* shows.  Filled for the overlay
+    #: only; the report and the panel use the study-wide :attr:`doppler`.
     display_doppler: DopplerResults | None = None
+    #: True when this snapshot was built for the on-image results overlay.
+    #: The image may only ever show the measurements of the clip/frame on
+    #: screen: with this flag the Doppler rows come from
+    #: :attr:`display_doppler` alone and never fall back to the study-wide
+    #: aggregate (2026-12-25 — mitral-regurgitation values of a cardiac clip
+    #: were printed over a thyroid frame of the same study).
+    doppler_scoped: bool = False
     lvef: LvefResult | None = None
     teichholz: TeichholzResult | None = None
     la_volume: LaVolumeResult | None = None

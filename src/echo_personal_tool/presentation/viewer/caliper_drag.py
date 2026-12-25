@@ -237,10 +237,9 @@ def update_results_overlay_for_caliper_drag(v: Any, measurement: LinearMeasureme
         lines.append(m.display_text(length_unit=v._length_display_unit))
     lines.extend(derived_volume_lines(v._stored_linear_measurements))
     html = "<br>".join(lines)
-    v._results_overlay_label.setText(html)
-    v._results_overlay_label.adjustSize()
-    v._results_overlay_label.show()
-    v._results_overlay_label.raise_()
+    # Through the controller, not the label: a box the operator hid («Скрыть»)
+    # or the focus view suppressed must not jump back because a caliper moved.
+    v._results_overlay_controller.set_text(html)
 
 
 def handle_caliper_drag_release(v: Any, ev: Any) -> bool:

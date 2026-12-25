@@ -417,6 +417,13 @@ def _m(
     )
 
 
+# Pressure gradients are shown to tenths (user request, 0.1 mmHg): the
+# ultrasound machine prints «71.03 / 44.23 mmHg», and a rounded «71 / 44»
+# hides the value the physician compares with the device.  Listed in
+# ``ase_table6.ASE_FINER_DECIMALS`` — the app never rounds *coarser* than ASE,
+# here it deliberately rounds finer.
+_GRAD = 1
+
 _LEN, _ORI, _PIS, _VTI, _VEL, _TIM = (
     Quantity.LENGTH,
     Quantity.ORIFICE,
@@ -612,9 +619,9 @@ _MEASUREMENT_LIST: tuple[MeasurementSpec, ...] = (
        _VEL, 1, mode=CTX_CW, ase=_T6, ase_row='aov.peak_vel', verified=True, synonyms=('АК Vmax', 'AVmax Vel', 'AV Vmax')),
     _m("av.vti", ("VTI АК", "VTI аортального клапана"), ("AoV VTI", "Aortic valve VTI"), _VTI, 0, mode=CTX_CW, ase=_T6, ase_row='aov.vti', verified=True, synonyms=('АК VTI', 'AV VTI')),
     _m("av.pg_peak", ("Град. макс. АК", "Максимальный градиент давления на АК"), ("AoV peak PG", "AV peak gradient"),
-       Quantity.PRESSURE, 0, ase=_T6, ase_row='aov.peak_pg', verified=True, synonyms=('PGmax', 'AV PGmax', 'AV peak PG')),
+       Quantity.PRESSURE, _GRAD, ase=_T6, ase_row='aov.peak_pg', verified=True, synonyms=('PGmax', 'AV PGmax', 'AV peak PG')),
     _m("av.pg_mean", ("Град. ср. АК", "Средний градиент давления на АК"), ("AoV mean PG", "AV mean gradient"),
-       Quantity.PRESSURE, 0, ase=_T6, ase_row='aov.mean_pg', verified=True, synonyms=('AV Mean Gr', 'PGmean', 'АК сред. градиент', 'AV mean PG')),
+       Quantity.PRESSURE, _GRAD, ase=_T6, ase_row='aov.mean_pg', verified=True, synonyms=('AV Mean Gr', 'PGmean', 'АК сред. градиент', 'AV mean PG')),
     _m("av.ava_vti", ("Площадь АК", "Площадь аортального клапана (уравнение непрерывности, VTI)"),
        ("AVA (continuity)", "Aortic valve area, continuity equation (VTI)"), Quantity.AREA,1, ase=_T6, ase_row='aov.ava_continuity', verified=True, synonyms=('AVA', 'AVA (VTI)')),
     _m("av.avai", ("иПлощадь АК", "Индекс площади аортального клапана"), ("AVAi", "Aortic valve area index"),
@@ -638,7 +645,7 @@ _MEASUREMENT_LIST: tuple[MeasurementSpec, ...] = (
     _m("tr.vmax", ("Vmax ТР", "Максимальная скорость струи ТР"), ("TRmax Vel", "Peak TR velocity"), _VEL, 1, mode=CTX_CW, ase=_T6, ase_row='tr.peak_vel', verified=True, synonyms=("TR Vmax", "ТР Vmax", "TRpeak")),
     _m("tr.vti", ("VTI ТР", "VTI струи ТР"), ("TR VTI", "TR VTI"), _VTI, 0, mode=CTX_CW, ase=_T6, ase_row='tr.vti', verified=True, synonyms=("ТР VTI",)),
     _m("tr.pg", ("Град. ТР", "Максимальный градиент давления ТР"), ("TRmax PG", "Peak TR gradient"),
-       Quantity.PRESSURE, 0, ase=_T6, ase_row='tr.peak_pg', verified=True, synonyms=("TR PGmax",)),
+       Quantity.PRESSURE, _GRAD, ase=_T6, ase_row='tr.peak_pg', verified=True, synonyms=("TR PGmax",)),
     _m("tr.dpdt", ("dP/dt ПЖ", "dP/dt ПЖ по струе ТР (Δt 1→2 м/с)"), ("RV dP/dt", "RV dP/dt from the TR jet (Δt 1→2 m/s)"),
        Quantity.PRESSURE_RATE, 0, synonyms=("TR dP/dt", "ТР dP/dt", "ТР dP/dt (Δt 1→2 м/с)", "TR dP/dt (Δt 1→2 m/s)")),
     _m("pa.pasp", ("Сист. ДЛА", "Систолическое давление в лёгочной артерии"), ("PASP", "Pulmonary artery systolic pressure"),
@@ -878,9 +885,9 @@ _MEASUREMENT_LIST: tuple[MeasurementSpec, ...] = (
     _m("doppler.vmean", ("Ср. скор. потока", "Средняя допплеровская скорость"),
        ("Doppler Vmean", "Mean Doppler velocity"), _VEL, 1, mode=CTX_PW),
     _m("doppler.pg_peak", ("Пик. ГД потока", "Максимальный градиент давления потока"),
-       ("Doppler peak PG", "Peak Doppler pressure gradient"), Quantity.PRESSURE, 0),
+       ("Doppler peak PG", "Peak Doppler pressure gradient"), Quantity.PRESSURE, _GRAD),
     _m("doppler.pg_mean", ("Ср. ГД потока", "Средний градиент давления потока"),
-       ("Doppler mean PG", "Mean Doppler pressure gradient"), Quantity.PRESSURE, 0),
+       ("Doppler mean PG", "Mean Doppler pressure gradient"), Quantity.PRESSURE, _GRAD),
     _m("doppler.vti", ("Интеграл скор. потока", "Интеграл линейной скорости потока"),
        ("Doppler VTI", "Doppler velocity time integral"), _VTI, 0, mode=CTX_PW),
     _m("doppler.pht", ("ВПД потока", "Время полуспада градиента давления"),

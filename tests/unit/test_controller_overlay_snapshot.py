@@ -1,11 +1,14 @@
 """Unit tests for building the on-image overlay snapshot (seam 96).
 
 ``application.controller.overlay_snapshot.compute_overlay_snapshot``
-recomputes metrics from study-wide measurements: it filters contours
+recomputes the results of the clip/frame on screen: it filters contours
 and linear/vessel measurements to the current instance, picks the
-Doppler DTO to display (instance-wide → per-frame → single-frame
-fallback) and delegates the metric math to the measurement-snapshot
-builder.  Instanceless states produce no snapshot.
+Doppler DTO of *this* clip and frame (the clip-wide record only for a
+single-frame clip) and delegates the metric math to the
+measurement-snapshot builder.  Instanceless states produce no snapshot.
+
+A measurement made on another clip — or on another frame of this clip —
+is never part of the image's own results (2026-12-25).
 """
 
 from __future__ import annotations
@@ -105,7 +108,8 @@ def test_the_snapshot_filters_measurements_to_the_current_instance() -> None:
     assert call["session"] is session
 
 
-def test_the_instance_wide_doppler_dto_is_displayed() -> None:
+def test_the_doppler_of_another_frame_is_not_displayed() -> None:
+    """A multi-frame clip shows the frame on screen, not its other frames."""
     controller = _FakeController()
     controller._measurement_session.restore(
         "study-1",
@@ -115,11 +119,31 @@ def test_the_instance_wide_doppler_dto_is_displayed() -> None:
     compute_overlay_snapshot(controller, _state(controller))
 
     call = controller.builder_calls[-1]
-    assert call["display_doppler_dto"] is not None
-    assert call["display_doppler_dto"] == _doppler()
+    assert call["display_doppler_dto"] is None
 
 
-def test_the_per_frame_dto_falls_back_from_a_missing_instance_wide_dto() -> None:
+def test_the_doppler_of_another_clip_is_not_displayed() -> None:
+    """The cardiac clip's markers never reach the thyroid frame."""
+    controller = _FakeController()
+    controller._measurement_session.restore(
+        "study-1",
+        StudyMeasurementData(
+            doppler_by_instance=(("cardiac-clip", _doppler()),),
+            doppler_by_instance_frame=(("cardiac-clip", 0, _doppler()),),
+        ),
+    )
+
+    compute_overlay_snapshot(controller, _state(controller))
+
+    call = controller.builder_calls[-1]
+    assert call["display_doppler_dto"] is None
+    # The study-wide DTO still goes to the builder: the calculators combine
+    # clips by design — it is the image that may not show them.
+    assert call["doppler_dto"] is not None
+    assert call["doppler_scoped"] is True
+
+
+def test_the_doppler_of_this_frame_is_displayed() -> None:
     controller = _FakeController()
     controller._measurement_session.restore(
         "study-1",
@@ -132,6 +156,20 @@ def test_the_per_frame_dto_falls_back_from_a_missing_instance_wide_dto() -> None
 
     call = controller.builder_calls[-1]
     assert call["display_doppler_dto"] == _doppler(200.0)
+
+
+def test_the_doppler_of_a_sibling_frame_is_not_displayed() -> None:
+    controller = _FakeController()
+    controller._measurement_session.restore(
+        "study-1",
+        StudyMeasurementData(
+            doppler_by_instance_frame=(("1.2.3.4.5", 3, _doppler(200.0)),),
+        ),
+    )
+
+    compute_overlay_snapshot(controller, _state(controller))
+
+    assert controller.builder_calls[-1]["display_doppler_dto"] is None
 
 
 def test_a_single_frame_instance_falls_back_to_the_instance_wide_dto() -> None:

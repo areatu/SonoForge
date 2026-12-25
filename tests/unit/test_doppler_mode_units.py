@@ -427,7 +427,7 @@ class TestPeakMarkerCaptions:
     def test_flow_caption_has_pgmax(self) -> None:
         from echo_personal_tool.presentation.doppler_overlay import peak_marker_caption
 
-        assert peak_marker_caption(_peak("TR Vmax", 312.0, mode="CW")) == "TR Vmax 3.1 m/s · PGmax 39 mmHg"
+        assert peak_marker_caption(_peak("TR Vmax", 312.0, mode="CW")) == "TR Vmax 3.1 m/s · PGmax 38.9 mmHg"
 
     def test_tissue_caption_has_no_pg(self) -> None:
         from echo_personal_tool.presentation.doppler_overlay import peak_marker_caption
@@ -446,9 +446,9 @@ class TestPeakMarkerCaptions:
     def test_caption_uses_magnitude_and_own_mode(self) -> None:
         from echo_personal_tool.presentation.doppler_overlay import peak_marker_caption
 
-        assert peak_marker_caption(_peak("TR Vmax", -280.0, mode="CW")) == "TR Vmax 2.8 m/s · PGmax 31 mmHg"
-        assert peak_marker_caption(_peak("LVOT Vmax", 95.0, mode="PW")) == "LVOT Vmax 95 cm/s · PGmax 4 mmHg"
-        assert peak_marker_caption(_peak("AV Vmax", 420.0)) == "AV Vmax 4.2 m/s · PGmax 71 mmHg"
+        assert peak_marker_caption(_peak("TR Vmax", -280.0, mode="CW")) == "TR Vmax 2.8 m/s · PGmax 31.4 mmHg"
+        assert peak_marker_caption(_peak("LVOT Vmax", 95.0, mode="PW")) == "LVOT Vmax 95 cm/s · PGmax 3.6 mmHg"
+        assert peak_marker_caption(_peak("AV Vmax", 420.0)) == "AV Vmax 4.2 m/s · PGmax 70.6 mmHg"
 
     def test_legacy_label_still_resolves_a_flow_site(self) -> None:
         from echo_personal_tool.presentation.doppler_overlay import peak_marker_caption
@@ -464,7 +464,7 @@ class TestPeakMarkerCaptions:
         overlay.set_peak_label("E")
         overlay._add_peak_marker(200.0, 90.0)
         assert [item.toPlainText() for item in overlay._peak_label_items] == [
-            "TR Vmax 3.1 m/s · PGmax 39 mmHg",
+            "TR Vmax 3.1 m/s · PGmax 38.9 mmHg",
             "E 90 cm/s",
         ]
 
@@ -503,7 +503,7 @@ class TestDopplerCaliperGradient:
         }
         assert rows["VTI Δt"] == ("100.0", "ms")
         assert rows["VTI ΔV"] == ("3.12", "m/s")
-        assert rows["VTI PGmax"] == ("39", "mmHg")
+        assert rows["VTI PGmax"] == ("38.9", "mmHg")
 
     def test_an_unnamed_dist_caliper_never_reaches_the_report(self) -> None:
         """«Dist1 Δt» is a drawing, not a parameter (2026-11-17 list, item 7)."""

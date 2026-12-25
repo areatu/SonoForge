@@ -165,7 +165,7 @@ class TestDopplerZoneCaliper:
         assert measurement.doppler_mode == "CW"
         text = measurement.display_text()
         assert "0.40 m/s" in text
-        assert "PGmax 1 mmHg" in text
+        assert "PGmax 0.6 mmHg" in text
 
     def test_outside_roi_measures_distance(self, qtbot) -> None:
         w = _make_doppler_viewer(qtbot)

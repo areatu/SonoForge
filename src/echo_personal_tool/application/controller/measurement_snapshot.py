@@ -65,9 +65,15 @@ def build_measurement_snapshot(
     session: StudyMeasurementData,
     vessel_measurements: tuple[VesselMeasurement, ...] = (),
     report_choices: Mapping[str, str] | None = None,
+    doppler_scoped: bool = False,
 ) -> MeasurementSnapshot:
     doppler = compute(doppler_dto) if doppler_dto is not None else None
     display_doppler = compute(display_doppler_dto) if display_doppler_dto is not None else None
+    # ``doppler`` stays study-wide: the calculators combine clips by design
+    # (a continuity equation needs the LVOT diameter of one clip and the VTI
+    # of another).  What the *image* may show is a different question — a
+    # scoped snapshot answers it with ``display_doppler`` only.
+    image_doppler = display_doppler if doppler_scoped else doppler
     pixel_spacing, spacing_calibrated = w._resolve_pixel_spacing(
         state,
         session.manual_pixel_spacing,
@@ -159,13 +165,14 @@ def build_measurement_snapshot(
     # Turnkey diastology (plan А.10): fields + criteria + honest gaps even
     # when the grade itself is insufficient (no LAVi, few criteria).
     diastology, diastology_grade = diastology_for_snapshot(
-        doppler, indexed=indexed, la_simpson=la_simpson, language=get_language()
+        image_doppler, indexed=indexed, la_simpson=la_simpson, language=get_language()
     )
     calculations = w._compute_calculations(doppler, session, state, indexed=indexed)
     derived_record_status = w._derived_record_status(session, calculations)
     return MeasurementSnapshot(
         doppler=doppler,
         display_doppler=display_doppler,
+        doppler_scoped=doppler_scoped,
         report_repeats=repeats,
         lvef=lvef,
         teichholz=teichholz,

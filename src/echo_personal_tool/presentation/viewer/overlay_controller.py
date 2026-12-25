@@ -85,6 +85,7 @@ class ResultsOverlayController(QObject):
     # Mirrors the ViewerWidget signals so MainWindow can still listen
     position_changed = Signal(float, float)
     clear_requested = Signal()
+    hide_requested = Signal()
     reset_position_requested = Signal()
     pin_toggled = Signal(bool)
     parameter_clicked = Signal(str)
@@ -103,15 +104,22 @@ class ResultsOverlayController(QObject):
         self._position_just_restored = False
         self._suppressed = False
         self._cleared = False
+        self._hidden_by_user = False
 
-        # Wire the draggable label's own signals (ResultsOverlayLabel adds them)
+        # Wire the draggable label's own signals (ResultsOverlayLabel adds them;
+        # a plain QLabel has none, so each one is looked up by name).
         try:
-            # label is expected to be ResultsOverlayLabel with those signals
-            label.position_changed.connect(self.position_changed.emit)  # type: ignore[attr-defined]  # mypy does not check this file (outside tool.mypy.files)
-            label.clear_requested.connect(self.clear_requested.emit)  # type: ignore[attr-defined]  # mypy does not check this file (outside tool.mypy.files)
-            label.reset_position_requested.connect(self.reset_position_requested.emit)  # type: ignore[attr-defined]  # mypy does not check this file (outside tool.mypy.files)
-            label.pin_toggled.connect(self.pin_toggled.emit)  # type: ignore[attr-defined]  # mypy does not check this file (outside tool.mypy.files)
-            label.parameter_clicked.connect(self.parameter_clicked.emit)  # type: ignore[attr-defined]  # mypy does not check this file (outside tool.mypy.files)
+            for signal_name, mirror in (
+                ("position_changed", self.position_changed.emit),
+                ("clear_requested", self.clear_requested.emit),
+                ("hide_requested", self.hide_requested.emit),
+                ("reset_position_requested", self.reset_position_requested.emit),
+                ("pin_toggled", self.pin_toggled.emit),
+                ("parameter_clicked", self.parameter_clicked.emit),
+            ):
+                signal = getattr(label, signal_name, None)
+                if signal is not None:
+                    signal.connect(mirror)
         except (AttributeError, RuntimeError, TypeError) as exc:
             # A plain QLabel has no draggable signals; a deleted Qt wrapper can
             # also reject connection. Keep the controller usable and log safely.
@@ -133,6 +141,16 @@ class ResultsOverlayController(QObject):
         if self._suppressed:
             self._label.hide()
             return accepted(reason="suppressed")
+        if self._hidden_by_user and text.strip():
+            # «Скрыть» hides the box, it does not erase it: the text keeps
+            # being updated in the background and is shown again as soon as
+            # the operator leaves this clip or frame (2026-12-25, item 4).
+            # An empty text still erases — «Очистить» has to work from here.
+            if text != self._label.text():
+                self._label.setText(text)
+                self._label.adjustSize()
+            self._label.hide()
+            return accepted(reason="hidden")
         if self._cleared and text.strip():
             return accepted(reason="cleared_until_next_non_empty")
         self._cleared = False
@@ -179,6 +197,24 @@ class ResultsOverlayController(QObject):
         # Keep semantics of ViewerWidget._on_results_overlay_clear
         return accepted(reason="cleared")
 
+    def hide(self) -> CommandResult:
+        """«Скрыть»: take the box off the image and keep every measurement.
+
+        Deliberately *not* :meth:`clear` — nothing is erased, no caliper and
+        no contour is dropped, and the next clip or frame shows the box
+        again with its own results.
+        """
+        self._hidden_by_user = True
+        self._label.hide()
+        return accepted(reason="hidden")
+
+    def is_hidden(self) -> bool:
+        return self._hidden_by_user
+
+    def reset_hidden(self) -> None:
+        """Show the box again on the next clip/frame switch."""
+        self._hidden_by_user = False
+
     def set_suppressed(self, suppressed: bool) -> None:
         self._suppressed = bool(suppressed)
         if self._suppressed:
@@ -212,7 +248,13 @@ class ResultsOverlayController(QObject):
             self._request_reposition()
 
     def reset_cleared(self) -> None:
-        """Allow measurements to reappear after a state change (study/frame switch)."""
+        """Allow measurements to reappear after a state change (study/frame switch).
+
+        Deliberately leaves the «Скрыть» state alone: hiding is a decision of
+        the operator about the image on screen, so it survives the ordinary
+        state traffic and is only lifted by :meth:`reset_hidden` when the
+        clip or the frame actually changes.
+        """
         self._cleared = False
 
     def is_pinned(self) -> bool:
@@ -291,6 +333,7 @@ class ResultsOverlayController(QObject):
             for sig in (
                 self.position_changed,
                 self.clear_requested,
+                self.hide_requested,
                 self.reset_position_requested,
                 self.pin_toggled,
                 self.parameter_clicked,

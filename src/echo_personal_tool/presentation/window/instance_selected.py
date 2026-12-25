@@ -26,15 +26,17 @@ def on_instance_selected(w: Any, selected: object) -> None:
         return
     w._click_to_frame_started_at = perf_counter()
     previous = w._controller.state_manager.snapshot.instance
+    frame_index = w._controller.state_manager.snapshot.current_frame_index
     if previous is not None:
-        w._instance_overlay_cache[previous.sop_instance_uid] = w._viewer.results_overlay_text()
+        # Remembered per (clip, frame): the text belongs to the image it was
+        # shown over, never to the clip as a whole.
+        w._instance_overlay_cache[(previous.sop_instance_uid, frame_index)] = w._viewer.results_overlay_text()
         if w._viewer.results_overlay_custom_position():
             x_ratio, y_ratio = w._viewer.results_overlay_position()
             w._instance_overlay_positions[previous.sop_instance_uid] = (x_ratio, y_ratio)
             if w._viewer.results_overlay_controller.is_pinned():
                 study_uid = w._controller.resolve_study_uid(previous)
                 w._study_overlay_positions[study_uid] = (x_ratio, y_ratio)
-        frame_index = w._controller.state_manager.snapshot.current_frame_index
         w._controller.save_doppler_for_frame(
             previous.sop_instance_uid,
             frame_index,

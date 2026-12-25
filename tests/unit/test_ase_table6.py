@@ -10,7 +10,8 @@ decimals.  This module checks that:
 * the catalog points at existing rows, and a measurement with a row is
   marked as verified;
 * the unit, the number of decimals and the EN abbreviation of a measurement
-  match its row — every deviation is listed with a reason;
+  match its row — every deviation is listed with a reason (a *finer* rounding
+  than ASE is allowed only through ``ASE_FINER_DECIMALS``);
 * the catalog keeps the A-12 rules: unique ids, RU and EN labels for every id,
   no Latin in RU outside the allowlist and no Cyrillic in EN.
 
@@ -152,6 +153,12 @@ def test_decimals_of_a_measurement_match_its_row(measurement_id: str) -> None:
     unit = ase_mode_unit(spec)
     decimals = spec.decimals_for(unit)
     if unit == row.unit:
+        if measurement_id in t6.ASE_FINER_DECIMALS:
+            # Documented deviation: shown *finer* than ASE (0.1 mmHg for
+            # pressure gradients, like the ultrasound machine itself) — more
+            # decimals than the row, never fewer.
+            assert decimals > row.decimals, (measurement_id, decimals, row.decimals)
+            return
         assert decimals == row.decimals, (measurement_id, decimals, row.decimals)
         return
     # The unit differs (cm/s instead of m/s): the resolution of the app unit
@@ -185,6 +192,11 @@ def test_exception_lists_have_no_stale_entries() -> None:
         spec = MEASUREMENTS[measurement_id]
         row = rows[spec.ase_row or ""]
         assert ase_mode_unit(spec) != row.unit, measurement_id
+        assert reason.strip(), measurement_id
+    for measurement_id, reason in t6.ASE_FINER_DECIMALS.items():
+        spec = MEASUREMENTS[measurement_id]
+        row = rows[spec.ase_row or ""]
+        assert spec.decimals_for(row.unit) > row.decimals, measurement_id
         assert reason.strip(), measurement_id
 
 
